@@ -1,0 +1,87 @@
+{
+  "metadata": {
+    "creationTimestamp": "2000-01-01T00:00:00Z",
+    "generation": 1,
+    "name": "source-hydrator",
+    "namespace": "argocd",
+    "resourceVersion": "1",
+    "uid": "14591aca-ccb0-7243-6c38-8e6dafd8bfa2"
+  },
+  "spec": {
+    "destination": {
+      "namespace": "source-hydrator",
+      "server": "https://kubernetes.default.svc"
+    },
+    "project": "default",
+    "sourceHydrator": {
+      "drySource": {
+        "path": "helm-guestbook",
+        "repoURL": "https://github.com/argoproj/argocd-example-apps",
+        "targetRevision": "8088f4c0d970abb09e250248cc97e35623447cb5"
+      },
+      "syncSource": {
+        "path": "hydrated/helm-guestbook",
+        "targetBranch": "environments/dev"
+      }
+    },
+    "syncPolicy": {
+      "automated": {
+        "prune": true,
+        "selfHeal": true
+      },
+      "syncOptions": [
+        "CreateNamespace=true"
+      ]
+    }
+  },
+  "status": {
+    "conditions": [
+      {
+        "lastTransitionTime": "2000-01-01T00:00:00Z",
+        "message": "Failed to load target state: failed to generate manifest for source 1 of 1: rpc error: code = Unknown desc = unable to resolve 'environments/dev' to a commit SHA",
+        "type": "ComparisonError"
+      }
+    ],
+    "controllerNamespace": "argocd",
+    "health": {
+      "lastTransitionTime": "2000-01-01T00:00:00Z",
+      "status": "Healthy"
+    },
+    "reconciledAt": "2000-01-01T00:00:00Z",
+    "resourceHealthSource": "appTree",
+    "sourceHydrator": {
+      "currentOperation": {
+        "finishedAt": "2000-01-01T00:00:00Z",
+        "phase": "Failed",
+        "sourceHydrator": {
+          "drySource": {
+            "path": "helm-guestbook",
+            "repoURL": "https://github.com/argoproj/argocd-example-apps",
+            "targetRevision": "8088f4c0d970abb09e250248cc97e35623447cb5"
+          },
+          "syncSource": {
+            "path": "hydrated/helm-guestbook",
+            "targetBranch": "environments/dev"
+          }
+        },
+        "startedAt": "2000-01-01T00:00:00Z"
+      }
+    },
+    "summary": {},
+    "sync": {
+      "comparedTo": {
+        "destination": {
+          "namespace": "source-hydrator",
+          "server": "https://kubernetes.default.svc"
+        },
+        "source": {
+          "path": "hydrated/helm-guestbook",
+          "repoURL": "https://github.com/argoproj/argocd-example-apps",
+          "targetRevision": "environments/dev"
+        }
+      },
+      "revision": "environments/dev",
+      "status": "Unknown"
+    }
+  }
+}

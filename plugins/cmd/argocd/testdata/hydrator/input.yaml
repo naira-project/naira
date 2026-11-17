@@ -1,0 +1,41 @@
+#WANT_FAIL: source-hydrator=unable to resolve 'environments/dev' to a commit SHA
+
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: default
+  namespace: argocd
+spec:
+  sourceRepos: ["*"]
+  destinations:
+  - {server: "*", namespace: "*"}
+  clusterResourceWhitelist:
+  - {group: "*", kind: "*"}
+---
+
+# An Application using the Source Hydrator: spec.sourceHydrator has a drySource
+# and a syncSource, instead of spec.source. The hydrator needs write access to
+# the repository (a "repository-write" Secret), which we don't have, so the
+# hydration never succeeds and nothing gets deployed. But we can still check
+# that ArgoCD detected the hydration settings.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: source-hydrator
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: source-hydrator
+  sourceHydrator:
+    drySource:
+      repoURL: https://github.com/argoproj/argocd-example-apps
+      targetRevision: 8088f4c0d970abb09e250248cc97e35623447cb5
+      path: helm-guestbook
+    syncSource:
+      targetBranch: environments/dev
+      path: hydrated/helm-guestbook
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true]

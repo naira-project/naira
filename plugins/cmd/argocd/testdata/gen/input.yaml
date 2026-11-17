@@ -1,6 +1,6 @@
 #WANT_OK: helm-guestbook, kustomize-guestbook, multi-source, multi-path, k8s-resource, namespaced-rbac
 #WANT_RUNNING: mid-sync
-#WANT_FAIL: remote-cluster
+#WANT_FAIL: remote-cluster=cluster "https://other.example.com" not found
 # The gb-frontend image has no arm64 build, so its pods never start on arm64
 # hosts. Nginx is multi-arch and works good enough as a replacement.
 #REPLACE: gcr.io/google-samples/gb-frontend:v5=docker.io/library/nginx:1.27-alpine

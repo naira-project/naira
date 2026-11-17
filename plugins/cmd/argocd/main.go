@@ -10,6 +10,10 @@
 // "<cluster>/<group>/<Kind>/<namespace>/<name>" ("core" is used as the group of
 // the core API, and the namespace segment is omitted for cluster-scoped resources).
 //
+// For Applications using the Source Hydrator ("spec.sourceHydrator"), both the
+// dry source and the sync source are treated as sources of the Application. Their
+// paths are listed together, as for multiple sources.
+//
 // Application Nodes have a path of "<PATH_PREFIX>/<namespace>/<name>".
 // All other Nodes use CLUSTER_ID as the "<cluster>" path segment.
 //
@@ -327,7 +331,17 @@ func isInCluster(app v1alpha1.Application) bool {
 }
 
 // sources returns the sources of the Application, with non-empty repoURL.
+// For an Application using the Source Hydrator, those are its dry source,
+// followed by its sync source.
 func sources(app v1alpha1.Application) []v1alpha1.ApplicationSource {
+	if h := app.Spec.SourceHydrator; h != nil {
+		return slices.DeleteFunc(
+			[]v1alpha1.ApplicationSource{h.GetDrySource(), h.GetSyncSource()},
+			func(s v1alpha1.ApplicationSource) bool {
+				return s.RepoURL == ""
+			})
+	}
+
 	specs := app.Spec.Sources
 
 	// According to the ArgoCD documentation as of Oct 2026, "When you

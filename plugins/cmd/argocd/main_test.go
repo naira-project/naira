@@ -507,6 +507,30 @@ func TestCollect(t *testing.T) {
 			},
 		},
 		{
+			name:     "Source Hydrator: drySource and syncSource paths are both listed, even if hydration failed",
+			testdata: []string{"hydrator/source-hydrator"},
+			want: pluginapi.CollectResponse{
+				Nodes: []pluginapi.NodeClaim{
+					{ID: nodeID("Application.argocd", "test-prefix/argocd/source-hydrator"), Properties: props{
+						"project":               "default",
+						"sync.status":           "Unknown",
+						"health.status":         "Healthy",
+						"destination.namespace": "source-hydrator",
+						"source_type":           "",
+						"operation_present":     "false"}},
+					{ID: nodeID("git_repository", "github.com/argoproj/argocd-example-apps"), Properties: props{
+						"url": "https://github.com/argoproj/argocd-example-apps"}},
+				},
+				Relations: []pluginapi.RelationClaim{
+					{Kind: "sourced_from",
+						From: nodeID("Application.argocd", "test-prefix/argocd/source-hydrator"),
+						To:   nodeID("git_repository", "github.com/argoproj/argocd-example-apps"),
+						Properties: props{
+							"paths": `["helm-guestbook","hydrated/helm-guestbook"]`}},
+				},
+			},
+		},
+		{
 			name:     "Application targeting another cluster is skipped",
 			testdata: []string{"remote-cluster"},
 			want:     pluginapi.CollectResponse{},

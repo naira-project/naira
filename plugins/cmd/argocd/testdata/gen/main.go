@@ -2,7 +2,8 @@
 // argocd-server, running in an ad-hoc k3s cluster, saving them to JSON files
 // for use as test data of the argocd plugin.
 //
-// It starts k3s in a container (via testcontainers), installs ArgoCD in it,
+// It starts k3s in a container (via testcontainers), installs ArgoCD in it
+// (the variant with the Source Hydrator enabled),
 // applies the manifests from the input file, waits for ArgoCD to reconcile
 // the Applications named by WANT_* comments (see below), and writes each
 // Application, as returned by the API, as JSON into the output directory.
@@ -14,17 +15,21 @@
 // produce identical files.
 //
 // The input file must start with special comments, naming the Applications
-// to wait for and scrape (comma-separated):
+// to wait for and scrape (comma-separated, except for WANT_FAIL):
 //
 //	#WANT_OK: app1, app2
 //	#WANT_RUNNING: app3
-//	#WANT_FAIL: app4
+//	#WANT_FAIL: app4=some error message
+//	#WANT_FAIL: app5=another error message
 //
 // WANT_OK Applications are expected to sync and become Healthy. WANT_RUNNING
 // ones are expected to be stuck in the middle of a sync (operation phase
-// Running), which is scraped as is. WANT_FAIL ones are expected to have an
-// invalid spec, so ArgoCD only reports error conditions for them, and never
-// syncs them.
+// Running), which is scraped as is. WANT_FAIL ones are expected to be stuck
+// with errors, e.g. an invalid spec or a failing Source Hydrator, so ArgoCD
+// only reports error conditions for them, and never syncs them. Each WANT_FAIL
+// line names one Application, and (after "=") a mandatory substring of an
+// error message which ArgoCD is expected to report for it in one of its
+// conditions.
 //
 // The header may also have any number of directives replacing container images
 // used by the manifests, e.g. because an image has no build for the CPU
@@ -158,7 +163,7 @@ func run(ctx context.Context, inFile, outDir string) error {
 
 	log.Printf("installing ArgoCD %s", argoVersion)
 	argoManifests, err := downloadYAMLObjects(ctx,
-		"https://raw.githubusercontent.com/argoproj/argo-cd/"+argoVersion+"/manifests/install.yaml")
+		"https://raw.githubusercontent.com/argoproj/argo-cd/"+argoVersion+"/manifests/install-with-hydrator.yaml")
 	if err != nil {
 		return fmt.Errorf("loading manifests: %w", err)
 	}
@@ -170,7 +175,7 @@ func run(ctx context.Context, inFile, outDir string) error {
 				"name": argoNamespace,
 			},
 		}}},
-		addAccount(argoManifests, apiAccount),
+		configureInstallation(argoManifests, apiAccount),
 		input.manifests,
 	))
 	if err != nil {
@@ -221,6 +226,9 @@ const (
 type wantApp struct {
 	name   string
 	expect expectation
+	// errSubstr is a substring of an error message to wait for. It should be
+	// set only for expectInvalid.
+	errSubstr string
 }
 
 // input is the parsed content of the input file.
@@ -251,17 +259,25 @@ func parseInput(path string) (input, error) {
 	}{
 		{prefix: "#WANT_OK:", expect: expectSynced},
 		{prefix: "#WANT_RUNNING:", expect: expectRunning},
-		{prefix: "#WANT_FAIL:", expect: expectInvalid},
 	}
 
 	var result input
 lines:
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
+		if spec, ok := strings.CutPrefix(line, "#WANT_FAIL:"); ok {
+			name, msg, ok := strings.Cut(spec, "=")
+			name, msg = strings.TrimSpace(name), strings.TrimSpace(msg)
+			if !ok || name == "" || msg == "" {
+				return input{}, fmt.Errorf(`parsing #WANT_FAIL: expected "app=error message", got: %q`, spec)
+			}
+			result.wantApps = append(result.wantApps, wantApp{name: name, expect: expectInvalid, errSubstr: msg})
+			continue
+		}
 		if spec, ok := strings.CutPrefix(line, "#REPLACE:"); ok {
 			image, with, ok := strings.Cut(strings.TrimSpace(spec), "=")
 			if !ok || image == "" || with == "" {
-				return input{}, fmt.Errorf("parsing #REPLACE: %q: expected image=replacement", spec)
+				return input{}, fmt.Errorf(`parsing #REPLACE: expected "image=replacement", got: %q`, spec)
 			}
 			result.imageReplacements = append(result.imageReplacements, imageReplacement{image: image, with: with})
 			continue
@@ -423,11 +439,12 @@ type apiClient struct {
 	token   string
 }
 
-// addAccount adds a read-only account with an API key capability to the
-// ConfigMaps of the ArgoCD installation objs, and returns objs. They are
-// modified in place, because applying separate ConfigMaps of the same names
-// would drop the labels ArgoCD needs to find them.
-func addAccount(objs []*unstructured.Unstructured, account string) []*unstructured.Unstructured {
+// configureInstallation adds a read-only account with an API key capability
+// to the ConfigMaps of the ArgoCD installation objs, shortens the period of
+// refreshing Applications, and returns objs. They are modified in place,
+// because applying separate ConfigMaps of the same names would drop the labels
+// ArgoCD needs to find them.
+func configureInstallation(objs []*unstructured.Unstructured, account string) []*unstructured.Unstructured {
 	for _, obj := range objs {
 		if obj.GetKind() != "ConfigMap" {
 			continue
@@ -435,6 +452,12 @@ func addAccount(objs []*unstructured.Unstructured, account string) []*unstructur
 		switch obj.GetName() {
 		case "argocd-cm":
 			_ = unstructured.SetNestedField(obj.Object, "apiKey", "data", "accounts."+account)
+			// Shorten the reconciliation timeout. Some transient errors
+			// reported while the cluster is still starting up are only
+			// replaced by the final ones at the next refresh, which by default
+			// would take 2-3 minutes.
+			_ = unstructured.SetNestedField(obj.Object, "10s", "data", "timeout.reconciliation")
+			_ = unstructured.SetNestedField(obj.Object, "0", "data", "timeout.reconciliation.jitter")
 		case "argocd-rbac-cm":
 			_ = unstructured.SetNestedField(obj.Object,
 				"p, "+account+", applications, get, */*, allow\n", "data", "policy.csv")
@@ -592,7 +615,7 @@ func waitForApplications(ctx context.Context, api *apiClient, wantApps []wantApp
 				notReady = append(notReady, want.name+" (not found)")
 				continue
 			}
-			if !isReady(apps[i], want.expect) {
+			if !isReady(apps[i], want) {
 				syncStatus := nestedStrOrEmpty(apps[i].Object, "status", "sync", "status")
 				healthStatus := nestedStrOrEmpty(apps[i].Object, "status", "health", "status")
 				notReady = append(notReady, fmt.Sprintf("%s (sync=%s, health=%s)", want.name, syncStatus, healthStatus))
@@ -613,21 +636,24 @@ func waitForApplications(ctx context.Context, api *apiClient, wantApps []wantApp
 	}
 }
 
-// isReady returns true if ArgoCD reached the state of app described by expect.
-// An invalid Application is considered ready once it has error conditions.
+// isReady returns true if ArgoCD reached the state of app described by want.
+// An invalid Application is considered ready once one of its conditions has the
+// wanted error message.
 // A running one, once its sync operation is in the Running phase.
 // Any other one, once it is Synced and Healthy.
-func isReady(app unstructured.Unstructured, expect expectation) bool {
-	switch expect {
+func isReady(app unstructured.Unstructured, want wantApp) bool {
+	switch want.expect {
 	case expectInvalid:
 		conditions, _, _ := unstructured.NestedSlice(app.Object, "status", "conditions")
-		return len(conditions) > 0
+		return slices.ContainsFunc(conditions, func(c any) bool {
+			condition, _ := c.(map[string]any)
+			return strings.Contains(nestedStrOrEmpty(condition, "message"), want.errSubstr)
+		})
 	case expectRunning:
 		return nestedStrOrEmpty(app.Object, "status", "operationState", "phase") == "Running"
 	}
 	return nestedStrOrEmpty(app.Object, "status", "sync", "status") == "Synced" &&
 		nestedStrOrEmpty(app.Object, "status", "health", "status") == "Healthy"
-
 }
 
 // writeJSONFiles writes apps as "*.json" files, replacing any such files
@@ -689,6 +715,9 @@ func normalize(app *unstructured.Unstructured) {
 			_ = unstructured.SetNestedField(app.Object, v, "status", "operationState", field)
 		}
 	}
+
+	// The message of a failed hydration includes details that vary between runs.
+	unstructured.RemoveNestedField(app.Object, "status", "sourceHydrator", "currentOperation", "message")
 
 	// UID is replaced by a fixed value - derived from the name to stay unique
 	app.SetUID(uidFromHashed(app.GetNamespace() + "/" + app.GetName()))

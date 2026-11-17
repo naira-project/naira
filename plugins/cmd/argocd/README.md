@@ -6,6 +6,8 @@ The data is read from the REST API of argocd-server ("/api/v1/applications"), no
 
 Managed Deployments and Services are emitted as deployment and service Nodes. Child Applications (app-of-apps) are emitted as Application Nodes. Any other managed resource is emitted as a k8s\_resource Node, with a path of "\<cluster>/\<group>/\<Kind>/\<namespace>/\<name>" ("core" is used as the group of the core API, and the namespace segment is omitted for cluster-scoped resources).
 
+For Applications using the Source Hydrator ("spec.sourceHydrator"), both the dry source and the sync source are treated as sources of the Application. Their paths are listed together, as for multiple sources.
+
 Application Nodes have a path of "\<PATH\_PREFIX>/\<namespace>/\<name>". All other Nodes use CLUSTER\_ID as the "\<cluster>" path segment.
 
 ## Environment Variables
