@@ -323,8 +323,8 @@ func slashedOr(segment, alternate string) string {
 func isInCluster(app v1alpha1.Application) bool {
 	// ArgoCD's names for the cluster it runs in.
 	const (
-		inClusterServer = "https://kubernetes.default.svc"
-		inClusterName   = "in-cluster"
+		inClusterServer = v1alpha1.KubernetesInternalAPIServerAddr // "https://kubernetes.default.svc"
+		inClusterName   = v1alpha1.KubernetesInClusterName         // "in-cluster"
 	)
 	dest := app.Spec.Destination
 	return dest.Server == inClusterServer || dest.Name == inClusterName
