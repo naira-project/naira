@@ -583,7 +583,7 @@ func nodeID(kind, path string) pluginapi.NodeID {
 
 type props = pluginapi.PropertyMap
 
-func TestCollectMergesRelationsAcrossApplications(t *testing.T) {
+func TestCollect_MergesRelationsAcrossApplications(t *testing.T) {
 	app := func(name, repoPath string) v1alpha1.Application {
 		return v1alpha1.Application{
 			ObjectMeta: metav1.ObjectMeta{
@@ -634,4 +634,198 @@ func TestCollectMergesRelationsAcrossApplications(t *testing.T) {
 			Properties: props{
 				"paths": `["path/yyy","path/z"]`}},
 	}, testedRelations)
+}
+
+func TestCollect_Sources(t *testing.T) {
+	appID := pluginapi.NodeID{
+		Kind: "Application.argocd",
+		Path: "path-prefix/app-ns/app-name",
+	}
+
+	tests := []struct {
+		name string
+		spec v1alpha1.ApplicationSpec
+		want []pluginapi.RelationClaim
+	}{
+		{
+			name: "sourceHydrator support: dry and sync sources in different repositories",
+			spec: v1alpha1.ApplicationSpec{
+				SourceHydrator: &v1alpha1.SourceHydrator{
+					DrySource: v1alpha1.DrySource{
+						RepoURL: "https://github.com/org/dry-repo",
+					},
+					SyncSource: v1alpha1.SyncSource{
+						RepoURL: "https://github.com/org/sync-repo",
+					},
+				},
+			},
+			want: []pluginapi.RelationClaim{
+				{Kind: "sourced_from",
+					From: appID,
+					To:   nodeID("git_repository", "github.com/org/dry-repo")},
+				{Kind: "sourced_from",
+					From: appID,
+					To:   nodeID("git_repository", "github.com/org/sync-repo")},
+			},
+		},
+		{
+			name: "sourceHydrator support: same repository explicitly in both dry and sync sources: paths are merged",
+			spec: v1alpha1.ApplicationSpec{
+				SourceHydrator: &v1alpha1.SourceHydrator{
+					DrySource: v1alpha1.DrySource{
+						RepoURL: "https://github.com/org/repo",
+						Path:    "path1/dry",
+					},
+					SyncSource: v1alpha1.SyncSource{
+						RepoURL: "https://github.com/org/repo",
+						Path:    "path2/sync",
+					},
+				},
+			},
+			want: []pluginapi.RelationClaim{
+				{Kind: "sourced_from",
+					From: appID,
+					To:   nodeID("git_repository", "github.com/org/repo"),
+					Properties: props{
+						"paths": `["path1/dry","path2/sync"]`}},
+			},
+		},
+		{
+			name: "sourceHydrator support: when syncSource path is empty, path from drySource is assumed",
+			spec: v1alpha1.ApplicationSpec{
+				SourceHydrator: &v1alpha1.SourceHydrator{
+					DrySource: v1alpha1.DrySource{
+						RepoURL: "https://github.com/org/repo",
+						Path:    "path1/dry",
+					},
+					SyncSource: v1alpha1.SyncSource{
+						Path: "path2/sync",
+					},
+				},
+			},
+			want: []pluginapi.RelationClaim{
+				{Kind: "sourced_from",
+					From: appID,
+					To:   nodeID("git_repository", "github.com/org/repo"),
+					Properties: props{
+						"paths": `["path1/dry","path2/sync"]`}},
+			},
+		},
+		{
+			name: "sourceHydrator support: empty paths: relation without the paths property",
+			spec: v1alpha1.ApplicationSpec{
+				SourceHydrator: &v1alpha1.SourceHydrator{
+					DrySource: v1alpha1.DrySource{
+						RepoURL: "https://github.com/org/repo",
+					},
+					SyncSource: v1alpha1.SyncSource{
+						TargetBranch: "env/dev",
+					},
+				},
+			},
+			want: []pluginapi.RelationClaim{
+				{Kind: "sourced_from",
+					From: appID,
+					To:   nodeID("git_repository", "github.com/org/repo")},
+			},
+		},
+		{
+			name: "sourceHydrator together with source: all are scanned",
+			spec: v1alpha1.ApplicationSpec{
+				Source: &v1alpha1.ApplicationSource{
+					RepoURL: "https://github.com/org/plain-repo",
+					Path:    "plain",
+				},
+				SourceHydrator: &v1alpha1.SourceHydrator{
+					DrySource: v1alpha1.DrySource{
+						RepoURL: "https://github.com/org/dry-repo",
+						Path:    "path1/dry",
+					},
+					SyncSource: v1alpha1.SyncSource{
+						Path: "path2/sync",
+					},
+				},
+			},
+			want: []pluginapi.RelationClaim{
+				{Kind: "sourced_from",
+					From: appID,
+					To:   nodeID("git_repository", "github.com/org/dry-repo"),
+					Properties: props{
+						"paths": `["path1/dry","path2/sync"]`}},
+				{Kind: "sourced_from",
+					From: appID,
+					To:   nodeID("git_repository", "github.com/org/plain-repo"),
+					Properties: props{
+						"paths": `["plain"]`}},
+			},
+		},
+		{
+			name: "sourceHydrator together with sources: all are scanned",
+			spec: v1alpha1.ApplicationSpec{
+				Sources: v1alpha1.ApplicationSources{
+					{
+						RepoURL: "https://github.com/org/plain-repo",
+						Path:    "plain",
+					},
+					{
+						RepoURL: "https://github.com/org/other-repo",
+						Path:    "other",
+					},
+				},
+				SourceHydrator: &v1alpha1.SourceHydrator{
+					DrySource: v1alpha1.DrySource{
+						RepoURL: "https://github.com/org/plain-repo",
+						Path:    "path1/dry",
+					},
+					SyncSource: v1alpha1.SyncSource{
+						Path: "path2/sync",
+					},
+				},
+			},
+			want: []pluginapi.RelationClaim{
+				{Kind: "sourced_from",
+					From: appID,
+					To:   nodeID("git_repository", "github.com/org/other-repo"),
+					Properties: props{
+						"paths": `["other"]`}},
+				{Kind: "sourced_from",
+					From: appID,
+					To:   nodeID("git_repository", "github.com/org/plain-repo"),
+					Properties: props{
+						"paths": `["path1/dry","path2/sync","plain"]`}},
+			},
+		},
+		{
+			name: "no repoURL in any source: no relations",
+			spec: v1alpha1.ApplicationSpec{
+				SourceHydrator: &v1alpha1.SourceHydrator{
+					SyncSource: v1alpha1.SyncSource{
+						TargetBranch: "env/dev",
+						Path:         "path2/sync",
+					},
+				},
+			},
+			want: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec := tt.spec
+			spec.Destination = v1alpha1.ApplicationDestination{Name: "in-cluster"}
+
+			got := New(config{
+				PathPrefix: "path-prefix",
+				ClusterID:  "cluster-id",
+			}).collect([]v1alpha1.Application{{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "app-ns",
+					Name:      "app-name",
+				},
+				Spec: spec,
+			}})
+
+			assert.Equal(t, tt.want, got.Relations)
+		})
+	}
 }
