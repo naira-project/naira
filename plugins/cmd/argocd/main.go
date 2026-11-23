@@ -331,16 +331,7 @@ func isInCluster(app v1alpha1.Application) bool {
 }
 
 // sources returns the sources of the Application, with non-empty repoURL.
-// For an Application using the Source Hydrator, those are its dry source,
-// followed by its sync source.
 func sources(app v1alpha1.Application) []v1alpha1.ApplicationSource {
-	if h := app.Spec.SourceHydrator; h != nil {
-		return slices.DeleteFunc(
-			[]v1alpha1.ApplicationSource{h.GetDrySource(), h.GetSyncSource()},
-			func(s v1alpha1.ApplicationSource) bool {
-				return s.RepoURL == ""
-			})
-	}
 
 	specs := app.Spec.Sources
 
@@ -349,6 +340,16 @@ func sources(app v1alpha1.Application) []v1alpha1.ApplicationSource {
 	// (https://argo-cd.readthedocs.io/en/stable/user-guide/multiple_sources/)
 	if len(specs) == 0 && app.Spec.Source != nil {
 		specs = []v1alpha1.ApplicationSource{*app.Spec.Source}
+	}
+
+	// As of Nov 2026, there's no official documentation for whether the
+	// "sourceHydrator" field takes priority over "sources"/"source". The
+	// implementation at this time seems to treat them as taking priority, but
+	// until it's officially documented, let's be greedy and "play it safe" by
+	// listing all of the fields. This seems a grey area, it's not super clear
+	// what was the user's intent if they specified both.
+	if h := app.Spec.SourceHydrator; h != nil {
+		specs = append(specs, h.GetDrySource(), h.GetSyncSource())
 	}
 
 	return slices.DeleteFunc(slices.Clone(specs), func(s v1alpha1.ApplicationSource) bool {
