@@ -2,21 +2,10 @@ package clusterregistry
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
 )
-
-var ErrUnauthenticated = errors.New("authenticated identity required")
-
-// Caller identifies a verified OIDC subject. Supply it from trusted authentication,
-// never from request bodies.
-type Caller struct {
-	Issuer  string
-	Subject string
-}
 
 // Service permits authenticated callers to manage clusters in the shared test workspace.
 type Service struct {
@@ -25,20 +14,6 @@ type Service struct {
 
 func NewService(store Store) *Service {
 	return &Service{store: store}
-}
-
-// CheckAccess requires an authenticated caller and the fixed test workspace.
-func (s *Service) CheckAccess(ctx context.Context, caller Caller, workspace Workspace) error {
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("check workspace access: %w", err)
-	}
-	if strings.TrimSpace(caller.Issuer) == "" || strings.TrimSpace(caller.Subject) == "" {
-		return fmt.Errorf("check caller identity: %w", ErrUnauthenticated)
-	}
-	if workspace.ID != TestWorkspaceID {
-		return fmt.Errorf("check workspace: %w", ErrWorkspaceNotFound)
-	}
-	return nil
 }
 
 func (s *Service) Create(ctx context.Context, caller Caller, params CreateParams) (Cluster, error) {

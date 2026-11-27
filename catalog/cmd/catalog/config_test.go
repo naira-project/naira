@@ -51,6 +51,19 @@ func TestClusterCredentialEnvironment(t *testing.T) {
 	}
 }
 
+func TestClusterCredentialNamespaceEnvironment(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plugins.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("plugins: {}"), 0o600))
+	t.Setenv("PLUGIN_CONFIG_FILE", path)
+	t.Setenv("CLUSTER_CREDENTIAL_SECRETS", "")
+	for _, namespace := range []string{"", "naira-cluster-credentials"} {
+		t.Setenv("CLUSTER_CREDENTIAL_NAMESPACE", namespace)
+		config, err := loadConfig()
+		require.NoError(t, err)
+		assert.Equal(t, namespace, config.ClusterCredentialNamespace)
+	}
+}
+
 func TestLoadPluginConfig(t *testing.T) {
 	tests := []struct {
 		name             string

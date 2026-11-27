@@ -15,23 +15,23 @@ var ErrUnavailable = errors.New("connection validation is not configured")
 
 const connectionTestTimeout = 30 * time.Second
 
-// Func checks a cluster snapshot without persisting or collecting resources.
+// ProbeFunc checks a saved connection without authorizing the caller, persisting or collecting resources.
 // Return safe, non-secret messages. Status and CheckedAt are ignored.
-type Func func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult
+type ProbeFunc func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult
 
 // Service runs connection tests and saves results only for the tested revision.
 type Service struct {
-	registry       *clusterregistry.Service
-	store          clusterregistry.Store
-	connectionTest Func
+	registry *clusterregistry.Service
+	store    clusterregistry.Store
+	probe    ProbeFunc
 }
 
-// NewService requires the registry and its backing store. A nil connectionTest disables tests.
-func NewService(registry *clusterregistry.Service, store clusterregistry.Store, connectionTest Func) *Service {
+// NewService requires the registry and its backing store. A nil probe disables tests.
+func NewService(registry *clusterregistry.Service, store clusterregistry.Store, probe ProbeFunc) *Service {
 	return &Service{
-		registry:       registry,
-		store:          store,
-		connectionTest: connectionTest,
+		registry: registry,
+		store:    store,
+		probe:    probe,
 	}
 }
 
@@ -41,12 +41,13 @@ func (s *Service) TestConnection(ctx context.Context, caller clusterregistry.Cal
 	if err != nil {
 		return clusterregistry.ValidationResult{}, fmt.Errorf("get cluster for validation: %w", err)
 	}
-	if s.connectionTest == nil {
+	if s.probe == nil {
 		return clusterregistry.ValidationResult{}, fmt.Errorf("initialize validation: %w", ErrUnavailable)
 	}
 	testCtx, cancel := context.WithTimeout(ctx, connectionTestTimeout)
 	defer cancel()
-	result := s.connectionTest(testCtx, cluster)
+	// Network I/O stays outside the store lock; saving checks the revision read above.
+	result := s.probe(testCtx, cluster)
 	result = completeResult(result, cluster.Kubernetes.KubeSystemUID, time.Now().UTC())
 	if err := s.store.SaveValidation(ctx, workspace, id, cluster.UpdatedAt, result); err != nil {
 		return clusterregistry.ValidationResult{}, fmt.Errorf("save validation result: %w", err)
@@ -69,6 +70,7 @@ func completeResult(result clusterregistry.ValidationResult, knownUID string, ch
 			Message: "The installation fingerprint differs from the registered cluster; it was not replaced.",
 		})
 	}
+	// Compute status from evidence, not from the adapter's claimed status.
 	result.CheckedAt = checkedAt
 	result.Status = clusterregistry.ValidationFailed
 	if result.Successful() {

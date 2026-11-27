@@ -47,7 +47,7 @@ func main() {
 		logger.Fatalf("failed to configure scheduler: %v", err)
 	}
 
-	clusterRegistry, err := clusters.New(config.ClusterCredentialSecrets)
+	clusterRegistry, err := clusters.New(config.ClusterCredentialSecrets, config.ClusterCredentialNamespace)
 	if err != nil {
 		logger.Fatalf("failed to configure cluster registry: %v", err)
 	}

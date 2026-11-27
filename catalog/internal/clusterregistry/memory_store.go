@@ -140,6 +140,7 @@ func (s *MemoryStore) nameTaken(workspace Workspace, id uuid.UUID, name string) 
 }
 
 func cloneCluster(cluster Cluster) Cluster {
+	// A struct copy still shares report pointers and slices with the stored value.
 	if cluster.LastValidationAt != nil {
 		cluster.LastValidationAt = new(*cluster.LastValidationAt)
 	}

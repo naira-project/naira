@@ -7,19 +7,26 @@ import (
 	"github.com/naira-project/naira/plugins/pkg/kubeaccess"
 )
 
-// KubernetesTester checks external clusters using kubeconfigs from approved Secrets.
+// KubernetesTester checks external clusters with workspace-scoped kubeconfigs.
 type KubernetesTester struct {
-	credentials *SecretStore
+	loadKubeconfig KubeconfigLoader
+	policies       []kubeaccess.TargetPolicy
 }
 
-// NewKubernetesTester requires a configured Secret store, even with an empty allowlist.
-func NewKubernetesTester(credentials *SecretStore) *KubernetesTester {
-	return &KubernetesTester{credentials: credentials}
+// KubeconfigLoader returns an independent copy of credentials scoped to a workspace.
+type KubeconfigLoader func(context.Context, clusterregistry.Workspace, string) ([]byte, error)
+
+// NewKubernetesTester requires a configured loader. Policies restrict target network access.
+func NewKubernetesTester(loadKubeconfig KubeconfigLoader, policies ...kubeaccess.TargetPolicy) *KubernetesTester {
+	return &KubernetesTester{
+		loadKubeconfig: loadKubeconfig,
+		policies:       policies,
+	}
 }
 
 // Test loads the credential and checks access without persisting or collecting resources.
 func (t *KubernetesTester) Test(ctx context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
-	data, err := t.credentials.Load(ctx, cluster.Workspace, cluster.CredentialRef)
+	kubeconfig, err := t.loadKubeconfig(ctx, cluster.Workspace, cluster.CredentialRef)
 	if err != nil {
 		return clusterregistry.ValidationResult{Checks: []clusterregistry.AccessCheck{{
 			Name:    "credential",
@@ -27,9 +34,9 @@ func (t *KubernetesTester) Test(ctx context.Context, cluster clusterregistry.Clu
 			Message: "Cannot read this credential. Check the approved Secret reference and Secret permissions.",
 		}}}
 	}
-	defer clear(data)
+	defer clear(kubeconfig)
 	connection := cluster.Kubernetes.Connection
-	result := kubeaccess.CheckAccess(ctx, data, connection.APIEndpoint, connection.Context)
+	result := kubeaccess.CheckAccess(ctx, kubeconfig, connection.APIEndpoint, connection.Context, t.policies...)
 	checks := make([]clusterregistry.AccessCheck, 0, len(result.Checks)+1)
 	checks = append(checks, clusterregistry.AccessCheck{
 		Name:    "credential",

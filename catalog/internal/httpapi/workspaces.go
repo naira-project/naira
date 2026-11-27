@@ -14,6 +14,7 @@ import (
 	"github.com/naira-project/naira/catalog/internal/clusterregistry"
 	"github.com/naira-project/naira/catalog/internal/clusterregistry/connectiontest"
 	"github.com/naira-project/naira/catalog/internal/clusters"
+	"github.com/naira-project/naira/plugins/pkg/kubeaccess"
 )
 
 var errInvalidManagementRequest = errors.New("invalid request")
@@ -25,10 +26,10 @@ func registerWorkspaceRoutes(router chi.Router, registry *clusters.Registry) {
 		r.Use(newWorkspaceAccessMiddleware(registrations))
 		r.Get("/", newGetWorkspaceHandler())
 		r.Get("/registrations", newListRegistrationsHandler(registrations))
-		r.Post("/registrations", newCreateRegistrationHandler(registrations))
+		r.Post("/registrations", newCreateRegistrationHandler(registry))
 		r.Get("/registrations/{registrationID}", newGetRegistrationHandler(registrations))
 		r.Post("/registrations/{registrationID}:test", newTestClusterConnectionHandler(registry.ConnectionTests))
-		r.Put("/registrations/{registrationID}", newUpdateRegistrationHandler(registrations))
+		r.Put("/registrations/{registrationID}", newUpdateRegistrationHandler(registry))
 	})
 }
 
@@ -42,10 +43,13 @@ type kubernetesConnection struct {
 	Context     string `json:"context,omitempty"`
 }
 
+// registrationRequest accepts either an uploaded kubeconfig or an operator reference with an endpoint.
+// Name-only updates preserve the saved connection and credentials.
 type registrationRequest struct {
 	Name          string               `json:"name"`
 	CredentialRef string               `json:"credentialRef"`
 	Kubernetes    kubernetesConnection `json:"kubernetes"`
+	Kubeconfig    string               `json:"kubeconfig,omitempty"`
 }
 
 // registrationResource deliberately excludes credential references and values.
@@ -103,7 +107,8 @@ func connectionParams(connection kubernetesConnection) clusterregistry.Kubernete
 }
 
 func decodeManagementRequest(w http.ResponseWriter, r *http.Request, target any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	// JSON escaping can expand kubeconfig text; the decoded credential has a separate size limit.
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
@@ -129,11 +134,12 @@ func managementHandler(next routeHandler) http.HandlerFunc {
 				status = http.StatusConflict
 			case errors.Is(err, clusterregistry.ErrValidationConflict):
 				status = http.StatusConflict
-			case errors.Is(err, connectiontest.ErrUnavailable):
+			case errors.Is(err, connectiontest.ErrUnavailable), errors.Is(err, connectiontest.ErrManagedUnavailable):
 				status = http.StatusServiceUnavailable
-			case errors.Is(err, clusterregistry.ErrInvalidCluster), errors.Is(err, clusterregistry.ErrInvalidWorkspace), errors.Is(err, errInvalidManagementRequest):
+			case errors.Is(err, clusterregistry.ErrInvalidCluster), errors.Is(err, clusterregistry.ErrInvalidWorkspace), errors.Is(err, errInvalidManagementRequest), errors.Is(err, kubeaccess.ErrInvalidKubeconfig):
 				status = http.StatusBadRequest
 			}
+			// Internal errors may contain credential or upstream details; return only the category.
 			writeJSON(w, status, map[string]string{"error": http.StatusText(status)})
 		}
 	}
@@ -188,13 +194,34 @@ func newListRegistrationsHandler(clusterService *clusterregistry.Service) http.H
 }
 
 // newCreateRegistrationHandler creates a cluster registration without testing the connection.
-func newCreateRegistrationHandler(clusterService *clusterregistry.Service) http.HandlerFunc {
+func newCreateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc {
 	return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
 		var input registrationRequest
 		if err := decodeManagementRequest(w, r, &input); err != nil {
 			return fmt.Errorf("decode registration: %w", err)
 		}
-		registration, err := clusterService.Create(r.Context(), requestCaller(r), clusterregistry.CreateParams{
+		if input.Kubeconfig != "" {
+			if input.CredentialRef != "" || input.Kubernetes.APIEndpoint != "" {
+				return fmt.Errorf("conflicting credential fields: %w", errInvalidManagementRequest)
+			}
+			if registry.Uploads == nil {
+				return fmt.Errorf("initialize uploads: %w", connectiontest.ErrManagedUnavailable)
+			}
+			data := []byte(input.Kubeconfig)
+			input.Kubeconfig = ""
+			defer clear(data)
+			registration, err := registry.Uploads.Create(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, input.Name, data, input.Kubernetes.Context)
+			if err != nil {
+				return fmt.Errorf("register uploaded cluster: %w", err)
+			}
+			w.Header().Set("Location", "/v1/workspaces/"+registration.Workspace.ID+"/registrations/"+registration.ID.String())
+			writeJSON(w, http.StatusCreated, registrationResponse(registration))
+			return nil
+		}
+		if connectiontest.IsManagedReference(input.CredentialRef) {
+			return fmt.Errorf("managed references are not accepted: %w", errInvalidManagementRequest)
+		}
+		registration, err := registry.Registrations.Create(r.Context(), requestCaller(r), clusterregistry.CreateParams{
 			Workspace:     clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")},
 			Name:          input.Name,
 			CredentialRef: input.CredentialRef,
@@ -236,13 +263,14 @@ func newTestClusterConnectionHandler(connectionTestService *connectiontest.Servi
 		if err != nil {
 			return fmt.Errorf("test cluster connection: %w", err)
 		}
+		// FAILED is a completed test result, not a failure to execute this HTTP action.
 		writeJSON(w, http.StatusOK, result)
 		return nil
 	})
 }
 
 // newUpdateRegistrationHandler replaces editable cluster registration fields.
-func newUpdateRegistrationHandler(clusterService *clusterregistry.Service) http.HandlerFunc {
+func newUpdateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc {
 	return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
 		id, err := uuid.Parse(chi.URLParam(r, "registrationID"))
 		if err != nil {
@@ -252,7 +280,33 @@ func newUpdateRegistrationHandler(clusterService *clusterregistry.Service) http.
 		if err := decodeManagementRequest(w, r, &input); err != nil {
 			return fmt.Errorf("decode update: %w", err)
 		}
-		if err := clusterService.Update(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, id, clusterregistry.UpdateParams{
+		if input.Kubeconfig != "" || input.CredentialRef == "" && input.Kubernetes.APIEndpoint == "" {
+			if input.CredentialRef != "" || input.Kubernetes.APIEndpoint != "" {
+				return fmt.Errorf("conflicting credential fields: %w", errInvalidManagementRequest)
+			}
+			if input.Kubeconfig == "" && input.Kubernetes.Context != "" {
+				return fmt.Errorf("context changes require a kubeconfig: %w", errInvalidManagementRequest)
+			}
+			if registry.Uploads == nil {
+				return fmt.Errorf("initialize uploads: %w", connectiontest.ErrManagedUnavailable)
+			}
+			data := []byte(input.Kubeconfig)
+			input.Kubeconfig = ""
+			defer clear(data)
+			if err := registry.Uploads.Update(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, id, input.Name, data, input.Kubernetes.Context); err != nil {
+				return fmt.Errorf("update uploaded cluster: %w", err)
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		}
+		current, err := registry.Registrations.Get(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, id)
+		if err != nil {
+			return fmt.Errorf("get registration for update: %w", err)
+		}
+		if connectiontest.IsManagedReference(input.CredentialRef) || connectiontest.IsManagedReference(current.CredentialRef) {
+			return fmt.Errorf("managed credentials require upload updates: %w", errInvalidManagementRequest)
+		}
+		if err := registry.Registrations.Update(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, id, clusterregistry.UpdateParams{
 			Name:          input.Name,
 			CredentialRef: input.CredentialRef,
 			Kubernetes:    connectionParams(input.Kubernetes),
