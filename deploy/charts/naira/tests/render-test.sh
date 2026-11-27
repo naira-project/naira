@@ -717,4 +717,54 @@ must_fail "database named like the admin is reserved" \
   --set database.admin.username=dbadmin \
   --set database.databases.dbadmin.enabled=true --set database.databases.dbadmin.secret.existingSecret=x
 
+check "cluster validation: no Secret Role by default" "0" \
+  "$(render | yq ea '[select(.kind == "Role" and .metadata.name == "catalog-cluster-validation")] | length')"
+check "cluster validation: dev reader reference is approved for test workspace" '{"test-workspace":["naira/naira-registry-test-reader-access#kubeconfig"]}' \
+  "$(render_raw -f "$CHART/values-dev.yaml" | yq "$CATALOG | .containers[0].env[] | select(.name == \"CLUSTER_CREDENTIAL_SECRETS\") | .value")"
+check "cluster validation: dev grants named-Secret access" "naira-registry-test-reader-access" \
+  "$(render_raw -f "$CHART/values-dev.yaml" | yq 'select(.kind == "Role" and .metadata.name == "catalog-cluster-validation") | .rules[0].resourceNames[]')"
+VALIDATION=(--set 'catalog.clusterValidation.credentialSecrets.test-workspace[0].name=test-access'
+  --set 'catalog.clusterValidation.credentialSecrets.test-workspace[0].key=kubeconfig')
+check "cluster validation: exact workspace Secret reference" '{"test-workspace":["naira/test-access#kubeconfig"]}' \
+  "$(render "${VALIDATION[@]}" | yq "$CATALOG | .containers[0].env[] | select(.name == \"CLUSTER_CREDENTIAL_SECRETS\") | .value")"
+check "cluster validation: get named Secret only" "test-access|get|secrets" \
+  "$(render "${VALIDATION[@]}" | yq 'select(.kind == "Role" and .metadata.name == "catalog-cluster-validation") | .rules[0] | .resourceNames[0] + "|" + .verbs[0] + "|" + .resources[0]')"
+must_fail "cluster validation: key required" "each entry needs name and key" \
+  --set 'catalog.clusterValidation.credentialSecrets.test-workspace[0].name=test-access'
+must_fail "cluster validation: global list rejected" "expected a map of workspace IDs to lists" \
+  --set-json 'catalog.clusterValidation.credentialSecrets=[{"name":"test-access","key":"kubeconfig"}]'
+must_fail "cluster validation: workspace ID required" "invalid workspace ID" \
+  --set-json 'catalog.clusterValidation.credentialSecrets={"":[{"name":"test-access","key":"kubeconfig"}]}'
+must_fail "cluster validation: workspace whitespace rejected" "invalid workspace ID" \
+  --set-json 'catalog.clusterValidation.credentialSecrets={" test-workspace":[]}'
+must_fail "cluster validation: workspace entries must be a list" "each workspace needs a list" \
+  --set-json 'catalog.clusterValidation.credentialSecrets={"test-workspace":"test-access"}'
+must_fail "cluster validation: entries must be maps" "each entry needs name and key" \
+  --set-json 'catalog.clusterValidation.credentialSecrets={"test-workspace":["test-access"]}'
+check "cluster validation: empty workspace grants no RBAC" "0" \
+  "$(render --set-json 'catalog.clusterValidation.credentialSecrets={"test-workspace":[]}' | yq ea '[select(.kind == "Role" and .metadata.name == "catalog-cluster-validation")] | length')"
+WORKSPACE_CREDENTIALS='{"workspace-a":[{"name":"a-access","key":"kubeconfig"},{"name":"shared-access","key":"config"}],"workspace-b":[{"name":"b-access","key":"kubeconfig"},{"name":"shared-access","key":"config"}]}'
+check "cluster validation: workspace allowlists remain separate" \
+  '{"workspace-a":["naira/a-access#kubeconfig","naira/shared-access#config"],"workspace-b":["naira/b-access#kubeconfig","naira/shared-access#config"]}' \
+  "$(render --set-json "catalog.clusterValidation.credentialSecrets=$WORKSPACE_CREDENTIALS" | yq "$CATALOG | .containers[0].env[] | select(.name == \"CLUSTER_CREDENTIAL_SECRETS\") | .value")"
+check "cluster validation: RBAC uses deduplicated union" "a-access,b-access,shared-access" \
+  "$(render --set-json "catalog.clusterValidation.credentialSecrets=$WORKSPACE_CREDENTIALS" | yq 'select(.kind == "Role" and .metadata.name == "catalog-cluster-validation") | .rules[0].resourceNames | join(",")')"
+
+check "cluster uploads: dedicated credentials namespace" "naira-cluster-credentials" \
+  "$(render | yq 'select(.kind == "Namespace" and .metadata.name == "naira-cluster-credentials") | .metadata.name')"
+check "cluster uploads: backend namespace configuration" "naira-cluster-credentials" \
+  "$(render | yq "$CATALOG | .containers[0].env[] | select(.name == \"CLUSTER_CREDENTIAL_NAMESPACE\") | .value")"
+check "cluster uploads: minimal namespaced Secret writes" "naira-cluster-credentials|get,create,delete" \
+  "$(render | yq 'select(.kind == "Role" and .metadata.name == "catalog-cluster-credentials") | .metadata.namespace + "|" + (.rules[0].verbs | join(","))')"
+check "cluster uploads: ServiceAccount from application namespace" "naira|catalog" \
+  "$(render | yq 'select(.kind == "RoleBinding" and .metadata.name == "catalog-cluster-credentials") | .subjects[0].namespace + "|" + .subjects[0].name')"
+check "cluster uploads: disabled creates no credentials namespace" "0" \
+  "$(render --set catalog.clusterValidation.uploads.enabled=false | yq ea '[select(.kind == "Namespace" and .metadata.name == "naira-cluster-credentials")] | length')"
+check "cluster uploads: disabled creates no write Role" "0" \
+  "$(render --set catalog.clusterValidation.uploads.enabled=false | yq ea '[select(.kind == "Role" and .metadata.name == "catalog-cluster-credentials")] | length')"
+LONG_NAMESPACE=abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijk
+LONG_CREDENTIAL_NAMESPACE=$(render --namespace "$LONG_NAMESPACE" | yq 'select(.kind == "Namespace") | .metadata.name')
+check "cluster uploads: long namespace stays separate" "yes" \
+  "$(test "$LONG_NAMESPACE" != "$LONG_CREDENTIAL_NAMESPACE" && test "${#LONG_CREDENTIAL_NAMESPACE}" -le 63 && echo yes)"
+
 exit $fail
