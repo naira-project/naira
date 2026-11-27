@@ -159,7 +159,7 @@ for o in objs:
 for repo in images:
     if repo == 'naira-catalog':
         docker_build(repo, '.', dockerfile='catalog/Dockerfile',
-                     only=['go.mod', 'go.sum', 'catalog/', 'plugins/pkg/pluginapi/'])
+                     only=['go.mod', 'go.sum', 'catalog/', 'plugins/pkg/pluginapi/', 'plugins/pkg/kubeaccess/'])
     elif repo == 'naira-ui':
         docker_build(repo, 'ui')
     elif repo == 'naira-portal':

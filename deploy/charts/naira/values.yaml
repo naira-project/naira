@@ -31,8 +31,10 @@ catalog:
   port: 8090
 
   # Exact Secret/key pairs grouped by workspace ID, in this release namespace.
-  # Empty disables Secret credential access. Credentials are never supplied in values.
+  # Credentials are never supplied in values. See docs/workspaces.md.
   clusterValidation:
+    uploads:
+      enabled: true
     credentialSecrets: {} # See docs/workspaces.md for configuration examples.
 
   # Pod placement and security, same keys on ui and portal. Empty values render

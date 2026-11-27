@@ -1,3 +1,4 @@
+{{- /* RBAC grants whole Secrets; workspace and key restrictions belong to the application allowlist. */ -}}
 {{- $names := list }}
 {{- range .Values.catalog.clusterValidation.credentialSecrets }}
 {{- range . }}

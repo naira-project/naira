@@ -1,0 +1,51 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { fetchRegistrations, saveRegistration, testRegistration } from './workspacesApi';
+
+afterEach(() => vi.unstubAllGlobals());
+
+test('uploads a kubeconfig as write-only JSON with authentication and no cache', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 201 }));
+  vi.stubGlobal('fetch', fetchMock);
+  const input = {
+    name: 'production',
+    kubeconfig: 'private-kubeconfig',
+    kubernetes: { context: 'reader' },
+  };
+  await saveRegistration('oidc-token', 'test-workspace', input);
+  expect(fetchMock).toHaveBeenCalledWith('/v1/workspaces/test-workspace/registrations', {
+    method: 'POST',
+    cache: 'no-store',
+    headers: { Authorization: 'Bearer oidc-token', 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+});
+
+test('preserves credentials when editing without a kubeconfig and tests saved credentials', async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(new Response('{"status":"FAILED","checks":[]}'));
+  vi.stubGlobal('fetch', fetchMock);
+  await saveRegistration('token', 'test-workspace', { name: 'renamed' }, 'id');
+  expect(fetchMock.mock.calls[0][1].body).toBe('{"name":"renamed"}');
+  await expect(testRegistration('token', 'test-workspace', 'id')).resolves.toEqual({
+    status: 'FAILED',
+    checks: [],
+  });
+  expect(fetchMock.mock.calls[1][0]).toBe('/v1/workspaces/test-workspace/registrations/id:test');
+  expect(fetchMock.mock.calls[1][1]).not.toHaveProperty('body');
+});
+
+test('lists registrations and never echoes upstream errors containing credentials', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(new Response('{"registrations":[]}'))
+      .mockResolvedValueOnce(new Response('private-upstream-token', { status: 400 })),
+  );
+  await expect(fetchRegistrations('token', 'test-workspace')).resolves.toEqual([]);
+  await expect(
+    saveRegistration('token', 'test-workspace', { name: 'bad', kubeconfig: 'private' }),
+  ).rejects.toThrow('Invalid registration.');
+});
