@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,11 +14,10 @@ import (
 	"github.com/naira-project/naira/catalog/internal/clusterregistry"
 	"github.com/naira-project/naira/catalog/internal/clusterregistry/connectiontest"
 	"github.com/naira-project/naira/catalog/internal/clusters"
+	"github.com/naira-project/naira/plugins/pkg/kubeaccess"
 	"github.com/naira-project/naira/plugins/pkg/oidctest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -29,20 +29,16 @@ func TestLiveClusterConnection(t *testing.T) {
 		t.Skip("set NAIRA_LIVE_KUBECONFIG_DIR and run without -short for live checks")
 	}
 	client := fake.NewClientset()
-	credentials, err := connectiontest.NewSecretStore(client.CoreV1(), map[string][]string{
-		clusterregistry.TestWorkspaceID: {
-			"naira/reader#kubeconfig", "naira/no-services#kubeconfig", "naira/no-access#kubeconfig",
-		},
-	})
-	require.NoError(t, err)
+	kubeconfigs := connectiontest.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
 	store := clusterregistry.NewMemoryStore()
 	service := clusterregistry.NewService(store)
-	tester := connectiontest.NewKubernetesTester(credentials)
+	tester := connectiontest.NewKubernetesTester(kubeconfigs.LoadKubeconfig, kubeaccess.TargetPolicy{})
 	connectionTestService := connectiontest.NewService(service, store, tester.Test)
 	oidc := oidctest.New(t, "live-cluster")
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{Client: gocloak.NewClient(oidc.BaseURL), Realm: "live-cluster", Issuer: oidc.Issuer}, &clusters.Registry{
 		Registrations:   service,
 		ConnectionTests: connectionTestService,
+		Uploads:         clusters.NewUploadService(service, store, kubeconfigs),
 	})
 	require.NoError(t, err)
 	server := httptest.NewServer(router)
@@ -50,29 +46,20 @@ func TestLiveClusterConnection(t *testing.T) {
 	token := oidc.SignAccessToken(t, "operator")
 	for _, profile := range []string{"reader", "no-services", "no-access"} {
 		t.Run(profile, func(t *testing.T) {
-			path := filepath.Join(directory, profile+".host.kubeconfig")
+			path := filepath.Join(directory, profile+".kind-network.registration.json")
 			data, err := os.ReadFile(path)
 			require.NoError(t, err)
-			_, err = client.CoreV1().Secrets("naira").Create(t.Context(), &corev1.Secret{
-				ObjectMeta: metav1.ObjectMeta{Name: profile},
-				Data:       map[string][]byte{"kubeconfig": data},
-			}, metav1.CreateOptions{})
+			defer clear(data)
+			upload, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/v1/workspaces/test-workspace/registrations", bytes.NewReader(data))
 			require.NoError(t, err)
-			var config struct {
-				Clusters []struct {
-					Cluster struct {
-						Server string `json:"server"`
-					} `json:"cluster"`
-				} `json:"clusters"`
-				Context string `json:"current-context"`
-			}
-			require.NoError(t, json.Unmarshal(data, &config))
-			require.Len(t, config.Clusters, 1)
-			cluster, err := service.Create(t.Context(), clusterregistry.Caller{Issuer: oidc.Issuer, Subject: "operator"}, clusterregistry.CreateParams{
-				Name: profile, Workspace: clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID}, CredentialRef: "kubernetes-secret:naira/" + profile + "#kubeconfig",
-				Kubernetes: clusterregistry.KubernetesConnection{APIEndpoint: config.Clusters[0].Cluster.Server, Context: config.Context},
-			})
+			upload.Header.Set("Authorization", "Bearer "+token)
+			upload.Header.Set("Content-Type", "application/json")
+			created, err := server.Client().Do(upload)
 			require.NoError(t, err)
+			defer created.Body.Close()
+			require.Equal(t, http.StatusCreated, created.StatusCode)
+			var cluster registrationResource
+			require.NoError(t, json.NewDecoder(created.Body).Decode(&cluster))
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/v1/workspaces/test-workspace/registrations/"+cluster.ID.String()+":test", nil)
 			require.NoError(t, err)
 			req.Header.Set("Authorization", "Bearer "+token)
@@ -93,7 +80,7 @@ func TestLiveClusterConnection(t *testing.T) {
 			if profile == "no-services" {
 				require.Equal(t, "FORBIDDEN", result.Checks[len(result.Checks)-1].Code)
 			}
-			stored, err := store.Get(t.Context(), cluster.Workspace, cluster.ID)
+			stored, err := store.Get(t.Context(), clusterregistry.Workspace{ID: cluster.WorkspaceID}, cluster.ID)
 			require.NoError(t, err)
 			assert.Equal(t, result, *stored.LastValidation)
 		})

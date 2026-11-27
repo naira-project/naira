@@ -31,13 +31,13 @@ func TestServiceRejectsCredentialApprovedOnlyForAnotherWorkspace(t *testing.T) {
 		},
 		Data: map[string][]byte{"kubeconfig": []byte("private-kubeconfig")},
 	})
-	credentials, err := NewSecretStore(client.CoreV1(), map[string][]string{
+	kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{
 		"other-workspace": {"naira/other-workspace-access#kubeconfig"},
 	})
 	require.NoError(t, err)
 	store := clusterregistry.NewMemoryStore()
 	registry := clusterregistry.NewService(store)
-	tester := NewKubernetesTester(credentials)
+	tester := NewKubernetesTester(kubeconfigs.LoadKubeconfig)
 	service := NewService(registry, store, tester.Test)
 	caller := clusterregistry.Caller{
 		Issuer:  "https://issuer.example.com",
@@ -64,15 +64,15 @@ func TestServiceRejectsCredentialApprovedOnlyForAnotherWorkspace(t *testing.T) {
 	assert.Equal(t, &result, saved.LastValidation)
 }
 
-func TestServiceWithKubernetesTester(t *testing.T) {
+func TestKubernetesTesterChecksTargetConfigurationAfterLoadingKubeconfig(t *testing.T) {
 	client := fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "approved"},
 		Data:       map[string][]byte{"kubeconfig": []byte("private-invalid-kubeconfig")},
 	})
 	workspace := clusterregistry.Workspace{ID: "workspace-a"}
-	credentials, err := NewSecretStore(client.CoreV1(), map[string][]string{workspace.ID: {"naira/approved#kubeconfig"}})
+	kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{workspace.ID: {"naira/approved#kubeconfig"}})
 	require.NoError(t, err)
-	tester := NewKubernetesTester(credentials)
+	tester := NewKubernetesTester(kubeconfigs.LoadKubeconfig)
 	result := tester.Test(t.Context(), clusterregistry.Cluster{
 		Workspace:     workspace,
 		CredentialRef: "kubernetes-secret:naira/approved#kubeconfig",
@@ -99,7 +99,7 @@ func TestServiceWithKubernetesTester(t *testing.T) {
 	assert.Empty(t, client.Actions())
 }
 
-func TestConnectionThroughSecretStore(t *testing.T) {
+func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	template := &x509.Certificate{
@@ -190,11 +190,11 @@ func TestConnectionThroughSecretStore(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "reader"},
 					Data:       map[string][]byte{"kubeconfig": kubeconfig},
 				})
-				credentials, err := NewSecretStore(client.CoreV1(), map[string][]string{
+				kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{
 					clusterregistry.TestWorkspaceID: {"naira/reader#kubeconfig"},
 				})
 				require.NoError(t, err)
-				tester := NewKubernetesTester(credentials)
+				tester := NewKubernetesTester(kubeconfigs.LoadKubeconfig)
 				store := clusterregistry.NewMemoryStore()
 				registry := clusterregistry.NewService(store)
 				caller := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}

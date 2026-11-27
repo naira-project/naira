@@ -14,7 +14,7 @@ import (
 // Any store call panics through the nil embedded interface.
 type inaccessibleStore struct{ clusterregistry.Store }
 
-func TestAccessIsCheckedBeforeLoadingCredentialsOrClusters(t *testing.T) {
+func TestCallerAccessIsCheckedBeforeLoadingClustersOrProbing(t *testing.T) {
 	store := inaccessibleStore{}
 	registry := clusterregistry.NewService(store)
 	service := NewService(registry, store, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
@@ -36,11 +36,11 @@ func TestAccessIsCheckedBeforeLoadingCredentialsOrClusters(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
-func validationFixture(t *testing.T, test Func) (*clusterregistry.MemoryStore, *Service, clusterregistry.Caller, clusterregistry.Cluster) {
+func validationFixture(t *testing.T, probe ProbeFunc) (*clusterregistry.MemoryStore, *Service, clusterregistry.Caller, clusterregistry.Cluster) {
 	t.Helper()
 	store := clusterregistry.NewMemoryStore()
 	registry := clusterregistry.NewService(store)
-	service := NewService(registry, store, test)
+	service := NewService(registry, store, probe)
 	caller := clusterregistry.Caller{
 		Issuer:  "https://issuer.example.com",
 		Subject: "alice",
@@ -134,7 +134,7 @@ func TestValidationRevisionAndAccess(t *testing.T) {
 	_, err := service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 	require.ErrorIs(t, err, ErrUnavailable)
 	called := false
-	service.connectionTest = func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
+	service.probe = func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
 		called = true
 		return clusterregistry.ValidationResult{}
 	}
@@ -146,7 +146,7 @@ func TestValidationRevisionAndAccess(t *testing.T) {
 	require.ErrorIs(t, err, clusterregistry.ErrNotFound)
 	assert.False(t, called)
 	started, finish := make(chan struct{}), make(chan struct{})
-	service.connectionTest = func(ctx context.Context, _ clusterregistry.Cluster) clusterregistry.ValidationResult {
+	service.probe = func(ctx context.Context, _ clusterregistry.Cluster) clusterregistry.ValidationResult {
 		_, hasDeadline := ctx.Deadline()
 		assert.True(t, hasDeadline)
 		close(started)
