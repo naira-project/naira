@@ -18,6 +18,14 @@ import (
 )
 
 func TestManualConnectionEndpoint(t *testing.T) {
+	// First POST .../<registration-uuid>:test response (generated checkedAt abbreviated):
+	//   {
+	//     "status": "READY", "checkedAt": "<timestamp>", "kubeSystemUid": "installation-a",
+	//     "checks": [
+	//       {"name": "services", "passed": true, "code": "OK", "message": "Services are readable."}
+	//     ]
+	//   }
+	// GET registration nests this under lastValidation; the action returns the report directly.
 	store := clusterregistry.NewMemoryStore()
 	caller := clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}
 	report := clusterregistry.ValidationResult{KubeSystemUID: "installation-a", Checks: []clusterregistry.AccessCheck{{Name: "services", Passed: true, Code: "OK", Message: "Services are readable."}}}

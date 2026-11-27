@@ -56,6 +56,13 @@ func validationFixture(t *testing.T, probe ProbeFunc) (*clusterregistry.MemorySt
 }
 
 func TestConnectionResultsAndContinuity(t *testing.T) {
+	// Relevant stored state across successive tests of the same registration:
+	//   Probe outcome          ValidationStatus  Kubernetes.KubeSystemUID  LastValidation.KubeSystemUID
+	//   installation-a / OK    READY             installation-a            installation-a
+	//   credential unavailable FAILED            installation-a            ""
+	//   installation-b / OK    FAILED            installation-a            installation-b
+	// The third report also contains checks[{Name: "continuity", Code: "CLUSTER_CHANGED"}].
+	// Replacing the credential then clears LastValidation, but keeps the trusted installation-a UID.
 	report := clusterregistry.ValidationResult{
 		KubeSystemUID: "installation-a",
 		Checks: []clusterregistry.AccessCheck{{

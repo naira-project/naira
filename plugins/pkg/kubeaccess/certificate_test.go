@@ -73,6 +73,18 @@ func clientIdentity(t *testing.T, ca *x509.Certificate, caKey ed25519.PrivateKey
 }
 
 func TestClientCertificateAccess(t *testing.T) {
+	// Relevant kubeconfig fields for certificate cases (generated PEM bytes abbreviated):
+	//   clusters:
+	//   - name: target
+	//     cluster:
+	//       certificate-authority-data: <base64 of trusted server certificate PEM>
+	//   users:
+	//   - name: reader
+	//     user:
+	//       client-certificate-data: <base64 of client certificate PEM>
+	//       client-key-data: <base64 of client private key PEM>
+	// The first CA verifies the server. The server's ClientCAs verifies the client certificate.
+	// Certificate cases omit user.token; noClient deliberately keeps a token instead.
 	ca, caKey := clientCA(t)
 	for _, tt := range []struct {
 		name       string

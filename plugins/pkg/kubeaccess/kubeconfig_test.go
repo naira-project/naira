@@ -12,6 +12,14 @@ import (
 )
 
 func TestPrepareKubeconfigSelectsOnlyRequestedContextWithoutNetwork(t *testing.T) {
+	// Input references (endpoint, CA and token values omitted):
+	//   current-context: unused
+	//   contexts:
+	//     test   -> cluster: target, user: reader
+	//     unused -> cluster: unused, user: unused
+	//   clusters: target, unused
+	//   users:    reader, unused
+	// Selecting "test" must return current-context: test with only target and reader retained.
 	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("preparing an upload must not contact the target")
 	}))
