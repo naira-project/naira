@@ -38,6 +38,12 @@ func kubeconfig(t *testing.T, server *httptest.Server, mutate func(map[string]an
 }
 
 func TestCheckKubernetesAccess(t *testing.T) {
+	// Successful Result, with Code/Message omitted:
+	//   KubeSystemUID: installation-a
+	//   Checks (Name, Passed):
+	//     configuration true, connection true, fingerprint true,
+	//     namespaces true, deployments true, services true
+	// A resource denial flips its check; a connection denial stops after the first two.
 	for _, tt := range []struct {
 		name       string
 		deniedPath string

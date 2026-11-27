@@ -18,6 +18,16 @@ import (
 )
 
 func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
+	// Initial POST response, relevant fields (<registration-uuid> is generated):
+	//   {
+	//     "id": "<registration-uuid>",
+	//     "workspaceId": "test-workspace",
+	//     "name": "uploaded",
+	//     "kubernetes": {"apiEndpoint": "https://target.example.com", "context": "reader"},
+	//     "validationStatus": "PENDING"
+	//   }
+	// Timestamps are omitted here. Neither kubeconfig nor credentialRef is returned.
+	// Stored Secret layout: TestUploadedClusterLifecycleAndSharedWorkspace in clusters/uploads_test.go.
 	client := fake.NewClientset()
 	store := clusterregistry.NewMemoryStore()
 	registrations := clusterregistry.NewService(store)

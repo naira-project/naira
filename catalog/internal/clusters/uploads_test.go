@@ -42,6 +42,21 @@ contexts:
 `
 
 func TestUploadedClusterLifecycleAndSharedWorkspace(t *testing.T) {
+	// Stored Secret (relevant fields; data.kubeconfig shown decoded, not as base64):
+	//   metadata:
+	//     namespace: credentials
+	//     name: cluster-<credential-uuid>
+	//     labels:
+	//       app.kubernetes.io/managed-by: naira
+	//     annotations:
+	//       naira.io/workspace: test-workspace
+	//       naira.io/registration: <registration-uuid>
+	//   type: Opaque
+	//   immutable: true
+	//   data:
+	//     kubeconfig: <selected-context kubeconfig>
+	// Registration.ID is <registration-uuid>; CredentialRef is managed-kubeconfig:<credential-uuid>.
+	// Replacement gives a new credential UUID while preserving the registration UUID.
 	client := fake.NewClientset()
 	registry, err := newRegistry(nil, client.CoreV1(), "credentials")
 	require.NoError(t, err)
