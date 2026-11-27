@@ -16,6 +16,7 @@ var ErrInvalidCluster = errors.New("invalid cluster")
 // Cluster identifies a registered Kubernetes connection in one workspace.
 // ID, Workspace and CreatedAt must remain unchanged after creation.
 type Cluster struct {
+	// ID identifies this registration, not the Kubernetes installation behind it.
 	ID        uuid.UUID
 	Name      string
 	Workspace Workspace
@@ -31,7 +32,8 @@ type Cluster struct {
 	LastValidationAt *time.Time
 	LastValidation   *ValidationResult
 	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	// UpdatedAt is also the revision checked when saving a connection test result.
+	UpdatedAt time.Time
 }
 
 type CreateParams struct {

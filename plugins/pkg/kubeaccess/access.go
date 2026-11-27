@@ -29,19 +29,20 @@ type Result struct {
 // or an embedded client certificate and private key, never both.
 // Exec, external files, proxies, impersonation, insecure TLS and HTTP are rejected.
 // Results contain neither credentials nor raw API errors.
-func CheckAccess(ctx context.Context, kubeconfig []byte, endpoint, contextName string) Result {
+func CheckAccess(ctx context.Context, kubeconfig []byte, endpoint, contextName string, policies ...TargetPolicy) Result {
 	result := Result{Checks: make([]Check, 0, 6)}
-	client, configuration := newClient(kubeconfig, endpoint, contextName)
+	targetClient, configuration := newTargetClient(kubeconfig, endpoint, contextName, policies...)
 	result.Checks = append(result.Checks, configuration)
 	if !configuration.Passed {
 		return result
 	}
-	_, err := client.Discovery().RESTClient().Get().AbsPath("/version").DoRaw(ctx)
+	// /version may allow anonymous access; reaching it does not prove resource permissions.
+	_, err := targetClient.Discovery().RESTClient().Get().AbsPath("/version").DoRaw(ctx)
 	result.Checks = append(result.Checks, outcome("connection", "Reached the Kubernetes API with verified TLS; resource checks verify access separately.", err))
 	if err != nil {
 		return result
 	}
-	namespace, err := client.CoreV1().Namespaces().Get(ctx, "kube-system", metav1.GetOptions{})
+	namespace, err := targetClient.CoreV1().Namespaces().Get(ctx, "kube-system", metav1.GetOptions{})
 	check := outcome("fingerprint", "Read the kube-system namespace UID.", err)
 	if err == nil {
 		result.KubeSystemUID = string(namespace.UID)
@@ -50,11 +51,12 @@ func CheckAccess(ctx context.Context, kubeconfig []byte, endpoint, contextName s
 		}
 	}
 	result.Checks = append(result.Checks, check)
-	_, err = client.CoreV1().Namespaces().List(ctx, metav1.ListOptions{Limit: 1})
+	// Limit bounds the payload, not permission scope; even an empty list proves list access.
+	_, err = targetClient.CoreV1().Namespaces().List(ctx, metav1.ListOptions{Limit: 1})
 	result.Checks = append(result.Checks, outcome("namespaces", "Can list namespaces cluster-wide.", err))
-	_, err = client.AppsV1().Deployments("").List(ctx, metav1.ListOptions{Limit: 1})
+	_, err = targetClient.AppsV1().Deployments("").List(ctx, metav1.ListOptions{Limit: 1})
 	result.Checks = append(result.Checks, outcome("deployments", "Can list Deployments cluster-wide.", err))
-	_, err = client.CoreV1().Services("").List(ctx, metav1.ListOptions{Limit: 1})
+	_, err = targetClient.CoreV1().Services("").List(ctx, metav1.ListOptions{Limit: 1})
 	result.Checks = append(result.Checks, outcome("services", "Can list Services cluster-wide.", err))
 	return result
 }
@@ -83,6 +85,8 @@ func outcome(name, success string, err error) Check {
 	var hostnameError x509.HostnameError
 	var networkError net.Error
 	switch {
+	case errors.Is(err, ErrTargetNotAllowed):
+		code, message = "TARGET_NOT_ALLOWED", "The target address or redirect is blocked. Use a cluster endpoint reachable from the Naira backend; localhost and loopback addresses refer to the backend itself."
 	case apierrors.IsForbidden(err):
 		code, message = "FORBIDDEN", "The supplied credential does not have the required read permission."
 	case apierrors.IsUnauthorized(err):

@@ -10,7 +10,8 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-func newClient(kubeconfig []byte, endpoint, contextName string) (*kubernetes.Clientset, Check) {
+// newTargetClient authenticates only with the supplied kubeconfig, without local or in-cluster fallback.
+func newTargetClient(kubeconfig []byte, endpoint, contextName string, policies ...TargetPolicy) (*kubernetes.Clientset, Check) {
 	config, err := clientcmd.Load(kubeconfig)
 	if err != nil {
 		return nil, failed("configuration", "INVALID_CONFIG", "Cannot parse kubeconfig.")
@@ -28,6 +29,7 @@ func newClient(kubeconfig []byte, endpoint, contextName string) (*kubernetes.Cli
 		strings.TrimRight(cluster.Server, "/") != strings.TrimRight(endpoint, "/") {
 		return nil, failed("configuration", "ENDPOINT_MISMATCH", "The registered HTTPS endpoint must match the selected kubeconfig server.")
 	}
+	// A kubeconfig can execute programs or read backend files; accept only embedded credentials.
 	if cluster.InsecureSkipTLSVerify || cluster.ProxyURL != "" || cluster.CertificateAuthority != "" ||
 		user.Exec != nil || user.AuthProvider != nil || user.TokenFile != "" || user.ClientCertificate != "" || user.ClientKey != "" ||
 		user.Impersonate != "" || len(user.ImpersonateGroups) != 0 || len(user.ImpersonateUserExtra) != 0 || user.ImpersonateUID != "" {
@@ -44,17 +46,21 @@ func newClient(kubeconfig []byte, endpoint, contextName string) (*kubernetes.Cli
 	if strings.TrimSpace(user.Token) == "" && !hasCertificate {
 		return nil, failed("configuration", "MISSING_CREDENTIAL", "Kubeconfig must contain an embedded token or a client certificate and private key.")
 	}
-	restConfig, err := clientcmd.NewNonInteractiveClientConfig(*config, contextName, &clientcmd.ConfigOverrides{}, nil).ClientConfig()
+	targetConfig, err := clientcmd.NewNonInteractiveClientConfig(*config, contextName, &clientcmd.ConfigOverrides{}, nil).ClientConfig()
 	if err != nil {
 		return nil, failed("configuration", "INVALID_CONFIG", "Cannot build the selected Kubernetes connection.")
 	}
-	restConfig.Timeout = 8 * time.Second
-	restConfig.Proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
-	client, err := kubernetes.NewForConfig(restConfig)
+	targetConfig.Timeout = 8 * time.Second
+	// Environment proxies could bypass direct-target checks or forward credentials elsewhere.
+	targetConfig.Proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
+	for _, policy := range policies {
+		policy.apply(targetConfig)
+	}
+	targetClient, err := kubernetes.NewForConfig(targetConfig)
 	if err != nil {
 		return nil, failed("configuration", "INVALID_CONFIG", "Cannot initialize the Kubernetes client.")
 	}
-	return client, Check{
+	return targetClient, Check{
 		Name:    "configuration",
 		Passed:  true,
 		Code:    "OK",

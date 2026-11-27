@@ -15,10 +15,10 @@ const maxCredentialBytes = 1 << 20
 
 var errCredentialUnavailable = errors.New("credential is unavailable or not approved")
 
-// SecretStore reads kubeconfigs from Kubernetes Secret keys approved per workspace.
-type SecretStore struct {
-	client  corev1.SecretsGetter
-	allowed map[credentialScope]secretReference
+// SecretKubeconfigSource reads target kubeconfigs from Secret keys approved per workspace.
+type SecretKubeconfigSource struct {
+	nairaSecrets corev1.SecretsGetter
+	allowed      map[credentialScope]secretReference
 }
 
 type credentialScope struct {
@@ -32,9 +32,10 @@ type secretReference struct {
 	key       string
 }
 
-// NewSecretStore accepts exact namespace/name#key entries grouped by workspace ID.
-// The client must address their cluster. Workspaces without entries have no credential access.
-func NewSecretStore(client corev1.SecretsGetter, references map[string][]string) (*SecretStore, error) {
+// NewSecretKubeconfigSource accepts exact namespace/name#key entries grouped by workspace ID.
+// nairaSecrets must authenticate to Naira's cluster, not a target cluster.
+// Workspaces without entries have no credential access.
+func NewSecretKubeconfigSource(nairaSecrets corev1.SecretsGetter, references map[string][]string) (*SecretKubeconfigSource, error) {
 	allowed := make(map[credentialScope]secretReference)
 	for workspaceID, entries := range references {
 		workspace := clusterregistry.Workspace{ID: workspaceID}
@@ -52,12 +53,12 @@ func NewSecretStore(client corev1.SecretsGetter, references map[string][]string)
 			}] = secret
 		}
 	}
-	if len(allowed) != 0 && client == nil {
+	if len(allowed) != 0 && nairaSecrets == nil {
 		return nil, fmt.Errorf("a Kubernetes Secret client is required for approved credentials")
 	}
-	return &SecretStore{
-		client:  client,
-		allowed: allowed,
+	return &SecretKubeconfigSource{
+		nairaSecrets: nairaSecrets,
+		allowed:      allowed,
 	}, nil
 }
 
@@ -75,9 +76,9 @@ func parseSecretReference(reference string) (secretReference, error) {
 	}, nil
 }
 
-// Load returns an independent copy of a kubeconfig approved for the workspace, at most 1 MiB.
+// LoadKubeconfig returns an independent copy of a kubeconfig approved for the workspace, at most 1 MiB.
 // Unapproved workspace/reference pairs are rejected before contacting Kubernetes.
-func (s *SecretStore) Load(ctx context.Context, workspace clusterregistry.Workspace, reference string) ([]byte, error) {
+func (s *SecretKubeconfigSource) LoadKubeconfig(ctx context.Context, workspace clusterregistry.Workspace, reference string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("load credential: %w", err)
 	}
@@ -88,7 +89,7 @@ func (s *SecretStore) Load(ctx context.Context, workspace clusterregistry.Worksp
 	if !allowed {
 		return nil, fmt.Errorf("check Secret allowlist: %w", errCredentialUnavailable)
 	}
-	secret, err := s.client.Secrets(ref.namespace).Get(ctx, ref.name, metav1.GetOptions{})
+	secret, err := s.nairaSecrets.Secrets(ref.namespace).Get(ctx, ref.name, metav1.GetOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("get approved Secret: %w", errCredentialUnavailable)
 	}

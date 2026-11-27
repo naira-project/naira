@@ -17,19 +17,19 @@ import (
 	clienttesting "k8s.io/client-go/testing"
 )
 
-func TestSecretStoreLoadsOnlyApprovedKeys(t *testing.T) {
+func TestSecretKubeconfigSourceLoadsOnlyApprovedKeys(t *testing.T) {
 	client := fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "approved"},
 		Data:       map[string][]byte{"kubeconfig": []byte("private-credential")},
 	})
 	workspace := clusterregistry.Workspace{ID: "workspace-a"}
-	store, err := NewSecretStore(client.CoreV1(), map[string][]string{workspace.ID: {"naira/approved#kubeconfig"}})
+	kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{workspace.ID: {"naira/approved#kubeconfig"}})
 	require.NoError(t, err)
-	data, err := store.Load(t.Context(), workspace, "kubernetes-secret:naira/approved#kubeconfig")
+	data, err := kubeconfigs.LoadKubeconfig(t.Context(), workspace, "kubernetes-secret:naira/approved#kubeconfig")
 	require.NoError(t, err)
 	assert.Equal(t, "private-credential", string(data))
 	clear(data)
-	data, err = store.Load(t.Context(), workspace, "kubernetes-secret:naira/approved#kubeconfig")
+	data, err = kubeconfigs.LoadKubeconfig(t.Context(), workspace, "kubernetes-secret:naira/approved#kubeconfig")
 	require.NoError(t, err)
 	assert.Equal(t, "private-credential", string(data))
 
@@ -40,19 +40,19 @@ func TestSecretStoreLoadsOnlyApprovedKeys(t *testing.T) {
 		"kubeconfig-file:/tmp/reader.kubeconfig",
 		"invalid",
 	} {
-		_, err := store.Load(t.Context(), workspace, reference)
+		_, err := kubeconfigs.LoadKubeconfig(t.Context(), workspace, reference)
 		require.ErrorIs(t, err, errCredentialUnavailable)
 		assert.NotContains(t, err.Error(), "private-credential")
 	}
 	assert.Empty(t, client.Actions(), "unapproved references must not query Secrets")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = store.Load(ctx, workspace, "kubernetes-secret:naira/approved#kubeconfig")
+	_, err = kubeconfigs.LoadKubeconfig(ctx, workspace, "kubernetes-secret:naira/approved#kubeconfig")
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, client.Actions())
 }
 
-func TestSecretStoreRejectsUnavailableData(t *testing.T) {
+func TestSecretKubeconfigSourceRejectsUnavailableData(t *testing.T) {
 	client := fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "approved"},
 		Data: map[string][]byte{
@@ -62,9 +62,9 @@ func TestSecretStoreRejectsUnavailableData(t *testing.T) {
 	})
 	for _, reference := range []string{"naira/missing#kubeconfig", "naira/approved#missing", "naira/approved#empty", "naira/approved#large"} {
 		workspace := clusterregistry.Workspace{ID: "workspace-a"}
-		store, err := NewSecretStore(client.CoreV1(), map[string][]string{workspace.ID: {reference}})
+		kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{workspace.ID: {reference}})
 		require.NoError(t, err)
-		_, err = store.Load(t.Context(), workspace, "kubernetes-secret:"+reference)
+		_, err = kubeconfigs.LoadKubeconfig(t.Context(), workspace, "kubernetes-secret:"+reference)
 		require.ErrorIs(t, err, errCredentialUnavailable)
 	}
 }
@@ -99,39 +99,42 @@ func TestParseSecretReference(t *testing.T) {
 	}
 }
 
-func TestSecretStoreConfiguration(t *testing.T) {
+func TestSecretKubeconfigSourceConfiguration(t *testing.T) {
 	for _, ref := range []string{"", "name", "naira/name", "naira/name#", "naira/name#key#extra", "naira/name/extra#key", "naira/name#bad key"} {
-		_, err := NewSecretStore(nil, map[string][]string{"workspace-a": {ref}})
+		_, err := NewSecretKubeconfigSource(nil, map[string][]string{"workspace-a": {ref}})
 		require.Error(t, err)
 	}
 	for _, workspaceID := range []string{"", " workspace-a", "workspace-a\n"} {
-		_, err := NewSecretStore(nil, map[string][]string{workspaceID: {}})
+		_, err := NewSecretKubeconfigSource(nil, map[string][]string{workspaceID: {}})
 		require.ErrorIs(t, err, clusterregistry.ErrInvalidWorkspace)
 	}
-	_, err := NewSecretStore(nil, map[string][]string{"workspace-a": {"naira/approved#kubeconfig"}})
+	_, err := NewSecretKubeconfigSource(nil, map[string][]string{"workspace-a": {"naira/approved#kubeconfig"}})
 	require.Error(t, err)
-	store, err := NewSecretStore(nil, nil)
+	kubeconfigs, err := NewSecretKubeconfigSource(nil, nil)
 	require.NoError(t, err)
-	_, err = store.Load(t.Context(), clusterregistry.Workspace{ID: "workspace-a"}, "kubernetes-secret:naira/approved#kubeconfig")
+	_, err = kubeconfigs.LoadKubeconfig(t.Context(), clusterregistry.Workspace{ID: "workspace-a"}, "kubernetes-secret:naira/approved#kubeconfig")
 	require.ErrorIs(t, err, errCredentialUnavailable)
-	_, err = NewSecretStore(nil, map[string][]string{"workspace-a": {}})
+	_, err = NewSecretKubeconfigSource(nil, map[string][]string{"workspace-a": {}})
 	require.NoError(t, err)
 }
 
-func TestSecretStoreDoesNotExposeAPIErrors(t *testing.T) {
+func TestSecretKubeconfigSourceDeniesSecretReadWithoutExposingAPIErrors(t *testing.T) {
 	client := fake.NewClientset()
 	client.PrependReactor("get", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "approved", fmt.Errorf("private-upstream-error"))
 	})
 	workspace := clusterregistry.Workspace{ID: "workspace-a"}
-	store, err := NewSecretStore(client.CoreV1(), map[string][]string{workspace.ID: {"naira/approved#kubeconfig"}})
+	kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{workspace.ID: {"naira/approved#kubeconfig"}})
 	require.NoError(t, err)
-	_, err = store.Load(t.Context(), workspace, "kubernetes-secret:naira/approved#kubeconfig")
+	_, err = kubeconfigs.LoadKubeconfig(t.Context(), workspace, "kubernetes-secret:naira/approved#kubeconfig")
 	require.ErrorIs(t, err, errCredentialUnavailable)
 	assert.NotContains(t, err.Error(), "private-upstream-error")
+	require.Len(t, client.Actions(), 1)
+	assert.Equal(t, "get", client.Actions()[0].GetVerb())
+	assert.Equal(t, "secrets", client.Actions()[0].GetResource().Resource)
 }
 
-func TestSecretStoreWorkspaceIsolation(t *testing.T) {
+func TestSecretKubeconfigSourceWorkspaceIsolation(t *testing.T) {
 	client := fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "access"},
 		Data: map[string][]byte{
@@ -140,7 +143,7 @@ func TestSecretStoreWorkspaceIsolation(t *testing.T) {
 			"shared": []byte("private-shared"),
 		},
 	})
-	store, err := NewSecretStore(client.CoreV1(), map[string][]string{
+	kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{
 		"workspace-a": {"naira/access#a", "naira/access#shared"},
 		"workspace-b": {"naira/access#b", "naira/access#shared"},
 		"empty":       {},
@@ -164,7 +167,7 @@ func TestSecretStoreWorkspaceIsolation(t *testing.T) {
 	} {
 		t.Run(tt.workspace+"/"+tt.key, func(t *testing.T) {
 			client.ClearActions()
-			data, err := store.Load(t.Context(), clusterregistry.Workspace{ID: tt.workspace}, "kubernetes-secret:naira/access#"+tt.key)
+			data, err := kubeconfigs.LoadKubeconfig(t.Context(), clusterregistry.Workspace{ID: tt.workspace}, "kubernetes-secret:naira/access#"+tt.key)
 			if tt.want == "" {
 				require.ErrorIs(t, err, errCredentialUnavailable)
 				assert.Nil(t, data)
