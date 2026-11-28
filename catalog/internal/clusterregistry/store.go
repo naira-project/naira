@@ -37,7 +37,7 @@ type Store interface {
 	// UpdateCluster atomically applies the same metadata and validation rules as ApplyUpdate.
 	UpdateCluster(ctx context.Context, workspace Workspace, id uuid.UUID, params UpdateParams) error
 	// UpdateClusterConnection atomically applies a connection edit and its optional
-	// validation report, returning the previous registration. It rejects stale
+	// validation report, returning the saved registration. It rejects stale
 	// revisions. Changes to a verified connection require a successful report
 	// for the same installation.
 	UpdateClusterConnection(ctx context.Context, workspace Workspace, id uuid.UUID, expectedUpdate time.Time, params UpdateParams, report *ValidationResult) (Cluster, error)
