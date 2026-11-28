@@ -53,7 +53,31 @@ test('explains why a rotation was rejected without displaying upstream text', as
   await expect(
     saveRegistration('token', 'workspace-a', { name: 'cluster', kubeconfig: 'private' }, 'id'),
   ).rejects.toThrow(
-    'The kubeconfig points to a different cluster. Existing credentials were kept.',
+    'Replacement rejected: the kubeconfig points to a different cluster. Existing credentials and the saved test result were kept.',
+  );
+});
+
+test('distinguishes the rejected candidate permissions from the saved test result', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      Response.json(
+        {
+          validation: {
+            checks: [
+              { name: 'deployments', passed: true, code: 'OK' },
+              { name: 'services', passed: false, code: 'FORBIDDEN', message: 'private-details' },
+            ],
+          },
+        },
+        { status: 422 },
+      ),
+    ),
+  );
+  await expect(
+    saveRegistration('token', 'workspace-a', { name: 'cluster', kubeconfig: 'replacement' }, 'id'),
+  ).rejects.toThrow(
+    /^Replacement rejected: the new credentials cannot list services \(FORBIDDEN\)\. Existing credentials and the saved test result were kept\.$/,
   );
 });
 

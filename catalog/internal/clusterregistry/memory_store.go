@@ -259,7 +259,7 @@ func (s *MemoryStore) UpdateClusterConnection(ctx context.Context, workspace Wor
 		return Cluster{}, fmt.Errorf("update cluster: %w", ErrAlreadyExists)
 	}
 	s.clusters[id] = cloneCluster(updated)
-	return cloneCluster(previous), nil
+	return cloneCluster(updated), nil
 }
 
 func (s *MemoryStore) SaveClusterValidation(ctx context.Context, workspace Workspace, id uuid.UUID, expectedUpdate time.Time, result ValidationResult) error {

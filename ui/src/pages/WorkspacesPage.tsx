@@ -215,7 +215,13 @@ function WorkspaceClusters({ session, workspace }: { session: string; workspace:
       )}
       {editing && (
         <Card>
-          <CardContent>
+          <CardContent className="space-y-3">
+            {editing !== 'new' && (
+              <p className="text-sm text-muted-foreground">
+                The table shows the test result for saved credentials. A rejected replacement does
+                not change that result.
+              </p>
+            )}
             <ClusterRegistrationForm
               key={editing === 'new' ? 'new' : editing.id}
               registration={editing === 'new' ? undefined : editing}

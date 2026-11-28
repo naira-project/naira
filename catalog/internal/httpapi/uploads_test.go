@@ -31,6 +31,10 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	registrations := clusterregistry.NewService(store)
 	managed := connectiontest.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
 	var candidateUID = "different-installation"
+	initialReport := clusterregistry.ValidationResult{Checks: []clusterregistry.AccessCheck{{
+		Name: "connection",
+		Code: "TIMEOUT",
+	}}}
 	rotationProbe := func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
 		return clusterregistry.ValidationResult{
 			KubeSystemUID: candidateUID,
@@ -44,10 +48,7 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	registry := &clusters.Registry{
 		Registrations: registrations,
 		ConnectionTests: connectiontest.NewService(registrations, store, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
-			return clusterregistry.ValidationResult{Checks: []clusterregistry.AccessCheck{{
-				Name: "connection",
-				Code: "TIMEOUT",
-			}}}
+			return initialReport
 		}),
 		Uploads: clusters.NewUploadService(registrations, store, managed, rotationProbe),
 	}
@@ -109,7 +110,29 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, call("bob", http.MethodDelete, url, "").Code)
 	assert.Empty(t, client.Actions(), "foreign users must not access the credential store")
 	assert.Equal(t, http.StatusNoContent, call("alice", http.MethodPut, url, `{"name":"renamed"}`).Code)
+	// When an unverified registration receives working credentials, the edit
+	// finishes with a fresh report without an explicit request to the test action.
+	failed, err := store.GetCluster(t.Context(), workspace, registration.ID)
+	require.NoError(t, err)
+	require.Equal(t, clusterregistry.ValidationFailed, failed.ValidationStatus)
+	initialReport = clusterregistry.ValidationResult{
+		KubeSystemUID: "original-installation",
+		Checks: []clusterregistry.AccessCheck{{
+			Name:   "services",
+			Passed: true,
+			Code:   "OK",
+		}},
+	}
 	assert.Equal(t, http.StatusNoContent, call("alice", http.MethodPut, url, strings.Replace(body, `"uploaded"`, `"renamed"`, 1)).Code)
+	var recovered registrationResource
+	get := call("alice", http.MethodGet, url, "")
+	require.Equal(t, http.StatusOK, get.Code)
+	require.NoError(t, json.Unmarshal(get.Body.Bytes(), &recovered))
+	assert.Equal(t, registration.ID, recovered.ID)
+	assert.Equal(t, clusterregistry.ValidationReady, recovered.ValidationStatus)
+	require.NotNil(t, recovered.LastValidation)
+	assert.Equal(t, "original-installation", recovered.KubeSystemUID)
+	assert.Equal(t, initialReport.Checks, recovered.LastValidation.Checks)
 	secrets, err := client.CoreV1().Secrets("credentials").List(t.Context(), metav1.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, secrets.Items, 1)

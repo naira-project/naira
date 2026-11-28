@@ -227,7 +227,7 @@ func TestReplaceOperatorConnection(t *testing.T) {
 
 	// Given a verified cluster, a new operator reference must also prove continuity.
 	report.KubeSystemUID = "installation-b"
-	err = service.ReplaceOperatorConnection(t.Context(), caller, cluster.Workspace, cluster.ID, params)
+	_, err = service.ReplaceOperatorConnection(t.Context(), caller, cluster.Workspace, cluster.ID, params)
 	var rejected *RotationError
 	require.ErrorAs(t, err, &rejected)
 	assert.Equal(t, "CLUSTER_CHANGED", rejected.Report.Checks[1].Code)
@@ -238,7 +238,8 @@ func TestReplaceOperatorConnection(t *testing.T) {
 
 	// When the new reference proves access to the same installation, commit the report with it.
 	report.KubeSystemUID = "installation-a"
-	require.NoError(t, service.ReplaceOperatorConnection(t.Context(), caller, cluster.Workspace, cluster.ID, params))
+	_, err = service.ReplaceOperatorConnection(t.Context(), caller, cluster.Workspace, cluster.ID, params)
+	require.NoError(t, err)
 	stored, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, cluster.ID, stored.ID)

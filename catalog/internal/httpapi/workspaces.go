@@ -33,7 +33,7 @@ func registerWorkspaceRoutes(router chi.Router, registry *clusters.Registry, log
 		r.Post("/registrations", newCreateRegistrationHandler(registry, logger))
 		r.Get("/registrations/{registrationID}", newGetRegistrationHandler(registrations))
 		r.Post("/registrations/{registrationID}:test", newTestClusterConnectionHandler(registry.ConnectionTests))
-		r.Put("/registrations/{registrationID}", newUpdateRegistrationHandler(registry))
+		r.Put("/registrations/{registrationID}", newUpdateRegistrationHandler(registry, logger))
 		r.Delete("/registrations/{registrationID}", newDeleteRegistrationHandler(registry))
 	})
 }
@@ -264,21 +264,29 @@ func newCreateRegistrationHandler(registry *clusters.Registry, logger *log.Logge
 		if err != nil {
 			return fmt.Errorf("create registration: %w", err)
 		}
-		// Keep the probe and its write independent of the client, but bounded. Failure
-		// after creation must not turn this into an error that invites a duplicate POST.
-		testCtx, stop := context.WithTimeout(context.WithoutCancel(r.Context()), 35*time.Second)
-		defer stop()
-		if err := registry.ConnectionTests.TestInitialConnection(testCtx, registration); err != nil &&
-			!errors.Is(err, connectiontest.ErrUnavailable) && logger != nil {
-			logger.Printf("initial connection test not recorded for registration %s: %v", registration.ID, err)
-		}
-		if current, err := registry.Registrations.GetCluster(testCtx, caller, workspace, registration.ID); err == nil {
-			registration = current
-		}
+		registration = testPendingRegistration(r.Context(), registry, logger, caller, registration)
 		w.Header().Set("Location", "/v1/workspaces/"+registration.Workspace.ID+"/registrations/"+registration.ID.String())
 		writeJSON(w, http.StatusCreated, registrationResponse(registration))
 		return nil
 	})
+}
+
+func testPendingRegistration(ctx context.Context, registry *clusters.Registry, logger *log.Logger, caller clusterregistry.Caller, registration clusterregistry.Cluster) clusterregistry.Cluster {
+	if registration.ValidationStatus != clusterregistry.ValidationPending {
+		return registration
+	}
+	// The write already succeeded. A disconnected client must not interrupt the
+	// bounded probe, and a failure to record it must not undo the saved change.
+	testCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 35*time.Second)
+	defer stop()
+	if err := registry.ConnectionTests.TestSavedRevision(testCtx, registration); err != nil &&
+		!errors.Is(err, connectiontest.ErrUnavailable) && logger != nil {
+		logger.Printf("connection test not recorded for registration %s: %v", registration.ID, err)
+	}
+	if current, err := registry.Registrations.GetCluster(testCtx, caller, registration.Workspace, registration.ID); err == nil {
+		return current
+	}
+	return registration
 }
 
 func saveNewRegistration(ctx context.Context, registry *clusters.Registry, caller clusterregistry.Caller, workspace clusterregistry.Workspace, input registrationRequest) (clusterregistry.Cluster, error) {
@@ -345,7 +353,7 @@ func newTestClusterConnectionHandler(connectionTestService *connectiontest.Servi
 	})
 }
 
-func newUpdateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc {
+func newUpdateRegistrationHandler(registry *clusters.Registry, logger *log.Logger) http.HandlerFunc {
 	return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
 		id, err := uuid.Parse(chi.URLParam(r, "registrationID"))
 		if err != nil {
@@ -357,6 +365,7 @@ func newUpdateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc 
 		}
 		ctx, caller := r.Context(), requestCaller(r)
 		workspace := clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}
+		var updated clusterregistry.Cluster
 		switch {
 		case input.Kubeconfig != "":
 			if input.CredentialRef != "" || input.Kubernetes.APIEndpoint != "" {
@@ -368,18 +377,21 @@ func newUpdateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc 
 			data := []byte(input.Kubeconfig)
 			input.Kubeconfig = ""
 			defer clear(data)
-			if err := registry.Uploads.ReplaceKubeconfig(ctx, caller, workspace, id, input.Name, data, input.Kubernetes.Context); err != nil {
+			updated, err = registry.Uploads.ReplaceKubeconfig(ctx, caller, workspace, id, input.Name, data, input.Kubernetes.Context)
+			clear(data)
+			if err != nil {
 				return fmt.Errorf("replace kubeconfig: %w", err)
 			}
 		case input.CredentialRef != "" || input.Kubernetes.APIEndpoint != "":
 			if input.CredentialRef == "" || input.Kubernetes.APIEndpoint == "" {
 				return fmt.Errorf("operator-managed updates require a credential reference and endpoint: %w", errInvalidManagementRequest)
 			}
-			if err := registry.ConnectionTests.ReplaceOperatorConnection(ctx, caller, workspace, id, clusterregistry.UpdateParams{
+			updated, err = registry.ConnectionTests.ReplaceOperatorConnection(ctx, caller, workspace, id, clusterregistry.UpdateParams{
 				Name:          input.Name,
 				CredentialRef: input.CredentialRef,
 				Kubernetes:    connectionParams(input.Kubernetes),
-			}); err != nil {
+			})
+			if err != nil {
 				return fmt.Errorf("update operator-managed connection: %w", err)
 			}
 		default:
@@ -389,6 +401,9 @@ func newUpdateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc 
 			if err := registry.Registrations.RenameCluster(ctx, caller, workspace, id, input.Name); err != nil {
 				return fmt.Errorf("rename registration: %w", err)
 			}
+		}
+		if updated.ID != uuid.Nil {
+			testPendingRegistration(ctx, registry, logger, caller, updated)
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return nil

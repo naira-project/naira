@@ -37,6 +37,24 @@ function registrationsUrl(workspace: string) {
   return `/v1/workspaces/${encodeURIComponent(workspace)}/registrations`;
 }
 
+function replacementError(checks: unknown): string {
+  const failures = Array.isArray(checks)
+    ? checks.filter((check) => typeof check === 'object' && check !== null && check.passed !== true)
+    : [];
+  const kept = 'Existing credentials and the saved test result were kept.';
+  // Use only known codes and check names; never display response messages as-is.
+  if (failures.some((check) => check.code === 'CLUSTER_CHANGED')) {
+    return `Replacement rejected: the kubeconfig points to a different cluster. ${kept}`;
+  }
+  const deniedResources = ['namespaces', 'deployments', 'services'].filter((name) =>
+    failures.some((check) => check.name === name && check.code === 'FORBIDDEN'),
+  );
+  if (deniedResources.length > 0) {
+    return `Replacement rejected: the new credentials cannot list ${deniedResources.join(', ')} (FORBIDDEN). ${kept}`;
+  }
+  return `Replacement rejected: the new kubeconfig did not pass the connection test. ${kept}`;
+}
+
 async function request(url: string, token: string | null, method = 'GET', body?: ClusterInput) {
   const response = await fetch(url, {
     method,
@@ -52,21 +70,7 @@ async function request(url: string, token: string | null, method = 'GET', body?:
       const details: { validation?: { checks?: unknown[] } } | null = await response
         .json()
         .catch(() => null);
-      const checks = details?.validation?.checks;
-      const differentCluster =
-        Array.isArray(checks) &&
-        checks.some(
-          (check) =>
-            typeof check === 'object' &&
-            check !== null &&
-            'code' in check &&
-            check.code === 'CLUSTER_CHANGED',
-        );
-      throw new Error(
-        differentCluster
-          ? 'The kubeconfig points to a different cluster. Existing credentials were kept.'
-          : 'The replacement kubeconfig did not pass the connection test. Existing credentials were kept.',
-      );
+      throw new Error(replacementError(details?.validation?.checks));
     }
     const messages: Record<number, string> = {
       400:
