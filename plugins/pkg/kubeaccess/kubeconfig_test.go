@@ -12,14 +12,10 @@ import (
 )
 
 func TestPrepareKubeconfigSelectsOnlyRequestedContextWithoutNetwork(t *testing.T) {
-	// Input references (endpoint, CA and token values omitted):
-	//   current-context: unused
-	//   contexts:
-	//     test   -> cluster: target, user: reader
-	//     unused -> cluster: unused, user: unused
-	//   clusters: target, unused
-	//   users:    reader, unused
-	// Selecting "test" must return current-context: test with only target and reader retained.
+	// The selected context is the one named in the request, not the default:
+	//
+	//   test   -> cluster: target, user: reader  (requested)
+	//   unused -> cluster: unused, user: unused  (current-context)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("preparing an upload must not contact the target")
 	}))
@@ -39,9 +35,16 @@ func TestPrepareKubeconfigSelectsOnlyRequestedContextWithoutNetwork(t *testing.T
 	assert.NotContains(t, string(prepared), "unused")
 	parsed, err := clientcmd.Load(prepared)
 	require.NoError(t, err)
-	assert.Len(t, parsed.Contexts, 1)
-	assert.Len(t, parsed.Clusters, 1)
-	assert.Len(t, parsed.AuthInfos, 1)
+	assert.Equal(t, "test", parsed.CurrentContext)
+	assert.Equal(t, map[string]*clientcmdapi.Context{
+		"test": config.Contexts["test"],
+	}, parsed.Contexts)
+	assert.Equal(t, map[string]*clientcmdapi.Cluster{
+		"target": config.Clusters["target"],
+	}, parsed.Clusters)
+	assert.Equal(t, map[string]*clientcmdapi.AuthInfo{
+		"reader": config.AuthInfos["reader"],
+	}, parsed.AuthInfos)
 }
 
 func TestPrepareKubeconfigRejectsUnsafeAndOversizedInput(t *testing.T) {

@@ -8,11 +8,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/naira-project/naira/catalog/internal/auth/keycloak"
 	"github.com/naira-project/naira/catalog/internal/clusterregistry"
+	"github.com/naira-project/naira/catalog/internal/clusterregistry/connectiontest"
+	"github.com/naira-project/naira/catalog/internal/clusters"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -172,6 +175,53 @@ func TestFixedWorkspaceRegistrationAPI(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "renamed")
 	assert.NotContains(t, rec.Body.String(), "replacement-reference")
 	assert.JSONEq(t, `{"workspaces":[{"id":"test-workspace","name":"test-workspace"}]}`, request("alice", http.MethodGet, "/v1/workspaces", "").Body.String())
+}
+
+func TestRenameRegistrationWithoutUploads(t *testing.T) {
+	store := clusterregistry.NewMemoryStore()
+	registrations := clusterregistry.NewService(store)
+	registry := &clusters.Registry{
+		Registrations:   registrations,
+		ConnectionTests: connectiontest.NewService(registrations, store, nil),
+	}
+	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{
+		Client: workspaceTokenDecoder{},
+		Issuer: testIssuer,
+	}, registry)
+	require.NoError(t, err)
+	workspace := clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID}
+	caller := clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}
+	cluster, err := registrations.Create(t.Context(), caller, clusterregistry.CreateParams{
+		Workspace:     workspace,
+		Name:          "original",
+		CredentialRef: "operator-reference",
+		Kubernetes: clusterregistry.KubernetesConnection{
+			APIEndpoint: "https://cluster.example.com",
+			Context:     "reader",
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, store.SaveValidation(t.Context(), workspace, cluster.ID, cluster.UpdatedAt, clusterregistry.ValidationResult{
+		Status:        clusterregistry.ValidationReady,
+		CheckedAt:     time.Now().UTC(),
+		KubeSystemUID: "installation-a",
+		Checks:        []clusterregistry.AccessCheck{{Name: "services", Passed: true}},
+	}))
+	want, err := store.Get(t.Context(), workspace, cluster.ID)
+	require.NoError(t, err)
+
+	path := "/v1/workspaces/test-workspace/registrations/" + cluster.ID.String()
+	req := httptest.NewRequest(http.MethodPut, path, strings.NewReader(`{"name":"renamed"}`))
+	req.Header.Set("Authorization", "Bearer alice")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+
+	got, err := store.Get(t.Context(), workspace, cluster.ID)
+	require.NoError(t, err)
+	assert.False(t, got.UpdatedAt.Before(want.UpdatedAt))
+	want.Name, want.UpdatedAt = "renamed", got.UpdatedAt
+	assert.Equal(t, want, got)
 }
 
 func TestWorkspaceRoutesCheckAccessBeforeParsing(t *testing.T) {
