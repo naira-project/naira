@@ -18,6 +18,7 @@ import (
 )
 
 func TestSecretKubeconfigSourceLoadsOnlyApprovedKeys(t *testing.T) {
+	// Given one allowed Secret key, loading it must not grant access to other keys or references.
 	client := fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "approved"},
 		Data:       map[string][]byte{"kubeconfig": []byte("private-credential")},
@@ -33,6 +34,7 @@ func TestSecretKubeconfigSourceLoadsOnlyApprovedKeys(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "private-credential", string(data))
 
+	// Then rejected references never trigger a Kubernetes Secret read.
 	client.ClearActions()
 	for _, reference := range []string{
 		"kubernetes-secret:naira/unapproved#kubeconfig",
@@ -119,6 +121,7 @@ func TestSecretKubeconfigSourceConfiguration(t *testing.T) {
 }
 
 func TestSecretKubeconfigSourceDeniesSecretReadWithoutExposingAPIErrors(t *testing.T) {
+	// Given an allowed reference that Kubernetes itself denies, return a safe credential error.
 	client := fake.NewClientset()
 	client.PrependReactor("get", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "approved", fmt.Errorf("private-upstream-error"))
@@ -135,6 +138,7 @@ func TestSecretKubeconfigSourceDeniesSecretReadWithoutExposingAPIErrors(t *testi
 }
 
 func TestSecretKubeconfigSourceWorkspaceIsolation(t *testing.T) {
+	// Given one Secret with private and shared keys, sharing a key requires an explicit grant for each workspace.
 	client := fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "access"},
 		Data: map[string][]byte{

@@ -11,6 +11,7 @@ import (
 )
 
 func TestClusterCredentialEnvironment(t *testing.T) {
+	// Given deployment configuration, credential grants are parsed per workspace, never as a global list.
 	path := filepath.Join(t.TempDir(), "plugins.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("plugins: {}"), 0o600))
 	t.Setenv("PLUGIN_CONFIG_FILE", path)
@@ -52,6 +53,7 @@ func TestClusterCredentialEnvironment(t *testing.T) {
 }
 
 func TestClusterCredentialNamespaceEnvironment(t *testing.T) {
+	// Given an optional upload namespace, the backend must distinguish disabled storage from invalid configuration.
 	path := filepath.Join(t.TempDir(), "plugins.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("plugins: {}"), 0o600))
 	t.Setenv("PLUGIN_CONFIG_FILE", path)

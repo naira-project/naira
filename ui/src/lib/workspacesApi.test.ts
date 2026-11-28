@@ -4,6 +4,7 @@ import { fetchRegistrations, saveRegistration, testRegistration } from './worksp
 afterEach(() => vi.unstubAllGlobals());
 
 test('uploads a kubeconfig as write-only JSON with authentication and no cache', async () => {
+  // When sending a credential, keep it in the authenticated request body, never the URL or HTTP cache.
   const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 201 }));
   vi.stubGlobal('fetch', fetchMock);
   const input = {
@@ -21,6 +22,7 @@ test('uploads a kubeconfig as write-only JSON with authentication and no cache',
 });
 
 test('preserves credentials when editing without a kubeconfig and tests saved credentials', async () => {
+  // Given saved credentials, a rename and a connection test do not send them back to the server.
   const fetchMock = vi
     .fn()
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -37,6 +39,7 @@ test('preserves credentials when editing without a kubeconfig and tests saved cr
 });
 
 test('lists registrations and never echoes upstream errors containing credentials', async () => {
+  // Given a failing response with sensitive text, surface the client-safe message instead.
   vi.stubGlobal(
     'fetch',
     vi

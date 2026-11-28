@@ -10,6 +10,7 @@ import (
 )
 
 func TestNewCluster(t *testing.T) {
+	// Given connection metadata but no evidence of access, a new identity starts pending.
 	params := CreateParams{
 		Name:          "production",
 		Workspace:     Workspace{ID: "workspace-a"},
@@ -267,6 +268,7 @@ func TestClusterValidate(t *testing.T) {
 }
 
 func TestClusterApplyUpdate(t *testing.T) {
+	// Given a validated cluster, changing its connection invalidates the report, not the identity.
 	createdAt := time.Now().UTC().Add(-time.Hour)
 	validatedAt := createdAt.Add(time.Minute)
 	base := Cluster{
@@ -378,6 +380,7 @@ func TestClusterApplyUpdate(t *testing.T) {
 }
 
 func TestClusterApplyUpdateRejectsInvalidExistingCluster(t *testing.T) {
+	// Given an already-invalid registration, an edit must not silently repair or persist it.
 	cluster := Cluster{
 		ID:               uuid.New(),
 		Name:             "production",
@@ -399,12 +402,13 @@ func TestClusterApplyUpdateRejectsInvalidExistingCluster(t *testing.T) {
 }
 
 func TestClusterApplyValidation(t *testing.T) {
+	// Given a previous installation fingerprint, new evidence cannot replace it with a different one.
 	createdAt := time.Date(2026, time.November, 4, 12, 0, 0, 0, time.UTC)
 	checkedAt := createdAt.Add(time.Minute)
 	base := Cluster{
 		ID:            uuid.New(),
 		Name:          "production",
-		Workspace:     Workspace{ID: TestWorkspaceID},
+		Workspace:     Workspace{ID: "workspace-a"},
 		CredentialRef: "approved-reference",
 		Kubernetes: KubernetesDetails{
 			Connection: KubernetesConnection{APIEndpoint: "https://production.example.com"},

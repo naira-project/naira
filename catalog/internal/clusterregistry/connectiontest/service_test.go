@@ -14,7 +14,12 @@ import (
 // Any store call panics through the nil embedded interface.
 type inaccessibleStore struct{ clusterregistry.Store }
 
+func (inaccessibleStore) GetWorkspace(context.Context, clusterregistry.Workspace) (clusterregistry.OwnedWorkspace, error) {
+	return clusterregistry.OwnedWorkspace{}, clusterregistry.ErrWorkspaceNotFound
+}
+
 func TestCallerAccessIsCheckedBeforeLoadingClustersOrProbing(t *testing.T) {
+	// Given a store that cannot read registrations, denied callers must never reach it or the probe.
 	store := inaccessibleStore{}
 	registry := clusterregistry.NewService(store)
 	service := NewService(registry, store, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
@@ -25,7 +30,7 @@ func TestCallerAccessIsCheckedBeforeLoadingClustersOrProbing(t *testing.T) {
 		Issuer:  "https://issuer.example.com",
 		Subject: "alice",
 	}
-	workspace := clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID}
+	workspace := clusterregistry.Workspace{ID: "private-workspace"}
 	_, err := service.TestConnection(t.Context(), clusterregistry.Caller{}, workspace, uuid.New())
 	require.ErrorIs(t, err, clusterregistry.ErrUnauthenticated)
 	_, err = service.TestConnection(t.Context(), caller, clusterregistry.Workspace{ID: "other"}, uuid.New())
@@ -45,9 +50,11 @@ func validationFixture(t *testing.T, probe ProbeFunc) (*clusterregistry.MemorySt
 		Issuer:  "https://issuer.example.com",
 		Subject: "alice",
 	}
-	cluster, err := registry.Create(t.Context(), caller, clusterregistry.CreateParams{
+	workspace, err := registry.CreateWorkspace(t.Context(), caller, "Private workspace")
+	require.NoError(t, err)
+	cluster, err := registry.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
 		Name:          "production",
-		Workspace:     clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID},
+		Workspace:     workspace.Workspace,
 		CredentialRef: "approved-reference",
 		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
 	})
@@ -72,19 +79,21 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 		}},
 	}
 	store, service, caller, cluster := validationFixture(t, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult { return report })
+	// When the first probe succeeds, its observed UID becomes the trusted identity.
 	result, err := service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, clusterregistry.ValidationReady, result.Status)
-	got, err := store.Get(t.Context(), cluster.Workspace, cluster.ID)
+	got, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, cluster.ID, got.ID)
 	assert.Equal(t, cluster.CreatedAt, got.CreatedAt)
 	assert.Equal(t, "installation-a", got.Kubernetes.KubeSystemUID)
 	assert.Equal(t, result, *got.LastValidation)
 	assert.Equal(t, result.CheckedAt, *got.LastValidationAt)
+	// Then mutating either returned copy leaves the persisted report intact.
 	result.Checks[0].Message = "mutated outside store"
 	got.LastValidation.Checks[0].Message = "mutated read"
-	list, err := store.List(t.Context(), cluster.Workspace)
+	list, err := store.ListClusters(t.Context(), cluster.Workspace)
 	require.NoError(t, err)
 	assert.Empty(t, list[0].LastValidation.Checks[0].Message)
 	list[0].LastValidation.Checks[0].Message = "mutated list"
@@ -98,11 +107,12 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	result, err = service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, clusterregistry.ValidationFailed, result.Status)
-	got, err = store.Get(t.Context(), cluster.Workspace, cluster.ID)
+	got, err = store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "installation-a", got.Kubernetes.KubeSystemUID)
 	assert.Equal(t, clusterregistry.ValidationFailed, got.ValidationStatus)
 
+	// When a different installation responds, successful checks cannot override continuity.
 	report.KubeSystemUID = "installation-b"
 	report.Checks = []clusterregistry.AccessCheck{{
 		Name:   "connection",
@@ -114,7 +124,7 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	assert.Equal(t, clusterregistry.ValidationFailed, result.Status)
 	require.Len(t, result.Checks, 2)
 	assert.Equal(t, "CLUSTER_CHANGED", result.Checks[1].Code)
-	got, err = store.Get(t.Context(), cluster.Workspace, cluster.ID)
+	got, err = store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "installation-a", got.Kubernetes.KubeSystemUID)
 	assert.Empty(t, got.LastValidation.Checks[0].Message)
@@ -123,12 +133,12 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	result, err = service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, clusterregistry.ValidationReady, result.Status)
-	require.NoError(t, service.registry.Update(t.Context(), caller, cluster.Workspace, cluster.ID, clusterregistry.UpdateParams{
+	require.NoError(t, service.registry.UpdateCluster(t.Context(), caller, cluster.Workspace, cluster.ID, clusterregistry.UpdateParams{
 		Name:          cluster.Name,
 		CredentialRef: "replacement-reference",
 		Kubernetes:    cluster.Kubernetes.Connection,
 	}))
-	got, err = store.Get(t.Context(), cluster.Workspace, cluster.ID)
+	got, err = store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, clusterregistry.ValidationPending, got.ValidationStatus)
 	assert.Nil(t, got.LastValidation)
@@ -152,6 +162,7 @@ func TestValidationRevisionAndAccess(t *testing.T) {
 	_, err = service.TestConnection(t.Context(), caller, cluster.Workspace, uuid.New())
 	require.ErrorIs(t, err, clusterregistry.ErrNotFound)
 	assert.False(t, called)
+	// Given a probe paused in flight, update the registration before releasing its old result.
 	started, finish := make(chan struct{}), make(chan struct{})
 	service.probe = func(ctx context.Context, _ clusterregistry.Cluster) clusterregistry.ValidationResult {
 		_, hasDeadline := ctx.Deadline()
@@ -172,14 +183,15 @@ func TestValidationRevisionAndAccess(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	require.NoError(t, service.registry.Update(t.Context(), caller, cluster.Workspace, cluster.ID, clusterregistry.UpdateParams{
+	require.NoError(t, service.registry.UpdateCluster(t.Context(), caller, cluster.Workspace, cluster.ID, clusterregistry.UpdateParams{
 		Name:          "changed",
 		CredentialRef: cluster.CredentialRef,
 		Kubernetes:    cluster.Kubernetes.Connection,
 	}))
 	close(finish)
+	// Then a result for the stale revision must never overwrite the newer registration.
 	require.ErrorIs(t, <-done, clusterregistry.ErrValidationConflict)
-	got, err := store.Get(t.Context(), cluster.Workspace, cluster.ID)
+	got, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, clusterregistry.ValidationPending, got.ValidationStatus)
 	assert.Nil(t, got.LastValidation)
@@ -187,6 +199,7 @@ func TestValidationRevisionAndAccess(t *testing.T) {
 }
 
 func TestEmptyValidationResultFailsClosed(t *testing.T) {
+	// Given no probe evidence, the service must persist a failure rather than report readiness.
 	store, service, caller, cluster := validationFixture(t, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
 		return clusterregistry.ValidationResult{}
 	})
@@ -195,12 +208,13 @@ func TestEmptyValidationResultFailsClosed(t *testing.T) {
 	assert.Equal(t, clusterregistry.ValidationFailed, result.Status)
 	require.Len(t, result.Checks, 1)
 	assert.Equal(t, "NO_RESULT", result.Checks[0].Code)
-	stored, err := store.Get(t.Context(), cluster.Workspace, cluster.ID)
+	stored, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, result, *stored.LastValidation)
 }
 
 func TestValidationResultComplete(t *testing.T) {
+	// Given probe evidence and an optional trusted UID, derive the result rather than trust the adapter's status.
 	checkedAt := time.Date(2026, time.November, 4, 12, 0, 0, 0, time.UTC)
 	for _, tt := range []struct {
 		name     string

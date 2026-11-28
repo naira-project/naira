@@ -1,5 +1,10 @@
 export const MAX_KUBECONFIG_BYTES = 512 * 1024;
 
+export interface Workspace {
+  id: string;
+  name: string;
+}
+
 export interface AccessCheck {
   name: string;
   passed: boolean;
@@ -44,14 +49,33 @@ async function request(url: string, token: string | null, method = 'GET', body?:
   });
   if (!response.ok) {
     const messages: Record<number, string> = {
-      400: 'Invalid registration. Use a self-contained HTTPS kubeconfig with a token or client certificate and key.',
+      400:
+        url === '/v1/workspaces'
+          ? 'Invalid workspace name. Use up to 128 bytes without control characters.'
+          : 'Invalid registration. Use a self-contained HTTPS kubeconfig with a token or client certificate and key.',
       401: 'Sign in to manage workspace clusters.',
+      404: 'The workspace or cluster was not found.',
       409: 'The name is already used or the registration changed. Refresh and try again.',
       503: 'Kubeconfig uploads or connection tests are not configured on the server.',
     };
-    throw new Error(messages[response.status] ?? 'The cluster request failed. Please try again.');
+    throw new Error(messages[response.status] ?? 'The request failed. Please try again.');
   }
   return response;
+}
+
+export async function fetchWorkspaces(token: string | null) {
+  const response = await request('/v1/workspaces', token);
+  const data: { workspaces: Workspace[] } = await response.json();
+  return data.workspaces;
+}
+
+export async function createWorkspace(token: string | null, name: string) {
+  const response = await request('/v1/workspaces', token, 'POST', { name });
+  return (await response.json()) as Workspace;
+}
+
+export async function deleteWorkspace(token: string | null, workspace: string) {
+  await request(`/v1/workspaces/${encodeURIComponent(workspace)}`, token, 'DELETE');
 }
 
 export async function fetchRegistrations(token: string | null, workspace: string) {
@@ -81,4 +105,8 @@ export async function testRegistration(token: string | null, workspace: string, 
     'POST',
   );
   return (await response.json()) as ValidationResult;
+}
+
+export async function deleteRegistration(token: string | null, workspace: string, id: string) {
+  await request(`${registrationsUrl(workspace)}/${encodeURIComponent(id)}`, token, 'DELETE');
 }

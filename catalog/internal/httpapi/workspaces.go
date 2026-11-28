@@ -22,14 +22,17 @@ var errInvalidManagementRequest = errors.New("invalid request")
 func registerWorkspaceRoutes(router chi.Router, registry *clusters.Registry) {
 	registrations := registry.Registrations
 	router.Get("/workspaces", newListWorkspacesHandler(registrations))
+	router.Post("/workspaces", newCreateWorkspaceHandler(registrations))
 	router.Route("/workspaces/{workspaceID}", func(r chi.Router) {
 		r.Use(newWorkspaceAccessMiddleware(registrations))
-		r.Get("/", newGetWorkspaceHandler())
+		r.Get("/", newGetWorkspaceHandler(registrations))
+		r.Delete("/", newDeleteWorkspaceHandler(registry))
 		r.Get("/registrations", newListRegistrationsHandler(registrations))
 		r.Post("/registrations", newCreateRegistrationHandler(registry))
 		r.Get("/registrations/{registrationID}", newGetRegistrationHandler(registrations))
 		r.Post("/registrations/{registrationID}:test", newTestClusterConnectionHandler(registry.ConnectionTests))
 		r.Put("/registrations/{registrationID}", newUpdateRegistrationHandler(registry))
+		r.Delete("/registrations/{registrationID}", newDeleteRegistrationHandler(registry))
 	})
 }
 
@@ -74,10 +77,10 @@ func requestCaller(r *http.Request) clusterregistry.Caller {
 	}
 }
 
-func testWorkspaceResponse() workspaceResource {
+func workspaceResponse(workspace clusterregistry.OwnedWorkspace) workspaceResource {
 	return workspaceResource{
-		ID:   clusterregistry.TestWorkspaceID,
-		Name: clusterregistry.TestWorkspaceID,
+		ID:   workspace.ID,
+		Name: workspace.Name,
 	}
 }
 
@@ -145,22 +148,45 @@ func managementHandler(next routeHandler) http.HandlerFunc {
 	}
 }
 
-// newListWorkspacesHandler returns the fixed workspace available to authenticated callers.
 func newListWorkspacesHandler(clusterService *clusterregistry.Service) http.HandlerFunc {
 	return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
-		if err := clusterService.CheckAccess(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID}); err != nil {
-			return fmt.Errorf("access test workspace: %w", err)
+		workspaces, err := clusterService.ListWorkspaces(r.Context(), requestCaller(r))
+		if err != nil {
+			return fmt.Errorf("list workspaces: %w", err)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"workspaces": []workspaceResource{testWorkspaceResponse()}})
+		resources := make([]workspaceResource, 0, len(workspaces))
+		for _, workspace := range workspaces {
+			resources = append(resources, workspaceResponse(workspace))
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"workspaces": resources})
 		return nil
 	})
 }
 
-// newWorkspaceAccessMiddleware checks the workspace before parsing request data.
+func newCreateWorkspaceHandler(clusterService *clusterregistry.Service) http.HandlerFunc {
+	return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
+		var input struct {
+			Name string `json:"name"`
+		}
+		if err := decodeManagementRequest(w, r, &input); err != nil {
+			return fmt.Errorf("decode workspace: %w", err)
+		}
+		workspace, err := clusterService.CreateWorkspace(r.Context(), requestCaller(r), input.Name)
+		if err != nil {
+			return fmt.Errorf("create workspace: %w", err)
+		}
+		w.Header().Set("Location", "/v1/workspaces/"+workspace.ID)
+		writeJSON(w, http.StatusCreated, workspaceResponse(workspace))
+		return nil
+	})
+}
+
+// newWorkspaceAccessMiddleware rejects inaccessible workspaces before handlers
+// can disclose anything about the registration ID or request body.
 func newWorkspaceAccessMiddleware(clusterService *clusterregistry.Service) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
-			if err := clusterService.CheckAccess(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}); err != nil {
+			if err := clusterService.CheckWorkspaceAccess(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}); err != nil {
 				return fmt.Errorf("authorize workspace: %w", err)
 			}
 			next.ServeHTTP(w, r)
@@ -169,10 +195,24 @@ func newWorkspaceAccessMiddleware(clusterService *clusterregistry.Service) func(
 	}
 }
 
-// newGetWorkspaceHandler returns the fixed workspace after workspace access is checked.
-func newGetWorkspaceHandler() http.HandlerFunc {
-	return managementHandler(func(w http.ResponseWriter, _ *http.Request) error {
-		writeJSON(w, http.StatusOK, testWorkspaceResponse())
+func newGetWorkspaceHandler(clusterService *clusterregistry.Service) http.HandlerFunc {
+	return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
+		workspace, err := clusterService.GetWorkspace(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")})
+		if err != nil {
+			return fmt.Errorf("get workspace: %w", err)
+		}
+		writeJSON(w, http.StatusOK, workspaceResponse(workspace))
+		return nil
+	})
+}
+
+func newDeleteWorkspaceHandler(registry *clusters.Registry) http.HandlerFunc {
+	return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
+		workspace := clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}
+		if err := registry.DeleteWorkspace(r.Context(), requestCaller(r), workspace); err != nil {
+			return fmt.Errorf("delete workspace: %w", err)
+		}
+		w.WriteHeader(http.StatusNoContent)
 		return nil
 	})
 }
@@ -180,7 +220,7 @@ func newGetWorkspaceHandler() http.HandlerFunc {
 // newListRegistrationsHandler lists clusters registered in the requested workspace.
 func newListRegistrationsHandler(clusterService *clusterregistry.Service) http.HandlerFunc {
 	return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
-		list, err := clusterService.List(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")})
+		list, err := clusterService.ListClusters(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")})
 		if err != nil {
 			return fmt.Errorf("list registrations: %w", err)
 		}
@@ -210,7 +250,7 @@ func newCreateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc 
 			data := []byte(input.Kubeconfig)
 			input.Kubeconfig = ""
 			defer clear(data)
-			registration, err := registry.Uploads.Create(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, input.Name, data, input.Kubernetes.Context)
+			registration, err := registry.Uploads.CreateClusterWithKubeconfig(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, input.Name, data, input.Kubernetes.Context)
 			if err != nil {
 				return fmt.Errorf("register uploaded cluster: %w", err)
 			}
@@ -221,7 +261,7 @@ func newCreateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc 
 		if connectiontest.IsManagedReference(input.CredentialRef) {
 			return fmt.Errorf("managed references are not accepted: %w", errInvalidManagementRequest)
 		}
-		registration, err := registry.Registrations.Create(r.Context(), requestCaller(r), clusterregistry.CreateParams{
+		registration, err := registry.Registrations.CreateCluster(r.Context(), requestCaller(r), clusterregistry.CreateParams{
 			Workspace:     clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")},
 			Name:          input.Name,
 			CredentialRef: input.CredentialRef,
@@ -243,7 +283,7 @@ func newGetRegistrationHandler(clusterService *clusterregistry.Service) http.Han
 		if err != nil {
 			return fmt.Errorf("parse registration ID: %w", errInvalidManagementRequest)
 		}
-		registration, err := clusterService.Get(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, id)
+		registration, err := clusterService.GetCluster(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, id)
 		if err != nil {
 			return fmt.Errorf("get registration: %w", err)
 		}
@@ -299,14 +339,14 @@ func newUpdateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc 
 			if input.CredentialRef == "" || input.Kubernetes.APIEndpoint == "" {
 				return fmt.Errorf("operator-managed updates require a credential reference and endpoint: %w", errInvalidManagementRequest)
 			}
-			current, err := registry.Registrations.Get(ctx, caller, workspace, id)
+			current, err := registry.Registrations.GetCluster(ctx, caller, workspace, id)
 			if err != nil {
 				return fmt.Errorf("get registration for operator-managed update: %w", err)
 			}
 			if connectiontest.IsManagedReference(input.CredentialRef) || connectiontest.IsManagedReference(current.CredentialRef) {
 				return fmt.Errorf("uploaded credentials require kubeconfig replacement: %w", errInvalidManagementRequest)
 			}
-			if err := registry.Registrations.Update(ctx, caller, workspace, id, clusterregistry.UpdateParams{
+			if err := registry.Registrations.UpdateCluster(ctx, caller, workspace, id, clusterregistry.UpdateParams{
 				Name:          input.Name,
 				CredentialRef: input.CredentialRef,
 				Kubernetes:    connectionParams(input.Kubernetes),
@@ -317,9 +357,24 @@ func newUpdateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc 
 			if input.Kubernetes.Context != "" {
 				return fmt.Errorf("context changes require connection credentials: %w", errInvalidManagementRequest)
 			}
-			if err := registry.Registrations.Rename(ctx, caller, workspace, id, input.Name); err != nil {
+			if err := registry.Registrations.RenameCluster(ctx, caller, workspace, id, input.Name); err != nil {
 				return fmt.Errorf("rename registration: %w", err)
 			}
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	})
+}
+
+func newDeleteRegistrationHandler(registry *clusters.Registry) http.HandlerFunc {
+	return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
+		id, err := uuid.Parse(chi.URLParam(r, "registrationID"))
+		if err != nil {
+			return fmt.Errorf("parse registration ID: %w", errInvalidManagementRequest)
+		}
+		workspace := clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}
+		if err := registry.DeleteCluster(r.Context(), requestCaller(r), workspace, id); err != nil {
+			return fmt.Errorf("delete registration: %w", err)
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return nil

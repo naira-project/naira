@@ -24,8 +24,8 @@ func NewKubernetesTester(loadKubeconfig KubeconfigLoader, policies ...kubeaccess
 	}
 }
 
-// Test loads the credential and checks access without persisting or collecting resources.
-func (t *KubernetesTester) Test(ctx context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
+// ProbeConnection loads the credential and checks access without persisting or collecting resources.
+func (t *KubernetesTester) ProbeConnection(ctx context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
 	kubeconfig, err := t.loadKubeconfig(ctx, cluster.Workspace, cluster.CredentialRef)
 	if err != nil {
 		return clusterregistry.ValidationResult{Checks: []clusterregistry.AccessCheck{{

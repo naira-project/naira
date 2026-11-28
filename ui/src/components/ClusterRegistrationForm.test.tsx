@@ -12,6 +12,7 @@ const registration: Registration = {
 };
 
 test('submits pasted credentials and clears the form copy even when the server rejects them', async () => {
+  // Given a rejected save, the submitted credentials must not remain in the form.
   const save = vi.fn().mockResolvedValue(false);
   render(<ClusterRegistrationForm busy={false} onSave={save} onCancel={vi.fn()} />);
   fireEvent.change(screen.getByLabelText('Cluster name'), { target: { value: 'production' } });
@@ -31,6 +32,7 @@ test('submits pasted credentials and clears the form copy even when the server r
 });
 
 test('reads uploaded files without retaining the file selection', async () => {
+  // When a file is selected, populate the editable text without keeping the file selected.
   render(<ClusterRegistrationForm busy={false} onSave={vi.fn()} onCancel={vi.fn()} />);
   const file = new File(['private-file-config'], 'reader.kubeconfig');
   Object.defineProperty(file, 'text', { value: async () => 'private-file-config' });
@@ -53,6 +55,7 @@ test('rejects oversized files before reading', async () => {
 });
 
 test('editing does not request or submit existing credentials', async () => {
+  // Given a saved registration, a name-only edit must not require a kubeconfig or send a replacement.
   const save = vi.fn().mockResolvedValue(true);
   const close = vi.fn();
   render(
@@ -72,6 +75,7 @@ test('editing does not request or submit existing credentials', async () => {
 test.each(['retry replacement', 'keep existing credentials'])(
   'after a failed upload, the user can %s explicitly',
   async (nextAction) => {
+    // Given a replacement the server rejects, keep the intent without retaining the credential.
     const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     const close = vi.fn();
     render(
@@ -96,9 +100,11 @@ test.each(['retry replacement', 'keep existing credentials'])(
     expect(context).toHaveValue('');
     expect(close).not.toHaveBeenCalled();
 
+    // When the user submits again without credentials, do not silently downgrade to a rename.
     fireEvent.submit(form);
     expect(save).toHaveBeenCalledTimes(1);
 
+    // Then a retry or a metadata-only edit requires an explicit user choice.
     if (nextAction === 'retry replacement') {
       fireEvent.change(kubeconfig, { target: { value: 'new-kubeconfig' } });
       fireEvent.change(context, { target: { value: 'new-context' } });

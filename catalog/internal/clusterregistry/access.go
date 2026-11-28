@@ -16,16 +16,20 @@ type Caller struct {
 	Subject string
 }
 
-// CheckAccess requires an authenticated caller and the fixed test workspace.
-func (s *Service) CheckAccess(ctx context.Context, caller Caller, workspace Workspace) error {
+// CheckWorkspaceAccess hides both missing and foreign workspaces behind ErrWorkspaceNotFound.
+func (s *Service) CheckWorkspaceAccess(ctx context.Context, caller Caller, workspace Workspace) error {
+	if _, err := s.GetWorkspace(ctx, caller, workspace); err != nil {
+		return fmt.Errorf("get owned workspace: %w", err)
+	}
+	return nil
+}
+
+func checkCaller(ctx context.Context, caller Caller) error {
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("check workspace access: %w", err)
 	}
 	if strings.TrimSpace(caller.Issuer) == "" || strings.TrimSpace(caller.Subject) == "" {
 		return fmt.Errorf("check caller identity: %w", ErrUnauthenticated)
-	}
-	if workspace.ID != TestWorkspaceID {
-		return fmt.Errorf("check workspace: %w", ErrWorkspaceNotFound)
 	}
 	return nil
 }

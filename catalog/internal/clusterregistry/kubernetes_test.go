@@ -8,6 +8,7 @@ import (
 )
 
 func TestKubernetesConnectionValidate(t *testing.T) {
+	// Given only endpoint and context metadata, validation checks shape, not live connectivity.
 	tests := []struct {
 		name       string
 		connection KubernetesConnection
@@ -119,6 +120,7 @@ func TestKubernetesConnectionValidate(t *testing.T) {
 }
 
 func TestKubernetesDetailsValidate(t *testing.T) {
+	// Given an unknown installation identity, it is not valid to mark the connection ready.
 	tests := []struct {
 		name    string
 		status  ValidationStatus

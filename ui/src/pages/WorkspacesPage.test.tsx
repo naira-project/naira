@@ -3,23 +3,39 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import WorkspacesPage from './WorkspacesPage';
 
-vi.mock('../hooks/useOpenMFPContext', () => ({
-  useOpenMFPContext: () => ({ token: 'oidc-token', isReady: true }),
-}));
+const session = vi.hoisted(() => ({ token: 'oidc-token', isReady: true }));
+vi.mock('../hooks/useOpenMFPContext', () => ({ useOpenMFPContext: () => session }));
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  session.token = 'oidc-token';
+  vi.unstubAllGlobals();
+});
 
-test('adds a cluster through the form and tests saved credentials without caching the upload', async () => {
+test('creates a private workspace, registers and tests a cluster, then removes it', async () => {
+  // Given a signed-in user with no workspaces, the mock follows the saved state across requests.
+  const workspace = { id: 'workspace-id', name: 'My workspace' };
   const cluster = {
     id: 'cluster-id',
-    workspaceId: 'test-workspace',
+    workspaceId: workspace.id,
     name: 'production',
     kubernetes: { apiEndpoint: 'https://target.example.com', context: 'reader' },
     validationStatus: 'PENDING',
   };
   let created = false;
   let tested = false;
+  let workspaceCreated = false;
   const fetchMock = vi.fn(async (_url: string, options: RequestInit) => {
+    if (_url === '/v1/workspaces') {
+      if (options.method === 'POST') {
+        workspaceCreated = true;
+        return Response.json(workspace, { status: 201 });
+      }
+      return Response.json({ workspaces: workspaceCreated ? [workspace] : [] });
+    }
+    if (options.method === 'DELETE') {
+      created = false;
+      return new Response(null, { status: 204 });
+    }
     if (options.method === 'POST' && String(_url).endsWith(':test')) {
       tested = true;
       return new Response('{"status":"READY","checks":[]}');
@@ -43,7 +59,13 @@ test('adds a cluster through the form and tests saved credentials without cachin
       <WorkspacesPage />
     </QueryClientProvider>,
   );
-  expect(screen.getByRole('note')).toHaveTextContent('all signed-in users');
+  expect(screen.getByRole('note')).toHaveTextContent('Workspaces are private');
+  await screen.findByText('No workspaces yet.');
+
+  // When the user creates a workspace and uploads a kubeconfig, its cluster appears there.
+  fireEvent.change(screen.getByLabelText('Workspace name'), { target: { value: 'My workspace' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Create workspace' }));
+  await screen.findByRole('heading', { name: 'Workspace: My workspace' });
   await screen.findByText('No clusters registered.');
   fireEvent.click(screen.getByRole('button', { name: 'Add cluster' }));
   fireEvent.change(screen.getByLabelText('Cluster name'), { target: { value: 'production' } });
@@ -52,8 +74,15 @@ test('adds a cluster through the form and tests saved credentials without cachin
   });
   fireEvent.submit(screen.getByRole('form', { name: 'Cluster registration' }));
   await screen.findByText('production');
-  expect(screen.queryByRole('form')).not.toBeInTheDocument();
-  expect(client.getMutationCache().getAll()).toHaveLength(0);
+
+  // Then the upload is not retained in either React Query cache.
+  expect(screen.queryByRole('form', { name: 'Cluster registration' })).not.toBeInTheDocument();
+  expect(
+    client
+      .getMutationCache()
+      .getAll()
+      .map((mutation) => mutation.state.variables),
+  ).toEqual(['My workspace']);
   expect(
     JSON.stringify(
       client
@@ -62,13 +91,101 @@ test('adds a cluster through the form and tests saved credentials without cachin
         .map((query) => query.state.data),
     ),
   ).not.toContain('private-page-kubeconfig');
+  // When the user tests the connection, it uses the saved registration rather than another upload.
   fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
   await screen.findByText('READY');
   await waitFor(() =>
     expect(fetchMock).toHaveBeenCalledWith(
-      '/v1/workspaces/test-workspace/registrations/cluster-id:test',
+      '/v1/workspaces/workspace-id/registrations/cluster-id:test',
       expect.objectContaining({ method: 'POST', headers: { Authorization: 'Bearer oidc-token' } }),
     ),
   );
+  // Then only confirming removal changes the list on the server.
+  fireEvent.click(screen.getByRole('button', { name: 'Remove production' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel removal' }));
+  expect(screen.getByText('production')).toBeInTheDocument();
+  expect(fetchMock.mock.calls.some(([, options]) => options.method === 'DELETE')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Remove production' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm removal' }));
+  await screen.findByText('No clusters registered.');
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/v1/workspaces/workspace-id/registrations/cluster-id',
+    expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer oidc-token' } }),
+  );
+  client.clear();
+});
+
+test('confirms workspace deletion and switches to the remaining workspace', async () => {
+  // Given two workspaces, deleting the selected one must leave the other available.
+  const workspace = { id: 'development', name: 'Development' };
+  const remaining = { id: 'production', name: 'Production' };
+  let workspaces = [workspace, remaining];
+  const fetchMock = vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/v1/workspaces') return Response.json({ workspaces });
+    if (options.method === 'DELETE') {
+      workspaces = [remaining];
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ registrations: [] });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspacesPage />
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('heading', { name: 'Workspace: Development' });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }));
+  expect(
+    screen.getByText(/Delete Development and all its cluster registrations/),
+  ).toBeInTheDocument();
+  // When the user cancels the warning, no deletion request is sent.
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel workspace deletion' }));
+  expect(fetchMock.mock.calls.some(([, options]) => options.method === 'DELETE')).toBe(false);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete workspace' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm workspace deletion' }));
+  // Then the selection moves to a workspace that still exists.
+  await screen.findByRole('heading', { name: 'Workspace: Production' });
+  expect(screen.queryByRole('option', { name: 'Development' })).not.toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/v1/workspaces/development',
+    expect.objectContaining({ method: 'DELETE', headers: { Authorization: 'Bearer oidc-token' } }),
+  );
+  client.clear();
+});
+
+test('does not show the previous account’s workspaces or unsaved form after session changes', async () => {
+  // Given two identities on the same page and query client, neither may see the other's private state.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, options: RequestInit) => {
+      if (url !== '/v1/workspaces') return Response.json({ registrations: [] });
+      const alice = new Headers(options.headers).get('Authorization') === 'Bearer oidc-token';
+      return Response.json({
+        workspaces: alice ? [{ id: 'a', name: 'Alice only' }] : [{ id: 'b', name: 'Bob only' }],
+      });
+    }),
+  );
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = () => (
+    <QueryClientProvider client={client}>
+      <WorkspacesPage />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(page());
+  await screen.findByRole('heading', { name: 'Workspace: Alice only' });
+  fireEvent.click(screen.getByRole('button', { name: 'Add cluster' }));
+  fireEvent.change(screen.getByLabelText('Kubeconfig'), {
+    target: { value: 'unsaved-kubeconfig' },
+  });
+
+  // When the session changes, discard the old view and unsaved credentials before displaying the new list.
+  session.token = 'other-token';
+  rerender(page());
+  expect(screen.queryByText('Alice only')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Kubeconfig')).not.toBeInTheDocument();
+  await screen.findByRole('heading', { name: 'Workspace: Bob only' });
   client.clear();
 });

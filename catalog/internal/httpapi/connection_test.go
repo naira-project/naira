@@ -20,6 +20,7 @@ import (
 )
 
 func TestManualConnectionEndpoint(t *testing.T) {
+	// Given a saved registration, count probe calls to distinguish rejection from a completed check.
 	store := clusterregistry.NewMemoryStore()
 	caller := clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}
 	report := clusterregistry.ValidationResult{
@@ -35,13 +36,15 @@ func TestManualConnectionEndpoint(t *testing.T) {
 	}
 	called := 0
 	service := clusterregistry.NewService(store)
+	workspace, err := service.CreateWorkspace(t.Context(), caller, "Private workspace")
+	require.NoError(t, err)
 	connectionTestService := connectiontest.NewService(service, store, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
 		called++
 		return report
 	})
-	cluster, err := service.Create(t.Context(), caller, clusterregistry.CreateParams{
+	cluster, err := service.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
 		Name:          "target",
-		Workspace:     clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID},
+		Workspace:     workspace.Workspace,
 		CredentialRef: "private-reference",
 		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
 	})
@@ -51,7 +54,7 @@ func TestManualConnectionEndpoint(t *testing.T) {
 		ConnectionTests: connectionTestService,
 	})
 	require.NoError(t, err)
-	path := "/v1/workspaces/test-workspace/registrations/" + cluster.ID.String() + ":test"
+	path := "/v1/workspaces/" + workspace.ID + "/registrations/" + cluster.ID.String() + ":test"
 	request := func(token, path string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, path, nil)
 		if token != "" {
@@ -62,12 +65,14 @@ func TestManualConnectionEndpoint(t *testing.T) {
 		return rec
 	}
 	assert.Equal(t, http.StatusUnauthorized, request("", path).Code)
-	assert.Equal(t, http.StatusNotFound, request("alice", strings.Replace(path, "test-workspace", "other", 1)).Code)
+	assert.Equal(t, http.StatusNotFound, request("alice", strings.Replace(path, workspace.ID, "other", 1)).Code)
+	assert.Equal(t, http.StatusNotFound, request("bob", path).Code)
 	assert.Equal(t, http.StatusNotFound, request("alice", strings.Replace(path, cluster.ID.String(), uuid.NewString(), 1)).Code)
 	assert.Equal(t, 0, called)
 	legacyPath := strings.TrimSuffix(path, ":test") + "/test"
 	assert.Equal(t, http.StatusNotFound, request("alice", legacyPath).Code)
 	assert.Equal(t, 0, called, "the removed subresource route must not invoke validation")
+	// When the owner runs the probe, the action returns the report without wrapping it.
 	rec := request("alice", path)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var result clusterregistry.ValidationResult
@@ -93,9 +98,10 @@ func TestManualConnectionEndpoint(t *testing.T) {
 	require.NoError(t, json.Unmarshal(saved.Body.Bytes(), &registration))
 	assert.Equal(t, clusterregistry.ValidationReady, registration.ValidationStatus)
 	assert.Equal(t, &result, registration.LastValidation)
+	// Then an access failure is still a completed test, not an HTTP request failure.
 	report.Checks[0].Passed = false
 	report.Checks[0].Code = "FORBIDDEN"
-	rec = request("bob", path)
+	rec = request("alice", path)
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
 	assert.Equal(t, clusterregistry.ValidationFailed, result.Status)
@@ -103,14 +109,18 @@ func TestManualConnectionEndpoint(t *testing.T) {
 }
 
 func TestManualConnectionEndpointWithoutValidator(t *testing.T) {
+	// Given a saved registration but no validator, a test request must not change its state.
 	store := clusterregistry.NewMemoryStore()
 	registry := clusterregistry.NewService(store)
-	cluster, err := registry.Create(t.Context(), clusterregistry.Caller{
+	caller := clusterregistry.Caller{
 		Issuer:  testIssuer,
 		Subject: "alice",
-	}, clusterregistry.CreateParams{
+	}
+	workspace, err := registry.CreateWorkspace(t.Context(), caller, "Private workspace")
+	require.NoError(t, err)
+	cluster, err := registry.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
 		Name:          "target",
-		Workspace:     clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID},
+		Workspace:     workspace.Workspace,
 		CredentialRef: "private-reference",
 		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
 	})
@@ -123,13 +133,13 @@ func TestManualConnectionEndpointWithoutValidator(t *testing.T) {
 		ConnectionTests: connectiontest.NewService(registry, store, nil),
 	})
 	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/v1/workspaces/test-workspace/registrations/"+cluster.ID.String()+":test", nil)
+	req := httptest.NewRequest(http.MethodPost, "/v1/workspaces/"+workspace.ID+"/registrations/"+cluster.ID.String()+":test", nil)
 	req.Header.Set("Authorization", "Bearer alice")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 	assert.JSONEq(t, `{"error":"Service Unavailable"}`, rec.Body.String())
-	stored, err := store.Get(t.Context(), cluster.Workspace, cluster.ID)
+	stored, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, cluster, stored)
 }
