@@ -82,7 +82,21 @@ func (s *MemoryStore) List(ctx context.Context, workspace Workspace) ([]Cluster,
 	return result, nil
 }
 
+func (s *MemoryStore) Rename(ctx context.Context, workspace Workspace, id uuid.UUID, name string) error {
+	return s.update(ctx, workspace, id, func(cluster Cluster) UpdateParams {
+		return UpdateParams{
+			Name:          name,
+			CredentialRef: cluster.CredentialRef,
+			Kubernetes:    cluster.Kubernetes.Connection,
+		}
+	})
+}
+
 func (s *MemoryStore) Update(ctx context.Context, workspace Workspace, id uuid.UUID, params UpdateParams) error {
+	return s.update(ctx, workspace, id, func(Cluster) UpdateParams { return params })
+}
+
+func (s *MemoryStore) update(ctx context.Context, workspace Workspace, id uuid.UUID, buildParams func(Cluster) UpdateParams) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -96,7 +110,7 @@ func (s *MemoryStore) Update(ctx context.Context, workspace Workspace, id uuid.U
 	if !exists || cluster.Workspace != workspace {
 		return fmt.Errorf("update cluster: %w", ErrNotFound)
 	}
-	if err := cluster.ApplyUpdate(params); err != nil {
+	if err := cluster.ApplyUpdate(buildParams(cluster)); err != nil {
 		return fmt.Errorf("apply cluster update: %w", err)
 	}
 	if s.nameTaken(workspace, id, cluster.Name) {

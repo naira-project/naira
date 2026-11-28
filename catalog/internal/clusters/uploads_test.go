@@ -2,7 +2,6 @@ package clusters
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +14,7 @@ import (
 	"github.com/naira-project/naira/plugins/pkg/kubeaccess"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -42,21 +42,6 @@ contexts:
 `
 
 func TestUploadedClusterLifecycleAndSharedWorkspace(t *testing.T) {
-	// Stored Secret (relevant fields; data.kubeconfig shown decoded, not as base64):
-	//   metadata:
-	//     namespace: credentials
-	//     name: cluster-<credential-uuid>
-	//     labels:
-	//       app.kubernetes.io/managed-by: naira
-	//     annotations:
-	//       naira.io/workspace: test-workspace
-	//       naira.io/registration: <registration-uuid>
-	//   type: Opaque
-	//   immutable: true
-	//   data:
-	//     kubeconfig: <selected-context kubeconfig>
-	// Registration.ID is <registration-uuid>; CredentialRef is managed-kubeconfig:<credential-uuid>.
-	// Replacement gives a new credential UUID while preserving the registration UUID.
 	client := fake.NewClientset()
 	registry, err := newRegistry(nil, client.CoreV1(), "credentials")
 	require.NoError(t, err)
@@ -68,14 +53,38 @@ func TestUploadedClusterLifecycleAndSharedWorkspace(t *testing.T) {
 	assert.Equal(t, clusterregistry.ValidationPending, cluster.ValidationStatus)
 	assert.Equal(t, "https://target.example.com:6443", cluster.Kubernetes.Connection.APIEndpoint)
 	assert.Equal(t, "reader", cluster.Kubernetes.Connection.Context)
-	assert.True(t, connectiontest.IsManagedReference(cluster.CredentialRef))
+
+	// The registration ID identifies the catalog record; CredentialRef holds a
+	// separate UUID (managed-kubeconfig:<credential-uuid>) that selects its Secret:
+	//
+	//   metadata:
+	//     namespace: credentials
+	//     name: cluster-<credential-uuid>
+	//     labels:
+	//       app.kubernetes.io/managed-by: naira
+	//     annotations:
+	//       naira.io/workspace: test-workspace
+	//       naira.io/registration: <registration-uuid>
+	//   type: Opaque
+	//   immutable: true
+	//   data:
+	//     kubeconfig: <base64 of the selected-context kubeconfig>
 	secrets, err := client.CoreV1().Secrets("credentials").List(t.Context(), metav1.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, secrets.Items, 1)
-	assert.Equal(t, workspace.ID, secrets.Items[0].Annotations["naira.io/workspace"])
-	assert.Equal(t, cluster.ID.String(), secrets.Items[0].Annotations["naira.io/registration"])
-	require.NotNil(t, secrets.Items[0].Immutable)
-	assert.True(t, *secrets.Items[0].Immutable)
+	secret := secrets.Items[0]
+	credentialID, ok := strings.CutPrefix(cluster.CredentialRef, "managed-kubeconfig:")
+	require.True(t, ok, "uploaded credentials use a managed reference")
+	assert.Equal(t, "cluster-"+credentialID, secret.Name)
+	assert.Equal(t, "naira", secret.Labels["app.kubernetes.io/managed-by"])
+	assert.Equal(t, map[string]string{
+		"naira.io/workspace":    workspace.ID,
+		"naira.io/registration": cluster.ID.String(),
+	}, secret.Annotations)
+	assert.Equal(t, corev1.SecretTypeOpaque, secret.Type)
+	require.NotNil(t, secret.Immutable)
+	assert.True(t, *secret.Immutable)
+	assert.NotEmpty(t, secret.Data["kubeconfig"])
 
 	_, err = registry.Uploads.Create(t.Context(), alice, workspace, "production", []byte(uploadedKubeconfig), "")
 	require.ErrorIs(t, err, clusterregistry.ErrAlreadyExists)
@@ -83,7 +92,7 @@ func TestUploadedClusterLifecycleAndSharedWorkspace(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, secrets.Items, 1, "failed registration cleans up its Secret")
 
-	require.NoError(t, registry.Uploads.Update(t.Context(), bob, workspace, cluster.ID, "renamed", nil, ""))
+	require.NoError(t, registry.Registrations.Rename(t.Context(), bob, workspace, cluster.ID, "renamed"))
 	updated, err := registry.Registrations.Get(t.Context(), alice, workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, cluster.CredentialRef, updated.CredentialRef)
@@ -93,7 +102,9 @@ func TestUploadedClusterLifecycleAndSharedWorkspace(t *testing.T) {
 		KubeSystemUID: "installation-a",
 		Checks:        []clusterregistry.AccessCheck{{Name: "services", Passed: true}},
 	}))
-	require.NoError(t, registry.Uploads.Update(t.Context(), bob, workspace, cluster.ID, "renamed", []byte(uploadedKubeconfig), ""))
+
+	// Replacing even the same kubeconfig rotates its Secret and invalidates the report.
+	require.NoError(t, registry.Uploads.ReplaceKubeconfig(t.Context(), bob, workspace, cluster.ID, "renamed", []byte(uploadedKubeconfig), ""))
 	updated, err = registry.Registrations.Get(t.Context(), alice, workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.NotEqual(t, cluster.CredentialRef, updated.CredentialRef)
@@ -104,9 +115,6 @@ func TestUploadedClusterLifecycleAndSharedWorkspace(t *testing.T) {
 	secrets, err = client.CoreV1().Secrets("credentials").List(t.Context(), metav1.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, secrets.Items, 1, "replacement removes old credentials")
-	encoded, err := json.Marshal(updated.LastValidation)
-	require.NoError(t, err)
-	assert.NotContains(t, string(encoded), "private-uploaded-token")
 }
 
 func TestUploadSecretFailureDoesNotChangeRegistration(t *testing.T) {
@@ -120,7 +128,7 @@ func TestUploadSecretFailureDoesNotChangeRegistration(t *testing.T) {
 	client.PrependReactor("create", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "", fmt.Errorf("private-api-error"))
 	})
-	err = registry.Uploads.Update(t.Context(), caller, workspace, cluster.ID, "replacement", []byte(uploadedKubeconfig), "")
+	err = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, workspace, cluster.ID, "replacement", []byte(uploadedKubeconfig), "")
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "private-api-error")
 	stored, err := registry.Registrations.Get(t.Context(), caller, workspace, cluster.ID)
@@ -140,7 +148,7 @@ func TestConcurrentUploadReplacementsKeepOnlySelectedCredential(t *testing.T) {
 	errs := make([]error, 4)
 	for i := range errs {
 		wg.Go(func() {
-			errs[i] = registry.Uploads.Update(t.Context(), caller, workspace, cluster.ID, "production", []byte(uploadedKubeconfig), "")
+			errs[i] = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, workspace, cluster.ID, "production", []byte(uploadedKubeconfig), "")
 		})
 	}
 	wg.Wait()

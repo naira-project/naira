@@ -269,7 +269,6 @@ func newTestClusterConnectionHandler(connectionTestService *connectiontest.Servi
 	})
 }
 
-// newUpdateRegistrationHandler replaces editable cluster registration fields.
 func newUpdateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc {
 	return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
 		id, err := uuid.Parse(chi.URLParam(r, "registrationID"))
@@ -280,38 +279,47 @@ func newUpdateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc 
 		if err := decodeManagementRequest(w, r, &input); err != nil {
 			return fmt.Errorf("decode update: %w", err)
 		}
-		if input.Kubeconfig != "" || input.CredentialRef == "" && input.Kubernetes.APIEndpoint == "" {
+		ctx, caller := r.Context(), requestCaller(r)
+		workspace := clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}
+		switch {
+		case input.Kubeconfig != "":
 			if input.CredentialRef != "" || input.Kubernetes.APIEndpoint != "" {
 				return fmt.Errorf("conflicting credential fields: %w", errInvalidManagementRequest)
 			}
-			if input.Kubeconfig == "" && input.Kubernetes.Context != "" {
-				return fmt.Errorf("context changes require a kubeconfig: %w", errInvalidManagementRequest)
-			}
 			if registry.Uploads == nil {
-				return fmt.Errorf("initialize uploads: %w", connectiontest.ErrManagedUnavailable)
+				return fmt.Errorf("replace kubeconfig: %w", connectiontest.ErrManagedUnavailable)
 			}
 			data := []byte(input.Kubeconfig)
 			input.Kubeconfig = ""
 			defer clear(data)
-			if err := registry.Uploads.Update(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, id, input.Name, data, input.Kubernetes.Context); err != nil {
-				return fmt.Errorf("update uploaded cluster: %w", err)
+			if err := registry.Uploads.ReplaceKubeconfig(ctx, caller, workspace, id, input.Name, data, input.Kubernetes.Context); err != nil {
+				return fmt.Errorf("replace kubeconfig: %w", err)
 			}
-			w.WriteHeader(http.StatusNoContent)
-			return nil
-		}
-		current, err := registry.Registrations.Get(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, id)
-		if err != nil {
-			return fmt.Errorf("get registration for update: %w", err)
-		}
-		if connectiontest.IsManagedReference(input.CredentialRef) || connectiontest.IsManagedReference(current.CredentialRef) {
-			return fmt.Errorf("managed credentials require upload updates: %w", errInvalidManagementRequest)
-		}
-		if err := registry.Registrations.Update(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, id, clusterregistry.UpdateParams{
-			Name:          input.Name,
-			CredentialRef: input.CredentialRef,
-			Kubernetes:    connectionParams(input.Kubernetes),
-		}); err != nil {
-			return fmt.Errorf("update registration: %w", err)
+		case input.CredentialRef != "" || input.Kubernetes.APIEndpoint != "":
+			if input.CredentialRef == "" || input.Kubernetes.APIEndpoint == "" {
+				return fmt.Errorf("operator-managed updates require a credential reference and endpoint: %w", errInvalidManagementRequest)
+			}
+			current, err := registry.Registrations.Get(ctx, caller, workspace, id)
+			if err != nil {
+				return fmt.Errorf("get registration for operator-managed update: %w", err)
+			}
+			if connectiontest.IsManagedReference(input.CredentialRef) || connectiontest.IsManagedReference(current.CredentialRef) {
+				return fmt.Errorf("uploaded credentials require kubeconfig replacement: %w", errInvalidManagementRequest)
+			}
+			if err := registry.Registrations.Update(ctx, caller, workspace, id, clusterregistry.UpdateParams{
+				Name:          input.Name,
+				CredentialRef: input.CredentialRef,
+				Kubernetes:    connectionParams(input.Kubernetes),
+			}); err != nil {
+				return fmt.Errorf("update operator-managed connection: %w", err)
+			}
+		default:
+			if input.Kubernetes.Context != "" {
+				return fmt.Errorf("context changes require connection credentials: %w", errInvalidManagementRequest)
+			}
+			if err := registry.Registrations.Rename(ctx, caller, workspace, id, input.Name); err != nil {
+				return fmt.Errorf("rename registration: %w", err)
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return nil

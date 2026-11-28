@@ -3,10 +3,12 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/naira-project/naira/catalog/internal/auth/keycloak"
@@ -18,17 +20,19 @@ import (
 )
 
 func TestManualConnectionEndpoint(t *testing.T) {
-	// First POST .../<registration-uuid>:test response (generated checkedAt abbreviated):
-	//   {
-	//     "status": "READY", "checkedAt": "<timestamp>", "kubeSystemUid": "installation-a",
-	//     "checks": [
-	//       {"name": "services", "passed": true, "code": "OK", "message": "Services are readable."}
-	//     ]
-	//   }
-	// GET registration nests this under lastValidation; the action returns the report directly.
 	store := clusterregistry.NewMemoryStore()
 	caller := clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}
-	report := clusterregistry.ValidationResult{KubeSystemUID: "installation-a", Checks: []clusterregistry.AccessCheck{{Name: "services", Passed: true, Code: "OK", Message: "Services are readable."}}}
+	report := clusterregistry.ValidationResult{
+		KubeSystemUID: "installation-a",
+		Checks: []clusterregistry.AccessCheck{
+			{
+				Name:    "services",
+				Passed:  true,
+				Code:    "OK",
+				Message: "Services are readable.",
+			},
+		},
+	}
 	called := 0
 	service := clusterregistry.NewService(store)
 	connectionTestService := connectiontest.NewService(service, store, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
@@ -36,8 +40,10 @@ func TestManualConnectionEndpoint(t *testing.T) {
 		return report
 	})
 	cluster, err := service.Create(t.Context(), caller, clusterregistry.CreateParams{
-		Name: "target", Workspace: clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID}, CredentialRef: "private-reference",
-		Kubernetes: clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
+		Name:          "target",
+		Workspace:     clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID},
+		CredentialRef: "private-reference",
+		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
 	})
 	require.NoError(t, err)
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{Client: workspaceTokenDecoder{}, Issuer: testIssuer}, &clusters.Registry{
@@ -66,7 +72,15 @@ func TestManualConnectionEndpoint(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var result clusterregistry.ValidationResult
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
-	assert.Equal(t, clusterregistry.ValidationReady, result.Status)
+	require.False(t, result.CheckedAt.IsZero())
+	assert.JSONEq(t, fmt.Sprintf(`{
+		"status": "READY",
+		"checkedAt": %q,
+		"kubeSystemUid": "installation-a",
+		"checks": [
+			{"name": "services", "passed": true, "code": "OK", "message": "Services are readable."}
+		]
+	}`, result.CheckedAt.Format(time.RFC3339Nano)), rec.Body.String())
 	assert.NotContains(t, rec.Body.String(), "private-reference")
 	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	get := httptest.NewRequest(http.MethodGet, strings.TrimSuffix(path, ":test"), nil)
@@ -74,8 +88,11 @@ func TestManualConnectionEndpoint(t *testing.T) {
 	saved := httptest.NewRecorder()
 	router.ServeHTTP(saved, get)
 	require.Equal(t, http.StatusOK, saved.Code)
-	assert.Contains(t, saved.Body.String(), `"lastValidation"`)
-	assert.Contains(t, saved.Body.String(), `"READY"`)
+	// Unlike the action response, GET nests the same report under lastValidation.
+	var registration registrationResource
+	require.NoError(t, json.Unmarshal(saved.Body.Bytes(), &registration))
+	assert.Equal(t, clusterregistry.ValidationReady, registration.ValidationStatus)
+	assert.Equal(t, &result, registration.LastValidation)
 	report.Checks[0].Passed = false
 	report.Checks[0].Code = "FORBIDDEN"
 	rec = request("bob", path)

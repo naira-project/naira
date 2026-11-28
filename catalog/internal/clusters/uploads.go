@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 
@@ -41,6 +42,8 @@ func (s *UploadService) Create(ctx context.Context, caller clusterregistry.Calle
 		return clusterregistry.Cluster{}, fmt.Errorf("prepare uploaded kubeconfig: %w", err)
 	}
 	defer clear(prepared)
+	// Validate the registration before writing the Secret, which needs its ID.
+	// The placeholder reference is never persisted.
 	cluster, err := clusterregistry.NewCluster(clusterregistry.CreateParams{
 		Name:          name,
 		Workspace:     workspace,
@@ -75,9 +78,9 @@ func (s *UploadService) rollback(ctx context.Context, workspace clusterregistry.
 	return fmt.Errorf("save registration: %w", cause)
 }
 
-// Update preserves credentials when data is empty; replacements invalidate validation.
-// A cleanup error can follow a successful update; the new credentials remain selected.
-func (s *UploadService) Update(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID, name string, data []byte, contextName string) error {
+// ReplaceKubeconfig swaps credentials and invalidates validation. Failure to remove
+// the old Secret after the swap is logged without failing the replacement.
+func (s *UploadService) ReplaceKubeconfig(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID, name string, data []byte, contextName string) error {
 	// Serialize replacements so cleanup cannot delete credentials selected by another update.
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -85,41 +88,35 @@ func (s *UploadService) Update(ctx context.Context, caller clusterregistry.Calle
 	if err != nil {
 		return fmt.Errorf("get registration for upload: %w", err)
 	}
+	prepared, endpoint, selectedContext, err := kubeaccess.PrepareKubeconfig(data, contextName)
+	if err != nil {
+		return fmt.Errorf("prepare replacement kubeconfig: %w", err)
+	}
+	defer clear(prepared)
 	params := clusterregistry.UpdateParams{
 		Name:          name,
 		CredentialRef: cluster.CredentialRef,
-		Kubernetes:    cluster.Kubernetes.Connection,
-	}
-	if len(data) != 0 {
-		prepared, endpoint, selectedContext, err := kubeaccess.PrepareKubeconfig(data, contextName)
-		if err != nil {
-			return fmt.Errorf("prepare replacement kubeconfig: %w", err)
-		}
-		defer clear(prepared)
-		params.Kubernetes = clusterregistry.KubernetesConnection{
+		Kubernetes: clusterregistry.KubernetesConnection{
 			APIEndpoint: endpoint,
 			Context:     selectedContext,
-		}
-		candidate := cluster
-		if err := candidate.ApplyUpdate(params); err != nil {
-			return fmt.Errorf("validate replacement registration: %w", err)
-		}
-		params.CredentialRef, err = s.kubeconfigs.Create(ctx, workspace, id, prepared)
-		if err != nil {
-			return fmt.Errorf("store replacement kubeconfig: %w", err)
-		}
+		},
+	}
+	candidate := cluster
+	if err := candidate.ApplyUpdate(params); err != nil {
+		return fmt.Errorf("validate replacement registration: %w", err)
+	}
+	params.CredentialRef, err = s.kubeconfigs.Create(ctx, workspace, id, prepared)
+	if err != nil {
+		return fmt.Errorf("store replacement kubeconfig: %w", err)
 	}
 	if err := s.registrations.Update(ctx, caller, workspace, id, params); err != nil {
-		if params.CredentialRef != cluster.CredentialRef {
-			return s.rollback(ctx, workspace, params.CredentialRef, err)
-		}
-		return fmt.Errorf("update registration: %w", err)
+		return s.rollback(ctx, workspace, params.CredentialRef, err)
 	}
-	if params.CredentialRef != cluster.CredentialRef && connectiontest.IsManagedReference(cluster.CredentialRef) {
+	if connectiontest.IsManagedReference(cluster.CredentialRef) {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 		defer cancel()
 		if err := s.kubeconfigs.Delete(cleanupCtx, workspace, cluster.CredentialRef); err != nil {
-			return fmt.Errorf("registration updated but old credential cleanup failed: %w", err)
+			log.Printf("cluster %s in workspace %q updated, but old credential cleanup failed: %v", id, workspace.ID, err)
 		}
 	}
 	return nil

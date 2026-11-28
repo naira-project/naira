@@ -1,7 +1,15 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
-import { MAX_KUBECONFIG_BYTES } from '../lib/workspacesApi';
+import { MAX_KUBECONFIG_BYTES, type Registration } from '../lib/workspacesApi';
 import { ClusterRegistrationForm } from './ClusterRegistrationForm';
+
+const registration: Registration = {
+  id: 'id',
+  workspaceId: 'test-workspace',
+  name: 'production',
+  kubernetes: { apiEndpoint: 'https://target.example.com' },
+  validationStatus: 'READY',
+};
 
 test('submits pasted credentials and clears the form copy even when the server rejects them', async () => {
   const save = vi.fn().mockResolvedValue(false);
@@ -49,20 +57,62 @@ test('editing does not request or submit existing credentials', async () => {
   const close = vi.fn();
   render(
     <ClusterRegistrationForm
-      registration={{
-        id: 'id',
-        workspaceId: 'test-workspace',
-        name: 'production',
-        kubernetes: { apiEndpoint: 'https://target.example.com' },
-        validationStatus: 'READY',
-      }}
+      registration={registration}
       busy={false}
       onSave={save}
       onCancel={close}
     />,
   );
-  expect(screen.getByLabelText('Replacement kubeconfig (optional)')).toHaveValue('');
+  expect(screen.getByLabelText('Replacement kubeconfig')).toHaveValue('');
   fireEvent.submit(screen.getByRole('form', { name: 'Cluster registration' }));
   await waitFor(() => expect(save).toHaveBeenCalledWith({ name: 'production' }, 'id'));
   expect(close).toHaveBeenCalled();
 });
+
+test.each(['retry replacement', 'keep existing credentials'])(
+  'after a failed upload, the user can %s explicitly',
+  async (nextAction) => {
+    const save = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const close = vi.fn();
+    render(
+      <ClusterRegistrationForm
+        registration={registration}
+        busy={false}
+        onSave={save}
+        onCancel={close}
+      />,
+    );
+    const form = screen.getByRole('form', { name: 'Cluster registration' });
+    const kubeconfig = screen.getByLabelText('Replacement kubeconfig');
+    const context = screen.getByLabelText('Context (optional)');
+    fireEvent.change(screen.getByLabelText('Cluster name'), { target: { value: 'renamed' } });
+    fireEvent.change(kubeconfig, { target: { value: 'private-kubeconfig' } });
+    fireEvent.change(context, { target: { value: 'reader' } });
+    fireEvent.submit(form);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('replacement kubeconfig again');
+    expect(kubeconfig).toHaveValue('');
+    expect(kubeconfig).toBeRequired();
+    expect(context).toHaveValue('');
+    expect(close).not.toHaveBeenCalled();
+
+    fireEvent.submit(form);
+    expect(save).toHaveBeenCalledTimes(1);
+
+    if (nextAction === 'retry replacement') {
+      fireEvent.change(kubeconfig, { target: { value: 'new-kubeconfig' } });
+      fireEvent.change(context, { target: { value: 'new-context' } });
+      fireEvent.submit(form);
+      expect(save).toHaveBeenLastCalledWith(
+        { name: 'renamed', kubeconfig: 'new-kubeconfig', kubernetes: { context: 'new-context' } },
+        registration.id,
+      );
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Keep existing credentials' }));
+      expect(kubeconfig).not.toBeRequired();
+      fireEvent.submit(form);
+      expect(save).toHaveBeenLastCalledWith({ name: 'renamed' }, registration.id);
+    }
+    await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  },
+);

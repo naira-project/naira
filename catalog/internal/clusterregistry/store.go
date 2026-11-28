@@ -23,6 +23,8 @@ type Store interface {
 	Get(ctx context.Context, workspace Workspace, id uuid.UUID) (Cluster, error)
 	// List returns clusters ordered by name, using case-sensitive comparison.
 	List(ctx context.Context, workspace Workspace) ([]Cluster, error)
+	// Rename atomically changes the name without changing the connection or its validation result.
+	Rename(ctx context.Context, workspace Workspace, id uuid.UUID, name string) error
 	// Update atomically applies the same metadata and validation rules as ApplyUpdate.
 	Update(ctx context.Context, workspace Workspace, id uuid.UUID, params UpdateParams) error
 	// SaveValidation rejects stale revisions and never replaces an existing installation UID.
