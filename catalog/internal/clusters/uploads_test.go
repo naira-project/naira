@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/naira-project/naira/catalog/internal/clusterregistry"
 	"github.com/naira-project/naira/catalog/internal/clusterregistry/connectiontest"
@@ -20,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/fake"
+	typedcorev1 "k8s.io/client-go/kubernetes/typed/core/v1"
 	clienttesting "k8s.io/client-go/testing"
 )
 
@@ -207,6 +209,92 @@ func TestConcurrentUploadReplacementsKeepOnlySelectedCredential(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "private-uploaded-token")
 	clear(data)
+}
+
+type pausedSecretDeletion struct {
+	typedcorev1.SecretInterface
+	name    string
+	started chan struct{}
+	resume  chan struct{}
+}
+
+func (s pausedSecretDeletion) Delete(ctx context.Context, name string, opts metav1.DeleteOptions) error {
+	if name == s.name {
+		close(s.started)
+		<-s.resume
+	}
+	if err := s.SecretInterface.Delete(ctx, name, opts); err != nil {
+		return fmt.Errorf("delete Secret: %w", err)
+	}
+	return nil
+}
+
+func TestCredentialCleanupDoesNotBlockAnotherWorkspace(t *testing.T) {
+	for _, operation := range []string{"replace kubeconfig", "delete cluster", "delete workspace"} {
+		t.Run(operation, func(t *testing.T) {
+			// Given two workspaces, pause cleanup of the first workspace's retired Secret.
+			client := fake.NewClientset()
+			secrets := client.CoreV1().Secrets("credentials")
+			store := clusterregistry.NewMemoryStore()
+			registrations := clusterregistry.NewService(store)
+			caller := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}
+			workspace := newOwnedWorkspace(t, registrations, caller)
+			other := newOwnedWorkspace(t, registrations, caller)
+			uploads := NewUploadService(registrations, store, connectiontest.NewManagedKubeconfigStore(secrets))
+			first, err := uploads.CreateClusterWithKubeconfig(t.Context(), caller, workspace, "first", []byte(uploadedKubeconfig), "")
+			require.NoError(t, err)
+			second, err := uploads.CreateClusterWithKubeconfig(t.Context(), caller, other, "second", []byte(uploadedKubeconfig), "")
+			require.NoError(t, err)
+			credentialID, ok := strings.CutPrefix(first.CredentialRef, "managed-kubeconfig:")
+			require.True(t, ok)
+			pause := pausedSecretDeletion{
+				SecretInterface: secrets,
+				name:            "cluster-" + credentialID,
+				started:         make(chan struct{}),
+				resume:          make(chan struct{}),
+			}
+			uploads = NewUploadService(registrations, store, connectiontest.NewManagedKubeconfigStore(pause))
+			var wg sync.WaitGroup
+			var resumeOnce sync.Once
+			resume := func() { resumeOnce.Do(func() { close(pause.resume) }) }
+			defer func() {
+				resume()
+				wg.Wait()
+			}()
+			firstResult := make(chan error, 1)
+			wg.Go(func() {
+				switch operation {
+				case "replace kubeconfig":
+					firstResult <- uploads.ReplaceKubeconfig(t.Context(), caller, workspace, first.ID, first.Name, []byte(uploadedKubeconfig), "")
+				case "delete cluster":
+					firstResult <- uploads.DeleteCluster(t.Context(), caller, workspace, first.ID)
+				case "delete workspace":
+					firstResult <- uploads.DeleteWorkspace(t.Context(), caller, workspace)
+				}
+			})
+			select {
+			case <-pause.started:
+			case err := <-firstResult:
+				t.Fatalf("operation finished before cleanup: %v", err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("credential cleanup did not start")
+			}
+
+			// Then the other workspace can rotate and clean up its own Secret before the first cleanup resumes.
+			secondResult := make(chan error, 1)
+			wg.Go(func() {
+				secondResult <- uploads.ReplaceKubeconfig(t.Context(), caller, other, second.ID, second.Name, []byte(uploadedKubeconfig), "")
+			})
+			select {
+			case err := <-secondResult:
+				require.NoError(t, err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("cleanup blocked credential rotation in the other workspace")
+			}
+			resume()
+			require.NoError(t, <-firstResult)
+		})
+	}
 }
 
 type canceledCreateStore struct {
