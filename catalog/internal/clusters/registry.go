@@ -104,12 +104,12 @@ func registryWithStore(store clusterregistry.Store, credentialSecrets map[string
 			return nil, fmt.Errorf("initialize uploaded credentials: %w", connectiontest.ErrManagedUnavailable)
 		}
 		managed := connectiontest.NewManagedKubeconfigStore(nairaSecrets.Secrets(uploadNamespace))
-		uploads = NewUploadService(registrations, store, managed)
 		policy := kubeaccess.TargetPolicy{BlockedEndpoints: []string{"https://kubernetes.default.svc"}}
 		if host := os.Getenv("KUBERNETES_SERVICE_HOST"); host != "" {
 			policy.BlockedEndpoints = append(policy.BlockedEndpoints, "https://"+net.JoinHostPort(host, "443"))
 		}
 		managedTester := connectiontest.NewKubernetesTester(managed.LoadKubeconfig, policy)
+		uploads = NewUploadService(registrations, store, managed, managedTester.ProbeConnection)
 		// Operator-approved targets are trusted; uploads require extra network restrictions.
 		probe = func(ctx context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
 			if connectiontest.IsManagedReference(cluster.CredentialRef) {

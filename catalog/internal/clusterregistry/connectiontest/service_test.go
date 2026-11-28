@@ -198,6 +198,57 @@ func TestValidationRevisionAndAccess(t *testing.T) {
 	assert.Equal(t, "changed", got.Name)
 }
 
+func TestReplaceOperatorConnection(t *testing.T) {
+	const original = "approved-reference"
+	const replacement = "new-approved-reference"
+	var observed clusterregistry.Cluster
+	report := clusterregistry.ValidationResult{
+		KubeSystemUID: "installation-a",
+		Checks: []clusterregistry.AccessCheck{{
+			Name:   "services",
+			Passed: true,
+			Code:   "OK",
+		}},
+	}
+	store, service, caller, cluster := validationFixture(t, func(_ context.Context, candidate clusterregistry.Cluster) clusterregistry.ValidationResult {
+		observed = candidate
+		return report
+	})
+	_, err := service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
+	require.NoError(t, err)
+	before, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
+	require.NoError(t, err)
+	require.Equal(t, original, before.CredentialRef)
+	params := clusterregistry.UpdateParams{
+		Name:          before.Name,
+		CredentialRef: replacement,
+		Kubernetes:    before.Kubernetes.Connection,
+	}
+
+	// Given a verified cluster, a new operator reference must also prove continuity.
+	report.KubeSystemUID = "installation-b"
+	err = service.ReplaceOperatorConnection(t.Context(), caller, cluster.Workspace, cluster.ID, params)
+	var rejected *RotationError
+	require.ErrorAs(t, err, &rejected)
+	assert.Equal(t, "CLUSTER_CHANGED", rejected.Report.Checks[1].Code)
+	assert.Equal(t, replacement, observed.CredentialRef)
+	unchanged, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
+	require.NoError(t, err)
+	assert.Equal(t, before, unchanged)
+
+	// When the new reference proves access to the same installation, commit the report with it.
+	report.KubeSystemUID = "installation-a"
+	require.NoError(t, service.ReplaceOperatorConnection(t.Context(), caller, cluster.Workspace, cluster.ID, params))
+	stored, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
+	require.NoError(t, err)
+	assert.Equal(t, cluster.ID, stored.ID)
+	assert.Equal(t, cluster.Workspace, stored.Workspace)
+	assert.Equal(t, replacement, stored.CredentialRef)
+	assert.Equal(t, clusterregistry.ValidationReady, stored.ValidationStatus)
+	require.NotNil(t, stored.LastValidation)
+	assert.Equal(t, "installation-a", stored.LastValidation.KubeSystemUID)
+}
+
 func TestEmptyValidationResultFailsClosed(t *testing.T) {
 	// Given no probe evidence, the service must persist a failure rather than report readiness.
 	store, service, caller, cluster := validationFixture(t, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {

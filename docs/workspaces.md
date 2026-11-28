@@ -132,7 +132,8 @@ In **Workspaces & Clusters**, register a separate development cluster using a
 read-only kubeconfig whose endpoint is reachable from the catalog pod. Check that
 the saved registration starts as PENDING, then click **Test connection** and inspect
 the result. Rename the registration without uploading anything and verify that the
-result stays visible. Replacing the kubeconfig should reset the status to PENDING.
+result stays visible. Replacing the kubeconfig of a verified installation should
+keep it READY if the replacement can access the same installation.
 
 The test checks the approved credential, selected kubeconfig context and matching
 HTTPS endpoint, TLS connectivity, `kube-system` UID, and cluster-wide list access
@@ -142,10 +143,34 @@ Catalog. The overall timeout is 30 seconds and each request is bounded to 8 seco
 
 The cluster becomes READY only when all checks succeed. An existing installation
 UID is never replaced by a different observed UID. Configuration changes during
-a test produce HTTP 409 instead of applying a stale result. Editing a connection
-or credential reference resets its status to PENDING and clears the old report.
-Changing a credential's value at the same reference requires another manual test;
-there is no automatic invalidation or freshness policy yet.
+a test produce HTTP 409 instead of applying a stale result.
+
+### Credential rotation
+
+An installation with a known UID must pass the connection checks with the proposed
+credential and report the same UID before the change is saved. This applies to
+uploaded kubeconfig replacements and edits to operator-managed connection settings.
+On success, the new connection and its READY report are stored together without
+changing the workspace or registration ID. A failed check returns `422` with an
+`error` and a `validation` report containing safe check results. A concurrent edit
+returns `409`; neither failure switches the active reference or overwrites the
+saved report. A candidate upload that was not selected is cleaned up.
+
+Editing a connection that never had a verified UID requires no live probe and
+leaves the registration PENDING. Changing the value of an operator-owned Secret
+outside Naira at the same reference still requires another manual test; there is
+no automatic freshness policy.
+
+### Two-cluster acceptance test
+
+Run `bash scripts/test-workspace-clusters.sh` from a fresh checkout with Docker,
+kind, kubectl, Python 3 and the project's Go version. It creates two disposable
+kind clusters with isolated temporary kubeconfigs and removes both on exit. It
+does not use or change the active kubeconfig. The test runs the Catalog HTTP API
+with in-memory metadata and a fake Naira-side Secret store; the target API and RBAC
+checks are real. It verifies PENDING → READY, private workspace access, accepted
+rotation within a cluster, and rejected rotation to another cluster or to a
+credential without Service read permissions. Restart persistence is not covered.
 
 ### Operator-approved credentials
 

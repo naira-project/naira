@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,10 +31,21 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	registrations := clusterregistry.NewService(store)
 	managed := connectiontest.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
 	tester := connectiontest.NewKubernetesTester(managed.LoadKubeconfig)
+	var candidateUID = "different-installation"
+	rotationProbe := func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
+		return clusterregistry.ValidationResult{
+			KubeSystemUID: candidateUID,
+			Checks: []clusterregistry.AccessCheck{{
+				Name:   "services",
+				Passed: true,
+				Code:   "OK",
+			}},
+		}
+	}
 	registry := &clusters.Registry{
 		Registrations:   registrations,
 		ConnectionTests: connectiontest.NewService(registrations, store, tester.ProbeConnection),
-		Uploads:         clusters.NewUploadService(registrations, store, managed),
+		Uploads:         clusters.NewUploadService(registrations, store, managed, rotationProbe),
 	}
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{Client: workspaceTokenDecoder{}, Issuer: testIssuer}, registry)
 	require.NoError(t, err)
@@ -139,6 +151,24 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	before, err := store.GetCluster(t.Context(), workspace, registration.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "renamed", before.Name)
+	require.NoError(t, store.SaveClusterValidation(t.Context(), workspace, before.ID, before.UpdatedAt, clusterregistry.ValidationResult{
+		Status:        clusterregistry.ValidationReady,
+		CheckedAt:     before.UpdatedAt,
+		KubeSystemUID: "original-installation",
+		Checks:        []clusterregistry.AccessCheck{{Name: "services", Passed: true, Code: "OK"}},
+	}))
+	before, err = store.GetCluster(t.Context(), workspace, registration.ID)
+	require.NoError(t, err)
+
+	// When the proposed credential points to another installation, return only the safe report.
+	rejected := call("alice", http.MethodPut, url, strings.Replace(body, `"uploaded"`, `"rejected"`, 1))
+	require.Equal(t, http.StatusUnprocessableEntity, rejected.Code, rejected.Body.String())
+	assert.Contains(t, rejected.Body.String(), "CLUSTER_CHANGED")
+	assert.NotContains(t, rejected.Body.String(), candidateUID)
+	unchanged, err := store.GetCluster(t.Context(), workspace, registration.ID)
+	require.NoError(t, err)
+	assert.Equal(t, before, unchanged)
+	candidateUID = "original-installation"
 	// Given a cleanup failure after commit, the response must still describe the saved change.
 	client.PrependReactor("delete", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errors.New("delete failed")
@@ -148,6 +178,7 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "replaced", after.Name)
 	assert.NotEqual(t, before.CredentialRef, after.CredentialRef)
+	assert.Equal(t, clusterregistry.ValidationReady, after.ValidationStatus)
 	_, err = managed.LoadKubeconfig(t.Context(), workspace, after.CredentialRef)
 	require.NoError(t, err)
 	secrets, err = client.CoreV1().Secrets("credentials").List(t.Context(), metav1.ListOptions{})
