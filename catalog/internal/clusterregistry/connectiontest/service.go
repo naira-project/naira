@@ -12,6 +12,15 @@ import (
 )
 
 var ErrUnavailable = errors.New("connection validation is not configured")
+var ErrRotationRejected = errors.New("replacement connection did not pass validation")
+
+// RotationError describes a rejected candidate without changing the saved report.
+type RotationError struct {
+	Report clusterregistry.ValidationResult
+}
+
+func (e *RotationError) Error() string { return ErrRotationRejected.Error() }
+func (e *RotationError) Unwrap() error { return ErrRotationRejected }
 
 const connectionTestTimeout = 30 * time.Second
 
@@ -33,6 +42,56 @@ func NewService(registry *clusterregistry.Service, store clusterregistry.Store, 
 		store:    store,
 		probe:    probe,
 	}
+}
+
+// ValidateReplacement verifies a candidate only when the existing installation
+// has a known UID. A nil report leaves an unverified registration pending.
+func ValidateReplacement(ctx context.Context, candidate clusterregistry.Cluster, probe ProbeFunc) (*clusterregistry.ValidationResult, error) {
+	if candidate.Kubernetes.KubeSystemUID == "" {
+		return nil, nil
+	}
+	if probe == nil {
+		return nil, fmt.Errorf("initialize replacement validation: %w", ErrUnavailable)
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, connectionTestTimeout)
+	defer cancel()
+	result := completeResult(probe(probeCtx, candidate), candidate.Kubernetes.KubeSystemUID, time.Now().UTC())
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("probe replacement: %w", err)
+	}
+	if result.Status != clusterregistry.ValidationReady {
+		// Return only sanitized checks, not the candidate's observed installation UID.
+		result.KubeSystemUID = ""
+		return nil, fmt.Errorf("validate candidate: %w", &RotationError{Report: result})
+	}
+	return &result, nil
+}
+
+// ReplaceOperatorConnection validates a changed operator-managed connection
+// before committing it. Both references must be operator-managed.
+func (s *Service) ReplaceOperatorConnection(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID, params clusterregistry.UpdateParams) error {
+	current, err := s.registry.GetCluster(ctx, caller, workspace, id)
+	if err != nil {
+		return fmt.Errorf("get cluster for connection update: %w", err)
+	}
+	if IsManagedReference(current.CredentialRef) || IsManagedReference(params.CredentialRef) {
+		return fmt.Errorf("uploaded credentials require kubeconfig replacement: %w", clusterregistry.ErrInvalidCluster)
+	}
+	candidate := current
+	if err := candidate.ApplyUpdate(params); err != nil {
+		return fmt.Errorf("validate connection update: %w", err)
+	}
+	var report *clusterregistry.ValidationResult
+	if current.CredentialRef != params.CredentialRef || current.Kubernetes.Connection != params.Kubernetes {
+		report, err = ValidateReplacement(ctx, candidate, s.probe)
+		if err != nil {
+			return fmt.Errorf("check replacement connection: %w", err)
+		}
+	}
+	if _, err := s.registry.UpdateClusterConnection(ctx, caller, current, params, report); err != nil {
+		return fmt.Errorf("save operator connection: %w", err)
+	}
+	return nil
 }
 
 // TestConnection checks access before loading the cluster and never imports resources.

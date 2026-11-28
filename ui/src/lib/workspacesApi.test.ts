@@ -38,6 +38,25 @@ test('preserves credentials when editing without a kubeconfig and tests saved cr
   expect(fetchMock.mock.calls[1][1]).not.toHaveProperty('body');
 });
 
+test('explains why a rotation was rejected without displaying upstream text', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      new Response(
+        `{
+      "validation":{"checks":[{"code":"CLUSTER_CHANGED","message":"private-upstream-token"}]}
+    }`,
+        { status: 422 },
+      ),
+    ),
+  );
+  await expect(
+    saveRegistration('token', 'workspace-a', { name: 'cluster', kubeconfig: 'private' }, 'id'),
+  ).rejects.toThrow(
+    'The kubeconfig points to a different cluster. Existing credentials were kept.',
+  );
+});
+
 test('lists registrations and never echoes upstream errors containing credentials', async () => {
   // Given a failing response with sensitive text, surface the client-safe message instead.
   vi.stubGlobal(

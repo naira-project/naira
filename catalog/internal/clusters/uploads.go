@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,18 +15,19 @@ import (
 
 // UploadService stores uploaded kubeconfigs separately from cluster metadata.
 type UploadService struct {
-	mu            sync.Mutex
 	registrations *clusterregistry.Service
 	store         clusterregistry.Store
 	kubeconfigs   *connectiontest.ManagedKubeconfigStore
+	probe         connectiontest.ProbeFunc
 }
 
 // NewUploadService requires the registration service and its backing store.
-func NewUploadService(registrations *clusterregistry.Service, store clusterregistry.Store, kubeconfigs *connectiontest.ManagedKubeconfigStore) *UploadService {
+func NewUploadService(registrations *clusterregistry.Service, store clusterregistry.Store, kubeconfigs *connectiontest.ManagedKubeconfigStore, probe connectiontest.ProbeFunc) *UploadService {
 	return &UploadService{
 		registrations: registrations,
 		store:         store,
 		kubeconfigs:   kubeconfigs,
+		probe:         probe,
 	}
 }
 
@@ -77,33 +77,16 @@ func (s *UploadService) rollbackKubeconfig(ctx context.Context, workspace cluste
 	return fmt.Errorf("save registration: %w", cause)
 }
 
-// ReplaceKubeconfig swaps credentials and invalidates validation. Failure to remove
-// the old Secret after the swap is logged without failing the replacement.
+// ReplaceKubeconfig validates verified installations before swapping credentials.
+// A failed candidate leaves the current registration and validation untouched.
 func (s *UploadService) ReplaceKubeconfig(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID, name string, data []byte, contextName string) error {
-	previous, rejectedRef, err := s.swapKubeconfig(ctx, caller, workspace, id, name, data, contextName)
-	if err != nil {
-		if rejectedRef != "" {
-			return s.rollbackKubeconfig(ctx, workspace, rejectedRef, err)
-		}
-		return fmt.Errorf("swap kubeconfig: %w", err)
-	}
-	s.cleanupManagedCredentials(ctx, previous)
-	return nil
-}
-
-// swapKubeconfig returns the previous registration on success or the new reference
-// to roll back if it was written but not selected.
-func (s *UploadService) swapKubeconfig(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID, name string, data []byte, contextName string) (clusterregistry.Cluster, string, error) {
-	// Serialize replacements with each other and with deletion.
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	cluster, err := s.registrations.GetCluster(ctx, caller, workspace, id)
 	if err != nil {
-		return clusterregistry.Cluster{}, "", fmt.Errorf("get registration for upload: %w", err)
+		return fmt.Errorf("get registration for upload: %w", err)
 	}
 	prepared, endpoint, selectedContext, err := kubeaccess.PrepareKubeconfig(data, contextName)
 	if err != nil {
-		return clusterregistry.Cluster{}, "", fmt.Errorf("prepare replacement kubeconfig: %w", err)
+		return fmt.Errorf("prepare replacement kubeconfig: %w", err)
 	}
 	defer clear(prepared)
 	params := clusterregistry.UpdateParams{
@@ -116,25 +99,30 @@ func (s *UploadService) swapKubeconfig(ctx context.Context, caller clusterregist
 	}
 	candidate := cluster
 	if err := candidate.ApplyUpdate(params); err != nil {
-		return clusterregistry.Cluster{}, "", fmt.Errorf("validate replacement registration: %w", err)
+		return fmt.Errorf("validate replacement registration: %w", err)
 	}
 	// Keep the old Secret until the registration points to the new one.
 	params.CredentialRef, err = s.kubeconfigs.CreateKubeconfig(ctx, workspace, id, prepared)
 	if err != nil {
-		return clusterregistry.Cluster{}, "", fmt.Errorf("store replacement kubeconfig: %w", err)
+		return fmt.Errorf("store replacement kubeconfig: %w", err)
 	}
-	if err := s.registrations.UpdateCluster(ctx, caller, workspace, id, params); err != nil {
-		return clusterregistry.Cluster{}, params.CredentialRef, fmt.Errorf("update registration: %w", err)
+	// The new Secret is reachable only through this candidate until the revision check succeeds.
+	candidate.CredentialRef = params.CredentialRef
+	report, err := connectiontest.ValidateReplacement(ctx, candidate, s.probe)
+	if err != nil {
+		return s.rollbackKubeconfig(ctx, workspace, params.CredentialRef, err)
 	}
-	return cluster, "", nil
+	previous, err := s.registrations.UpdateClusterConnection(ctx, caller, cluster, params, report)
+	if err != nil {
+		return s.rollbackKubeconfig(ctx, workspace, params.CredentialRef, err)
+	}
+	s.cleanupManagedCredentials(ctx, previous)
+	return nil
 }
 
 // DeleteCluster removes a registration and attempts to remove its uploaded Secret, if any.
 func (s *UploadService) DeleteCluster(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID) error {
-	// Keep deletion and replacement in order so cleanup uses the last selected reference.
-	s.mu.Lock()
 	cluster, err := s.registrations.DeleteCluster(ctx, caller, workspace, id)
-	s.mu.Unlock()
 	if err != nil {
 		return fmt.Errorf("delete registration: %w", err)
 	}
@@ -144,12 +132,9 @@ func (s *UploadService) DeleteCluster(ctx context.Context, caller clusterregistr
 
 // DeleteWorkspace removes an owned workspace and attempts to clean up all its uploaded Secrets.
 func (s *UploadService) DeleteWorkspace(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace) error {
-	// Wait for replacements before collecting the references to clean up.
-	s.mu.Lock()
 	// Take the cleanup list from the deletion itself, not an earlier snapshot:
 	// a concurrent upload may have registered another cluster in the meantime.
 	deleted, err := s.registrations.DeleteWorkspace(ctx, caller, workspace)
-	s.mu.Unlock()
 	if err != nil {
 		return fmt.Errorf("delete workspace: %w", err)
 	}
@@ -158,7 +143,7 @@ func (s *UploadService) DeleteWorkspace(ctx context.Context, caller clusterregis
 }
 
 func (s *UploadService) cleanupManagedCredentials(ctx context.Context, clusters ...clusterregistry.Cluster) {
-	// Each retired reference is unique and cannot become active again, so no lock is needed.
+	// Each retired reference is unique and cannot become active again.
 	// Bound the whole batch independently of the request that committed the deletion.
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 	defer cancel()

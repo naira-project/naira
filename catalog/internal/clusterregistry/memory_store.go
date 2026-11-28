@@ -215,6 +215,53 @@ func (s *MemoryStore) DeleteCluster(ctx context.Context, workspace Workspace, id
 	return cluster, nil
 }
 
+func (s *MemoryStore) UpdateClusterConnection(ctx context.Context, workspace Workspace, id uuid.UUID, expectedUpdate time.Time, params UpdateParams, report *ValidationResult) (Cluster, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return Cluster{}, fmt.Errorf("update cluster connection: %w", err)
+	}
+	if err := workspace.Validate(); err != nil {
+		return Cluster{}, fmt.Errorf("validate workspace: %w", err)
+	}
+	previous, exists := s.clusters[id]
+	if !exists || previous.Workspace != workspace {
+		return Cluster{}, fmt.Errorf("get cluster: %w", ErrNotFound)
+	}
+	if !previous.UpdatedAt.Equal(expectedUpdate) {
+		return Cluster{}, fmt.Errorf("compare connection revision: %w", ErrValidationConflict)
+	}
+	changed := previous.CredentialRef != params.CredentialRef || previous.Kubernetes.Connection != params.Kubernetes
+	if changed && previous.Kubernetes.KubeSystemUID != "" && report == nil {
+		return Cluster{}, fmt.Errorf("verified connection changes require a validation report: %w", ErrInvalidCluster)
+	}
+	updated := previous
+	if err := updated.ApplyUpdate(params); err != nil {
+		return Cluster{}, fmt.Errorf("apply connection update: %w", err)
+	}
+	if report != nil {
+		if report.Status != ValidationReady || report.CheckedAt.Before(expectedUpdate) {
+			return Cluster{}, fmt.Errorf("connection update requires a successful current report: %w", ErrInvalidCluster)
+		}
+		committedAt := updated.UpdatedAt
+		if err := updated.applyValidation(*report); err != nil {
+			return Cluster{}, fmt.Errorf("apply connection report: %w", err)
+		}
+		// The report records the probe time, not the revision at which it was committed.
+		if committedAt.After(updated.UpdatedAt) {
+			updated.UpdatedAt = committedAt
+		}
+	}
+	if !updated.UpdatedAt.After(previous.UpdatedAt) {
+		updated.UpdatedAt = previous.UpdatedAt.Add(time.Nanosecond)
+	}
+	if s.clusterNameTaken(workspace, id, updated.Name) {
+		return Cluster{}, fmt.Errorf("update cluster: %w", ErrAlreadyExists)
+	}
+	s.clusters[id] = cloneCluster(updated)
+	return cloneCluster(previous), nil
+}
+
 func (s *MemoryStore) SaveClusterValidation(ctx context.Context, workspace Workspace, id uuid.UUID, expectedUpdate time.Time, result ValidationResult) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
