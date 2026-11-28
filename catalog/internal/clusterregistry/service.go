@@ -52,6 +52,16 @@ func (s *Service) List(ctx context.Context, caller Caller, workspace Workspace) 
 	return clusters, nil
 }
 
+func (s *Service) Rename(ctx context.Context, caller Caller, workspace Workspace, id uuid.UUID, name string) error {
+	if err := s.CheckAccess(ctx, caller, workspace); err != nil {
+		return fmt.Errorf("authorize cluster rename: %w", err)
+	}
+	if err := s.store.Rename(ctx, workspace, id, name); err != nil {
+		return fmt.Errorf("rename cluster: %w", err)
+	}
+	return nil
+}
+
 func (s *Service) Update(ctx context.Context, caller Caller, workspace Workspace, id uuid.UUID, params UpdateParams) error {
 	if err := s.CheckAccess(ctx, caller, workspace); err != nil {
 		return fmt.Errorf("authorize cluster update: %w", err)

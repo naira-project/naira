@@ -17,7 +17,7 @@ All routes require a Bearer token:
 | POST | `/v1/workspaces/{workspaceID}/registrations` | Registration configuration below. |
 | GET | `/v1/workspaces/{workspaceID}/registrations` | Lists registrations in the test workspace. |
 | GET | `/v1/workspaces/{workspaceID}/registrations/{id}` | Returns one registration. |
-| PUT | `/v1/workspaces/{workspaceID}/registrations/{id}` | Full replacement of editable fields. |
+| PUT | `/v1/workspaces/{workspaceID}/registrations/{id}` | Rename, replace the uploaded kubeconfig, or update an operator-managed connection. |
 | POST | `/v1/workspaces/{workspaceID}/registrations/{id}:test` | Test the saved connection, without a request body. |
 
 `{workspaceID}` must be `test-workspace`; any other ID returns 404. Workspace
@@ -44,18 +44,22 @@ workspace. This is a development MVP, not a per-user secret vault.
 `kubernetes.context` is optional; otherwise `current-context` is used. Uploads
 accept YAML or JSON, up to 512 KiB. The backend retains only the selected context,
 cluster and user. Never send `credentialRef` or `kubernetes.apiEndpoint` alongside
-an upload. PUT accepts the same input for credential replacement; omit kubeconfig
-and send only `name` to keep the current connection and credentials.
+an upload. PUT accepts the same input for credential replacement. Send only
+`name` to keep the current connection, credentials and last validation result,
+even when uploads are disabled.
 
 Kubeconfigs are write-only: responses omit values and references. The UI does not
 put them in local/session storage or query/mutation caches and clears its input
-when submitting. A failed save requires pasting/uploading credentials again.
+when submitting. If replacement fails, paste or upload the kubeconfig again to
+retry, or choose **Keep existing credentials** to make a name-only edit.
 
 The backend creates immutable, randomly named Secrets in a dedicated credentials
 namespace. Replacement writes a new Secret before updating the registration and
 removes the previous managed Secret afterward. Failed registration writes remove
 the newly created Secret. Operator-owned Secrets are never modified or deleted.
-Cleanup failures are reported; there is no background orphan reconciliation yet.
+If removal of the old Secret fails after a successful replacement, the backend
+logs the cleanup failure and PUT still returns 204. There is no background orphan
+reconciliation yet.
 
 The Helm chart enables uploads by default (`catalog.clusterValidation.uploads.enabled`).
 It creates the credentials namespace and grants Naira `get`, `create`, `delete`
@@ -112,17 +116,18 @@ The `:test` suffix is a custom action on a registration, following the same
 convention as `:run` on plugins. It is not a child resource; the old `/test`
 route is not supported.
 
-The [function call diagram](diagrams/cluster-connection-test.excalidraw) can be
-opened in Excalidraw or a compatible VS Code extension.
-For a beginner-friendly explanation of the two clusters, Secrets and access
-checks, see the [credential access diagram](diagrams/cluster-access-explained.excalidraw).
-
 Save the registration through the API, then call its `:test` action. This is a
 synchronous, read-only check, not discovery. The API returns HTTP 200 for both a
 completed READY result and a completed FAILED result. Results include a check
 name, PASS/FAIL, a safe error code and message, and a timestamp. The last result
-is saved in memory and returned with the registration. Runnable API scenarios are
-in [local-e2e](../local-e2e/README.md).
+is saved in memory and returned with the registration.
+
+To try the flow locally, start Naira using the [local development setup](../README.md#local-development).
+In **Workspaces & Clusters**, register a separate development cluster using a
+read-only kubeconfig whose endpoint is reachable from the catalog pod. Check that
+the saved registration starts as PENDING, then click **Test connection** and inspect
+the result. Rename the registration without uploading anything and verify that the
+result stays visible. Replacing the kubeconfig should reset the status to PENDING.
 
 The test checks the approved credential, selected kubeconfig context and matching
 HTTPS endpoint, TLS connectivity, `kube-system` UID, and cluster-wide list access
@@ -170,7 +175,6 @@ under each workspace. The former comma-separated configuration is rejected.
 
 The backend's Secret client uses `rest.InClusterConfig()` at startup. Neither
 that identity nor the user's OIDC token is forwarded as target credentials.
-See the [credential access diagram](diagrams/cluster-access-explained.excalidraw).
 
 ### Kubeconfig restrictions
 
@@ -207,24 +211,26 @@ The chart sets the allowlist and creates a namespaced Role with only `get` on
 those resource names. It neither creates the credential Secrets nor changes their
 values. Existing plugin RBAC can already grant wider permissions to the shared
 ServiceAccount; the Secret store still enforces its exact workspace-scoped allowlist.
-See [live lab](../k8s-real-test/README.md) for examples.
 
-Kubernetes-specific checks are in `plugins/pkg/kubeaccess`. For this first version
-they run in-process through an injected adapter, not a new plugin gRPC method.
-`catalog/internal/clusterregistry` owns registrations and atomic result persistence.
-Its `connectiontest` subpackage separates three responsibilities:
+### Code path for a connection test
 
-- `Service` authorizes the operation, runs the test and saves the final result.
-- `SecretKubeconfigSource.LoadKubeconfig` loads kubeconfigs only from Secret keys
-  approved for the workspace.
-- `KubernetesTester` loads a credential and delegates API checks to `kubeaccess.CheckAccess`.
+```text
+POST /v1/workspaces/{workspaceID}/registrations/{id}:test
+  connectiontest.Service.TestConnection
+    read the authorized registration and capture UpdatedAt
+    run the probe: KubernetesTester.Test
+      load the kubeconfig from a Secret in Naira's cluster
+        uploaded kubeconfig  -> ManagedKubeconfigStore
+        operator reference   -> SecretKubeconfigSource
+      check the target cluster -> kubeaccess.CheckAccess
+    derive the final status and check the observed installation UID
+    save the report only if the captured UpdatedAt still matches
+```
 
-`clusters/registry.go` selects `ManagedKubeconfigStore` for uploads and
-`SecretKubeconfigSource` for operator references, then wires the selected loader
-into `KubernetesTester.Test → Service`.
-The method is injected as a `ProbeFunc`; it does not authorize the caller or save results.
-The subpackage depends on the registry, not the other way around. Stored result
-types stay in the registry as part of cluster state. This operation does not invoke `Collect`.
+The [service](../catalog/internal/clusterregistry/connectiontest/service.go)
+owns authorization and the final report. The [probe](../catalog/internal/clusterregistry/connectiontest/kubernetes_tester.go)
+returns evidence without saving it. The target checks run in-process, not via
+plugin gRPC or `Collect`.
 
 ## Current limitations
 
