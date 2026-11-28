@@ -1,10 +1,10 @@
-# Test workspace and cluster registrations
+# Private workspaces and cluster registrations
 
-Naira currently provides exactly one hardcoded workspace: `test-workspace`.
-It is shared by all authenticated users, who can add, view and edit its cluster
-registrations. There is no per-user ownership or workspace management: workspaces
-cannot be created, renamed, edited or deleted. Cluster names are case-sensitive
-and unique within the workspace.
+Any authenticated user can create a workspace. Its owner is the verified OIDC
+issuer and subject of the creator. Only that owner can see the workspace and
+list, add, edit, test, or remove its cluster registrations. There are no groups,
+shared workspaces, or ownership transfers. Cluster names are case-sensitive and
+unique within a workspace; workspace names are labels, not identifiers.
 
 ## API
 
@@ -12,26 +12,28 @@ All routes require a Bearer token:
 
 | Method | Route | Input |
 | --- | --- | --- |
-| GET | `/v1/workspaces` | Returns only `test-workspace`. |
-| GET | `/v1/workspaces/test-workspace` | Returns the fixed workspace ID and name. |
+| GET | `/v1/workspaces` | Lists the caller's workspaces. |
+| POST | `/v1/workspaces` | Creates a private workspace from `{"name":"Development"}`. |
+| GET | `/v1/workspaces/{workspaceID}` | Returns an owned workspace's ID and name. |
+| DELETE | `/v1/workspaces/{workspaceID}` | Removes an owned workspace and all its cluster registrations. |
 | POST | `/v1/workspaces/{workspaceID}/registrations` | Registration configuration below. |
-| GET | `/v1/workspaces/{workspaceID}/registrations` | Lists registrations in the test workspace. |
+| GET | `/v1/workspaces/{workspaceID}/registrations` | Lists registrations in the workspace. |
 | GET | `/v1/workspaces/{workspaceID}/registrations/{id}` | Returns one registration. |
 | PUT | `/v1/workspaces/{workspaceID}/registrations/{id}` | Rename, replace the uploaded kubeconfig, or update an operator-managed connection. |
+| DELETE | `/v1/workspaces/{workspaceID}/registrations/{id}` | Removes a registration. |
 | POST | `/v1/workspaces/{workspaceID}/registrations/{id}:test` | Test the saved connection, without a request body. |
 
-`{workspaceID}` must be `test-workspace`; any other ID returns 404. Workspace
-creation, update and deletion methods are not supported (405).
+Creating a workspace returns `201` with its generated UUID and name; the `Location`
+header points to the new resource. Clients cannot set the ID or owner. Unknown
+workspaces and workspaces owned by someone else both return `404`. Workspace
+renaming is not supported.
 
 ### Self-service registration
 
-Open **Workspaces & Clusters** from Overview or the portal navigation. Add a name,
-paste or upload a kubeconfig, and optionally select its context by name. The API
-endpoint comes from that context. Saving validates configuration offline; use
-**Test connection** afterward to check TLS, identity and resource permissions.
-
-All signed-in users can use or replace these credentials in the shared test
-workspace. This is a development MVP, not a per-user secret vault.
+Open **Workspaces & Clusters** from Overview or the portal navigation. Create or
+select a workspace, add a cluster name, and paste or upload a kubeconfig. The API
+endpoint comes from the selected context. Saving validates configuration offline;
+use **Test connection** afterward to check TLS, identity and resource permissions.
 
 ```json
 {
@@ -57,8 +59,12 @@ The backend creates immutable, randomly named Secrets in a dedicated credentials
 namespace. Replacement writes a new Secret before updating the registration and
 removes the previous managed Secret afterward. Failed registration writes remove
 the newly created Secret. Operator-owned Secrets are never modified or deleted.
-If removal of the old Secret fails after a successful replacement, the backend
-logs the cleanup failure and PUT still returns 204. There is no background orphan
+Deleting a workspace removes it and its registrations atomically. Deleting a
+workspace or an individual registration returns `204` and attempts to remove the
+associated uploaded Secrets. Neither operation deletes resources or revokes
+credentials in the target cluster. Secret cleanup has an eight-second budget for
+the operation. If cleanup fails after a replacement or deletion has committed,
+the backend logs the failure and still returns `204`. There is no background orphan
 reconciliation yet.
 
 The Helm chart enables uploads by default (`catalog.clusterValidation.uploads.enabled`).
@@ -102,10 +108,9 @@ rejected. Registration updates cannot change identity or workspace. Changing
 connection configuration invalidates the previous validation result. PUT returns
 204; GET retrieves the updated record.
 
-Authentication and the fixed workspace scope are checked before accessing
-registrations, including direct application-service calls. All valid signed-in
-users have the same access; there are no workspace-specific permissions yet.
-An unknown workspace or registration returns 404.
+The application service checks workspace ownership before accessing registrations,
+including for direct calls outside HTTP. A registration ID from a different
+workspace cannot be used in the caller's own workspace.
 Conflicts return 409; invalid input returns 400. API responses omit credential
 references and values, and errors do not echo request data. Operator-managed
 updates using explicit connection fields require the reference again.
@@ -156,7 +161,7 @@ Use `kubernetes-secret:namespace/name#key` and set
 exact `namespace/name#key` entries, for example:
 
 ```json
-{"test-workspace":["idp-system/naira-registry-test-reader-access#kubeconfig"]}
+{"3087868a-8f53-4fcf-a5f8-b557fde499bb":["idp-system/cluster-reader#kubeconfig"]}
 ```
 
 No credentials are approved by default. Missing or empty workspace entries deny
@@ -169,7 +174,7 @@ under each workspace. The former comma-separated configuration is rejected.
 
 | Identity | Purpose | Code boundary |
 | --- | --- | --- |
-| User's verified OIDC issuer and subject | Access to Naira's workspace operations, not Kubernetes credentials. | `keycloak.ClaimsFromContext` → `clusterregistry.Caller` → `CheckAccess` in `clusterregistry/access.go`. |
+| User's verified OIDC issuer and subject | Access to Naira's workspace operations, not Kubernetes credentials. | `keycloak.ClaimsFromContext` → `clusterregistry.Caller` → `CheckWorkspaceAccess` in `clusterregistry/access.go`. |
 | Naira backend's ServiceAccount | `get` access to the approved named Secrets in Naira's cluster. | `newNairaSecretClient` in `clusters/naira_secret_client.go` → `SecretKubeconfigSource`. |
 | Token or client certificate from the selected kubeconfig context | Authentication and RBAC in the target cluster. | `kubeaccess.newTargetClient` in `plugins/pkg/kubeaccess/client.go`. |
 
@@ -190,9 +195,8 @@ target API must trust the client certificate's issuer and accept its validity an
 usage. Authentication alone grants no resource permissions. Tests neither issue
 nor renew certificates; rotating the Secret requires another manual test.
 
-Every signed-in user in the temporary shared workspace can use every reference
-approved for that workspace. The allowlist is an operator trust boundary, not per-user Secret
-authorization. Treat approved kubeconfigs as trusted configuration: their targets
+The owner can use the references approved for their workspace. The allowlist is
+an additional operator trust boundary. Treat approved kubeconfigs as trusted configuration: their targets
 must be appropriate for backend network access. Responses never include credentials,
 credential references or raw upstream error messages.
 
@@ -202,8 +206,8 @@ For the Helm deployment, configure named Secrets in the release namespace:
 catalog:
   clusterValidation:
     credentialSecrets:
-      test-workspace:
-        - name: naira-registry-test-reader-access
+      3087868a-8f53-4fcf-a5f8-b557fde499bb:
+        - name: cluster-reader
           key: kubeconfig
 ```
 
@@ -218,7 +222,7 @@ ServiceAccount; the Secret store still enforces its exact workspace-scoped allow
 POST /v1/workspaces/{workspaceID}/registrations/{id}:test
   connectiontest.Service.TestConnection
     read the authorized registration and capture UpdatedAt
-    run the probe: KubernetesTester.Test
+    run the probe: KubernetesTester.ProbeConnection
       load the kubeconfig from a Secret in Naira's cluster
         uploaded kubeconfig  -> ManagedKubeconfigStore
         operator reference   -> SecretKubeconfigSource
@@ -234,10 +238,11 @@ plugin gRPC or `Collect`.
 
 ## Current limitations
 
-- Cluster registrations and edits are in-memory and process-local. They are lost
-  on restart and not shared between backend replicas. The fixed workspace is
-  always present, even when there are no clusters. This does not satisfy the
-  persistence requirement of issue #291.
+- Workspace identities, ownership, and cluster registrations are in-memory and
+  process-local. They are lost on restart and not shared between backend replicas.
+  Use one Catalog replica. Static operator allowlists are keyed by workspace UUID
+  and are not useful across restarts until workspace IDs are durable; use uploads
+  for self-service in the meantime. Persistence remains open for issue #291.
 - Uploaded Secret values survive a backend restart, but the in-memory registration
   pointing to them does not. They are not automatically recovered or garbage-collected.
   Helm uninstall removes the dedicated credentials namespace and its contents.
@@ -246,6 +251,5 @@ plugin gRPC or `Collect`.
 - Existing catalog graph, plugin operations and schedules are **not workspace
   scoped** and do not consume these registrations. This feature is not yet
   end-to-end tenant isolation for discovered data.
-- This temporary shared workspace is not a tenant isolation or workspace
-  authorization implementation. Replacement is supported, but automatic credential
-  renewal, revocation, orphan reconciliation and membership management are not.
+- Automatic credential renewal, revocation, orphan reconciliation and membership
+  management are not supported.

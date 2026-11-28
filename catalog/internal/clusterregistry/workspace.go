@@ -6,8 +6,6 @@ import (
 	"strings"
 )
 
-const TestWorkspaceID = "test-workspace"
-
 var (
 	ErrInvalidWorkspace  = errors.New("invalid workspace")
 	ErrWorkspaceNotFound = errors.New("workspace not found")
@@ -17,6 +15,13 @@ var (
 // It contains no permissions and does not prove that the workspace exists.
 type Workspace struct {
 	ID string
+}
+
+// OwnedWorkspace is the stored metadata. Owner comes from verified authentication.
+type OwnedWorkspace struct {
+	Workspace
+	Name  string
+	Owner Caller
 }
 
 // Validate checks the ID's structure, not existence or access permissions.

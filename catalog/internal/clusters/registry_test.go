@@ -13,6 +13,7 @@ import (
 )
 
 func TestNewWithoutCredentials(t *testing.T) {
+	// Given no approved credentials, metadata can be saved but connection checks must fail closed.
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "")
 	for _, tt := range []struct {
@@ -26,7 +27,7 @@ func TestNewWithoutCredentials(t *testing.T) {
 		},
 		{
 			name:        "empty workspace entries",
-			credentials: map[string][]string{clusterregistry.TestWorkspaceID: {}},
+			credentials: map[string][]string{"workspace-a": {}},
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -36,8 +37,8 @@ func TestNewWithoutCredentials(t *testing.T) {
 				Issuer:  "https://issuer.example.com",
 				Subject: "alice",
 			}
-			workspace := clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID}
-			cluster, err := registry.Registrations.Create(t.Context(), caller, clusterregistry.CreateParams{
+			workspace := newOwnedWorkspace(t, registry.Registrations, caller)
+			cluster, err := registry.Registrations.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
 				Name:          "target",
 				Workspace:     workspace,
 				CredentialRef: "kubernetes-secret:naira/reader#kubeconfig",
@@ -55,19 +56,19 @@ func TestNewWithoutCredentials(t *testing.T) {
 					Message: "Cannot read this credential. Check the approved Secret reference and Secret permissions.",
 				}},
 			}, result)
-			stored, err := registry.Registrations.Get(t.Context(), caller, workspace, cluster.ID)
+			stored, err := registry.Registrations.GetCluster(t.Context(), caller, workspace, cluster.ID)
 			require.NoError(t, err)
 			assert.Equal(t, &result, stored.LastValidation)
 			fresh, err := New(tt.credentials)
 			require.NoError(t, err)
-			list, err := fresh.Registrations.List(t.Context(), caller, workspace)
-			require.NoError(t, err)
-			assert.Empty(t, list)
+			_, err = fresh.Registrations.ListClusters(t.Context(), caller, workspace)
+			require.ErrorIs(t, err, clusterregistry.ErrWorkspaceNotFound)
 		})
 	}
 }
 
 func TestNewRegistryWithCredentials(t *testing.T) {
+	// Given separate workspace grants, access to one credential must not enable another workspace's grant.
 	client := fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "naira",
@@ -75,18 +76,19 @@ func TestNewRegistryWithCredentials(t *testing.T) {
 		},
 		Data: map[string][]byte{"kubeconfig": []byte("not a kubeconfig")},
 	})
-	registry, err := newRegistry(map[string][]string{
-		clusterregistry.TestWorkspaceID: {"naira/reader#kubeconfig"},
-		"other-workspace":               {"naira/other#kubeconfig"},
-	}, client.CoreV1())
-	require.NoError(t, err)
-	assert.Empty(t, client.Actions(), "initialization must not read Secrets")
 	caller := clusterregistry.Caller{
 		Issuer:  "https://issuer.example.com",
 		Subject: "alice",
 	}
-	workspace := clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID}
-	cluster, err := registry.Registrations.Create(t.Context(), caller, clusterregistry.CreateParams{
+	store := clusterregistry.NewMemoryStore()
+	workspace := newOwnedWorkspace(t, clusterregistry.NewService(store), caller)
+	registry, err := registryWithStore(store, map[string][]string{
+		workspace.ID:      {"naira/reader#kubeconfig"},
+		"other-workspace": {"naira/other#kubeconfig"},
+	}, client.CoreV1(), "managed-credentials")
+	require.NoError(t, err)
+	assert.Empty(t, client.Actions(), "initialization must not read Secrets")
+	cluster, err := registry.Registrations.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
 		Name:          "target",
 		Workspace:     workspace,
 		CredentialRef: "kubernetes-secret:naira/reader#kubeconfig",
@@ -119,11 +121,11 @@ func TestNewRegistryWithCredentials(t *testing.T) {
 	assert.Equal(t, "get", client.Actions()[0].GetVerb())
 	assert.Equal(t, "secrets", client.Actions()[0].GetResource().Resource)
 	assert.Equal(t, "naira", client.Actions()[0].GetNamespace())
-	stored, err := registry.Registrations.Get(t.Context(), caller, workspace, cluster.ID)
+	stored, err := registry.Registrations.GetCluster(t.Context(), caller, workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, &result, stored.LastValidation)
 
-	require.NoError(t, registry.Registrations.Update(t.Context(), caller, workspace, cluster.ID, clusterregistry.UpdateParams{
+	require.NoError(t, registry.Registrations.UpdateCluster(t.Context(), caller, workspace, cluster.ID, clusterregistry.UpdateParams{
 		Name:          cluster.Name,
 		CredentialRef: "kubernetes-secret:naira/other#kubeconfig",
 		Kubernetes:    cluster.Kubernetes.Connection,
@@ -133,6 +135,8 @@ func TestNewRegistryWithCredentials(t *testing.T) {
 	require.Len(t, result.Checks, 1)
 	assert.Equal(t, "CREDENTIAL_UNAVAILABLE", result.Checks[0].Code)
 	assert.Len(t, client.Actions(), 1, "another workspace's allowlist must not permit Secret reads")
+	require.NoError(t, registry.DeleteCluster(t.Context(), caller, workspace, cluster.ID))
+	assert.Len(t, client.Actions(), 1, "deletion must not access operator-managed Secrets")
 }
 
 func TestNewRegistryErrors(t *testing.T) {
@@ -144,7 +148,7 @@ func TestNewRegistryErrors(t *testing.T) {
 	}{
 		{
 			name:        "missing Secret client",
-			credentials: map[string][]string{clusterregistry.TestWorkspaceID: {"naira/reader#kubeconfig"}},
+			credentials: map[string][]string{"workspace-a": {"naira/reader#kubeconfig"}},
 			message:     "configure cluster credentials: a Kubernetes Secret client is required",
 		},
 		{
@@ -155,7 +159,7 @@ func TestNewRegistryErrors(t *testing.T) {
 		},
 		{
 			name:        "invalid Secret reference",
-			credentials: map[string][]string{clusterregistry.TestWorkspaceID: {"invalid"}},
+			credentials: map[string][]string{"workspace-a": {"invalid"}},
 			message:     "configure cluster credentials: parse allowed Secret reference",
 		},
 	} {
@@ -173,7 +177,7 @@ func TestNewRegistryErrors(t *testing.T) {
 func TestNewRequiresInClusterConfigWithCredentials(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "")
-	registry, err := New(map[string][]string{clusterregistry.TestWorkspaceID: {"naira/reader#kubeconfig"}})
+	registry, err := New(map[string][]string{"workspace-a": {"naira/reader#kubeconfig"}})
 	require.ErrorIs(t, err, rest.ErrNotInCluster)
 	assert.ErrorContains(t, err, "create Naira's Secret client")
 	assert.ErrorContains(t, err, "load in-cluster configuration")

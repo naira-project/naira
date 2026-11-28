@@ -37,7 +37,7 @@ func NewService(registry *clusterregistry.Service, store clusterregistry.Store, 
 
 // TestConnection checks access before loading the cluster and never imports resources.
 func (s *Service) TestConnection(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID) (clusterregistry.ValidationResult, error) {
-	cluster, err := s.registry.Get(ctx, caller, workspace, id)
+	cluster, err := s.registry.GetCluster(ctx, caller, workspace, id)
 	if err != nil {
 		return clusterregistry.ValidationResult{}, fmt.Errorf("get cluster for validation: %w", err)
 	}
@@ -46,10 +46,11 @@ func (s *Service) TestConnection(ctx context.Context, caller clusterregistry.Cal
 	}
 	testCtx, cancel := context.WithTimeout(ctx, connectionTestTimeout)
 	defer cancel()
-	// Network I/O stays outside the store lock; saving checks the revision read above.
+	// Let edits proceed while the probe runs. Save only if the tested revision is still current.
 	result := s.probe(testCtx, cluster)
 	result = completeResult(result, cluster.Kubernetes.KubeSystemUID, time.Now().UTC())
-	if err := s.store.SaveValidation(ctx, workspace, id, cluster.UpdatedAt, result); err != nil {
+	// A probe timeout is reportable; it does not cancel the caller's context used to save the result.
+	if err := s.store.SaveClusterValidation(ctx, workspace, id, cluster.UpdatedAt, result); err != nil {
 		return clusterregistry.ValidationResult{}, fmt.Errorf("save validation result: %w", err)
 	}
 	return result, nil

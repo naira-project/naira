@@ -33,7 +33,7 @@ func TestLiveClusterConnection(t *testing.T) {
 	store := clusterregistry.NewMemoryStore()
 	service := clusterregistry.NewService(store)
 	tester := connectiontest.NewKubernetesTester(kubeconfigs.LoadKubeconfig, kubeaccess.TargetPolicy{})
-	connectionTestService := connectiontest.NewService(service, store, tester.Test)
+	connectionTestService := connectiontest.NewService(service, store, tester.ProbeConnection)
 	oidc := oidctest.New(t, "live-cluster")
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{Client: gocloak.NewClient(oidc.BaseURL), Realm: "live-cluster", Issuer: oidc.Issuer}, &clusters.Registry{
 		Registrations:   service,
@@ -44,13 +44,17 @@ func TestLiveClusterConnection(t *testing.T) {
 	server := httptest.NewServer(router)
 	defer server.Close()
 	token := oidc.SignAccessToken(t, "operator")
+	workspace, err := service.CreateWorkspace(t.Context(), clusterregistry.Caller{Issuer: oidc.Issuer, Subject: "operator"}, "Live checks")
+	require.NoError(t, err)
+	registrationsURL := server.URL + "/v1/workspaces/" + workspace.ID + "/registrations"
+	// Given credentials with different live permissions, only the full reader should become READY.
 	for _, profile := range []string{"reader", "no-services", "no-access"} {
 		t.Run(profile, func(t *testing.T) {
 			path := filepath.Join(directory, profile+".kind-network.registration.json")
 			data, err := os.ReadFile(path)
 			require.NoError(t, err)
 			defer clear(data)
-			upload, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/v1/workspaces/test-workspace/registrations", bytes.NewReader(data))
+			upload, err := http.NewRequestWithContext(t.Context(), http.MethodPost, registrationsURL, bytes.NewReader(data))
 			require.NoError(t, err)
 			upload.Header.Set("Authorization", "Bearer "+token)
 			upload.Header.Set("Content-Type", "application/json")
@@ -60,7 +64,7 @@ func TestLiveClusterConnection(t *testing.T) {
 			require.Equal(t, http.StatusCreated, created.StatusCode)
 			var cluster registrationResource
 			require.NoError(t, json.NewDecoder(created.Body).Decode(&cluster))
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+"/v1/workspaces/test-workspace/registrations/"+cluster.ID.String()+":test", nil)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, registrationsURL+"/"+cluster.ID.String()+":test", nil)
 			require.NoError(t, err)
 			req.Header.Set("Authorization", "Bearer "+token)
 			response, err := server.Client().Do(req)
@@ -80,7 +84,7 @@ func TestLiveClusterConnection(t *testing.T) {
 			if profile == "no-services" {
 				require.Equal(t, "FORBIDDEN", result.Checks[len(result.Checks)-1].Code)
 			}
-			stored, err := store.Get(t.Context(), clusterregistry.Workspace{ID: cluster.WorkspaceID}, cluster.ID)
+			stored, err := store.GetCluster(t.Context(), clusterregistry.Workspace{ID: cluster.WorkspaceID}, cluster.ID)
 			require.NoError(t, err)
 			assert.Equal(t, result, *stored.LastValidation)
 		})

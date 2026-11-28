@@ -38,6 +38,7 @@ func kubeconfig(t *testing.T, server *httptest.Server, mutate func(map[string]an
 }
 
 func TestCheckKubernetesAccess(t *testing.T) {
+	// Given a reachable API, readiness requires resource permissions as well as a connection.
 	// Successful Result, with Code/Message omitted:
 	//   KubeSystemUID: installation-a
 	//   Checks (Name, Passed):
@@ -187,6 +188,7 @@ func TestRejectUnsafeKubeconfig(t *testing.T) {
 }
 
 func TestTLSAndCancellation(t *testing.T) {
+	// Given an interrupted or untrusted connection, return a safe failure rather than readiness.
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
 	defer server.Close()
 	data := kubeconfig(t, server, func(c map[string]any, _ map[string]any) { delete(c, "certificate-authority-data") })

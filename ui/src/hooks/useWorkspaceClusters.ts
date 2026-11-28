@@ -3,21 +3,23 @@ import { useState } from 'react';
 import { queryKeys } from '../lib/queryKeys';
 import {
   type ClusterInput,
+  deleteRegistration,
   fetchRegistrations,
   saveRegistration,
   testRegistration,
 } from '../lib/workspacesApi';
 import { useOpenMFPContext } from './useOpenMFPContext';
 
-export function useWorkspaceClusters(workspace: string) {
-  const { token, isReady } = useOpenMFPContext();
+export function useWorkspaceClusters(session: string, workspace: string) {
+  const { token } = useOpenMFPContext();
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const queryKey = queryKeys.workspaceClusters(session, workspace);
   const query = useQuery({
-    queryKey: queryKeys.workspaceClusters(workspace),
+    queryKey,
     queryFn: () => fetchRegistrations(token, workspace),
-    enabled: isReady,
+    enabled: !!token,
   });
 
   async function run(action: () => Promise<void>) {
@@ -25,7 +27,7 @@ export function useWorkspaceClusters(workspace: string) {
     setActionError(null);
     try {
       await action();
-      await client.invalidateQueries({ queryKey: queryKeys.workspaceClusters(workspace) });
+      await client.invalidateQueries({ queryKey });
       return true;
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'The cluster request failed.');
@@ -42,11 +44,12 @@ export function useWorkspaceClusters(workspace: string) {
     busy,
     refresh: () => query.refetch(),
     // Do not use mutation caches: their variables would retain uploaded credentials.
-    save: (input: ClusterInput, id?: string) =>
+    saveRegistration: (input: ClusterInput, id?: string) =>
       run(() => saveRegistration(token, workspace, input, id)),
-    test: (id: string) =>
+    testConnection: (id: string) =>
       run(async () => {
         await testRegistration(token, workspace, id);
       }),
+    deleteRegistration: (id: string) => run(() => deleteRegistration(token, workspace, id)),
   };
 }

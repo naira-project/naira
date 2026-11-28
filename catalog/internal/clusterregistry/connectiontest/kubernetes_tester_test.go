@@ -24,6 +24,7 @@ import (
 )
 
 func TestServiceRejectsCredentialApprovedOnlyForAnotherWorkspace(t *testing.T) {
+	// Given access to a registration, loading a credential still requires that workspace's grant.
 	client := fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: "naira",
@@ -38,13 +39,15 @@ func TestServiceRejectsCredentialApprovedOnlyForAnotherWorkspace(t *testing.T) {
 	store := clusterregistry.NewMemoryStore()
 	registry := clusterregistry.NewService(store)
 	tester := NewKubernetesTester(kubeconfigs.LoadKubeconfig)
-	service := NewService(registry, store, tester.Test)
+	service := NewService(registry, store, tester.ProbeConnection)
 	caller := clusterregistry.Caller{
 		Issuer:  "https://issuer.example.com",
 		Subject: "alice",
 	}
-	cluster, err := registry.Create(t.Context(), caller, clusterregistry.CreateParams{
-		Workspace:     clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID},
+	workspace, err := registry.CreateWorkspace(t.Context(), caller, "Private workspace")
+	require.NoError(t, err)
+	cluster, err := registry.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
+		Workspace:     workspace.Workspace,
 		Name:          "cluster",
 		CredentialRef: "kubernetes-secret:naira/other-workspace-access#kubeconfig",
 		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
@@ -59,12 +62,13 @@ func TestServiceRejectsCredentialApprovedOnlyForAnotherWorkspace(t *testing.T) {
 		Message: "Cannot read this credential. Check the approved Secret reference and Secret permissions.",
 	}}, result.Checks)
 	assert.Empty(t, client.Actions(), "another workspace's credentials must not be read")
-	saved, err := store.Get(t.Context(), cluster.Workspace, cluster.ID)
+	saved, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, &result, saved.LastValidation)
 }
 
 func TestKubernetesTesterChecksTargetConfigurationAfterLoadingKubeconfig(t *testing.T) {
+	// Given a loadable credential, the saved target must still match its connection configuration.
 	client := fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "approved"},
 		Data:       map[string][]byte{"kubeconfig": []byte("private-invalid-kubeconfig")},
@@ -73,7 +77,7 @@ func TestKubernetesTesterChecksTargetConfigurationAfterLoadingKubeconfig(t *test
 	kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{workspace.ID: {"naira/approved#kubeconfig"}})
 	require.NoError(t, err)
 	tester := NewKubernetesTester(kubeconfigs.LoadKubeconfig)
-	result := tester.Test(t.Context(), clusterregistry.Cluster{
+	result := tester.ProbeConnection(t.Context(), clusterregistry.Cluster{
 		Workspace:     workspace,
 		CredentialRef: "kubernetes-secret:naira/approved#kubeconfig",
 	})
@@ -83,14 +87,14 @@ func TestKubernetesTesterChecksTargetConfigurationAfterLoadingKubeconfig(t *test
 	encoded, err := json.Marshal(result)
 	require.NoError(t, err)
 	assert.NotContains(t, string(encoded), "private-invalid-kubeconfig")
-	result = tester.Test(t.Context(), clusterregistry.Cluster{
+	result = tester.ProbeConnection(t.Context(), clusterregistry.Cluster{
 		Workspace:     workspace,
 		CredentialRef: "kubernetes-secret:naira/other#kubeconfig",
 	})
 	require.Len(t, result.Checks, 1)
 	assert.Equal(t, "CREDENTIAL_UNAVAILABLE", result.Checks[0].Code)
 	client.ClearActions()
-	result = tester.Test(t.Context(), clusterregistry.Cluster{
+	result = tester.ProbeConnection(t.Context(), clusterregistry.Cluster{
 		Workspace:     clusterregistry.Workspace{ID: "workspace-b"},
 		CredentialRef: "kubernetes-secret:naira/approved#kubeconfig",
 	})
@@ -100,6 +104,7 @@ func TestKubernetesTesterChecksTargetConfigurationAfterLoadingKubeconfig(t *test
 }
 
 func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
+	// Given a credential stored in Naira's cluster, the target uses the identity inside it.
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	template := &x509.Certificate{
@@ -190,21 +195,24 @@ func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "reader"},
 					Data:       map[string][]byte{"kubeconfig": kubeconfig},
 				})
-				kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{
-					clusterregistry.TestWorkspaceID: {"naira/reader#kubeconfig"},
-				})
-				require.NoError(t, err)
-				tester := NewKubernetesTester(kubeconfigs.LoadKubeconfig)
 				store := clusterregistry.NewMemoryStore()
 				registry := clusterregistry.NewService(store)
 				caller := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}
-				cluster, err := registry.Create(t.Context(), caller, clusterregistry.CreateParams{
-					Name: profile, Workspace: clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID},
+				workspace, err := registry.CreateWorkspace(t.Context(), caller, "Private workspace")
+				require.NoError(t, err)
+				kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{
+					workspace.ID: {"naira/reader#kubeconfig"},
+				})
+				require.NoError(t, err)
+				tester := NewKubernetesTester(kubeconfigs.LoadKubeconfig)
+				cluster, err := registry.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
+					Name:          profile,
+					Workspace:     workspace.Workspace,
 					CredentialRef: "kubernetes-secret:naira/reader#kubeconfig",
 					Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: server.URL, Context: "reader"},
 				})
 				require.NoError(t, err)
-				service := NewService(registry, store, tester.Test)
+				service := NewService(registry, store, tester.ProbeConnection)
 				result, err := service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 				require.NoError(t, err)
 				if profile == "reader" {
@@ -217,7 +225,7 @@ func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
 						Message: "The supplied credential does not have the required read permission.",
 					})
 				}
-				stored, err := store.Get(t.Context(), cluster.Workspace, cluster.ID)
+				stored, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 				require.NoError(t, err)
 				assert.Equal(t, result, *stored.LastValidation)
 				encoded, err := json.Marshal(result)
