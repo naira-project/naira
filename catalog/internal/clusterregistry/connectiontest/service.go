@@ -100,6 +100,19 @@ func (s *Service) TestConnection(ctx context.Context, caller clusterregistry.Cal
 	if err != nil {
 		return clusterregistry.ValidationResult{}, fmt.Errorf("get cluster for validation: %w", err)
 	}
+	return s.testSavedConnection(ctx, cluster)
+}
+
+// TestInitialConnection tests the revision returned by a successful registration.
+// It must only receive an authorized, newly saved registration, not request data.
+func (s *Service) TestInitialConnection(ctx context.Context, cluster clusterregistry.Cluster) error {
+	if _, err := s.testSavedConnection(ctx, cluster); err != nil {
+		return fmt.Errorf("test initial connection: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) testSavedConnection(ctx context.Context, cluster clusterregistry.Cluster) (clusterregistry.ValidationResult, error) {
 	if s.probe == nil {
 		return clusterregistry.ValidationResult{}, fmt.Errorf("initialize validation: %w", ErrUnavailable)
 	}
@@ -109,7 +122,7 @@ func (s *Service) TestConnection(ctx context.Context, caller clusterregistry.Cal
 	result := s.probe(testCtx, cluster)
 	result = completeResult(result, cluster.Kubernetes.KubeSystemUID, time.Now().UTC())
 	// A probe timeout is reportable; it does not cancel the caller's context used to save the result.
-	if err := s.store.SaveClusterValidation(ctx, workspace, id, cluster.UpdatedAt, result); err != nil {
+	if err := s.store.SaveClusterValidation(ctx, cluster.Workspace, cluster.ID, cluster.UpdatedAt, result); err != nil {
 		return clusterregistry.ValidationResult{}, fmt.Errorf("save validation result: %w", err)
 	}
 	return result, nil

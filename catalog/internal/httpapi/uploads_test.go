@@ -30,7 +30,6 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	store := clusterregistry.NewMemoryStore()
 	registrations := clusterregistry.NewService(store)
 	managed := connectiontest.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
-	tester := connectiontest.NewKubernetesTester(managed.LoadKubeconfig)
 	var candidateUID = "different-installation"
 	rotationProbe := func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
 		return clusterregistry.ValidationResult{
@@ -43,9 +42,14 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 		}
 	}
 	registry := &clusters.Registry{
-		Registrations:   registrations,
-		ConnectionTests: connectiontest.NewService(registrations, store, tester.ProbeConnection),
-		Uploads:         clusters.NewUploadService(registrations, store, managed, rotationProbe),
+		Registrations: registrations,
+		ConnectionTests: connectiontest.NewService(registrations, store, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
+			return clusterregistry.ValidationResult{Checks: []clusterregistry.AccessCheck{{
+				Name: "connection",
+				Code: "TIMEOUT",
+			}}}
+		}),
+		Uploads: clusters.NewUploadService(registrations, store, managed, rotationProbe),
 	}
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{Client: workspaceTokenDecoder{}, Issuer: testIssuer}, registry)
 	require.NoError(t, err)
@@ -74,6 +78,8 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	require.NotEqual(t, uuid.Nil, registration.ID)
 	require.False(t, registration.CreatedAt.IsZero())
 	createdAt := registration.CreatedAt.Format(time.RFC3339Nano)
+	require.NotNil(t, registration.LastValidation)
+	checkedAt := registration.LastValidation.CheckedAt.Format(time.RFC3339Nano)
 	assert.JSONEq(t, fmt.Sprintf(`{
 		"id": %q,
 		"workspaceId": %q,
@@ -82,10 +88,16 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 			"apiEndpoint": "https://target.example.com",
 			"context": "reader"
 		},
-		"validationStatus": "PENDING",
+		"validationStatus": "FAILED",
+		"lastValidationAt": %q,
+		"lastValidation": {
+			"status": "FAILED",
+			"checkedAt": %q,
+			"checks": [{"name":"connection","passed":false,"code":"TIMEOUT","message":""}]
+		},
 		"createdAt": %q,
 		"updatedAt": %q
-	}`, registration.ID.String(), workspace.ID, createdAt, createdAt), created.Body.String())
+	}`, registration.ID.String(), workspace.ID, checkedAt, checkedAt, createdAt, checkedAt), created.Body.String())
 	assert.Equal(t, "no-store", created.Header().Get("Cache-Control"))
 	url := path + "/" + registration.ID.String()
 	assert.Equal(t, http.StatusOK, call("alice", http.MethodGet, url, "").Code)

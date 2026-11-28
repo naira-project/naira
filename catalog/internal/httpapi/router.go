@@ -42,7 +42,7 @@ func NewRouter(catalogService *catalog.Service, runner *pluginrun.Runner, plugin
 			w.WriteHeader(http.StatusNoContent)
 		})
 
-		registerWorkspaceRoutes(r, clusterRegistry)
+		registerWorkspaceRoutes(r, clusterRegistry, logger)
 
 		r.Get("/plugins", newListPluginsHandler(plugins, logger))
 		r.Get("/plugins/{plugin}", newGetPluginHandler(plugins))

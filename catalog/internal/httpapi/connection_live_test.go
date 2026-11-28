@@ -87,16 +87,14 @@ func TestLiveClusterConnection(t *testing.T) {
 	call(alice, http.MethodPost, baseA, fixture("first", "a-reader"), http.StatusCreated, &first)
 	call(bob, http.MethodPost, baseB, fixture("second", "b-reader"), http.StatusCreated, &second)
 	firstPath, secondPath := baseA+"/"+first.ID.String(), baseB+"/"+second.ID.String()
-	assert.Equal(t, clusterregistry.ValidationPending, first.ValidationStatus)
-	assert.Equal(t, clusterregistry.ValidationPending, second.ValidationStatus)
-	var firstReport, secondReport clusterregistry.ValidationResult
-	call(alice, http.MethodPost, firstPath+":test", "", http.StatusOK, &firstReport)
-	call(bob, http.MethodPost, secondPath+":test", "", http.StatusOK, &secondReport)
-	require.Equal(t, clusterregistry.ValidationReady, firstReport.Status)
-	require.Equal(t, clusterregistry.ValidationReady, secondReport.Status)
-	require.NotEqual(t, firstReport.KubeSystemUID, secondReport.KubeSystemUID)
+	require.Equal(t, clusterregistry.ValidationReady, first.ValidationStatus)
+	require.Equal(t, clusterregistry.ValidationReady, second.ValidationStatus)
+	require.NotEmpty(t, first.KubeSystemUID)
+	require.NotEmpty(t, second.KubeSystemUID)
+	require.NotEqual(t, first.KubeSystemUID, second.KubeSystemUID)
 	call(bob, http.MethodGet, firstPath, "", http.StatusNotFound, nil)
 	call(bob, http.MethodPut, firstPath, `{}`, http.StatusNotFound, nil)
+	call(alice, http.MethodGet, secondPath, "", http.StatusNotFound, nil)
 
 	// When the owner rotates to another reader on A, the same registration remains ready.
 	call(alice, http.MethodPut, firstPath, fixture("first", "a-rotated"), http.StatusNoContent, nil)
@@ -104,7 +102,7 @@ func TestLiveClusterConnection(t *testing.T) {
 	call(alice, http.MethodGet, firstPath, "", http.StatusOK, &rotated)
 	assert.Equal(t, first.ID, rotated.ID)
 	assert.Equal(t, first.WorkspaceID, rotated.WorkspaceID)
-	assert.Equal(t, firstReport.KubeSystemUID, rotated.KubeSystemUID)
+	assert.Equal(t, first.KubeSystemUID, rotated.KubeSystemUID)
 	require.Equal(t, clusterregistry.ValidationReady, rotated.ValidationStatus)
 	require.NotNil(t, rotated.LastValidation)
 
@@ -123,6 +121,7 @@ func TestLiveClusterConnection(t *testing.T) {
 		call(alice, http.MethodGet, firstPath, "", http.StatusOK, &current)
 		assert.Equal(t, rotated, current)
 	}
+	var firstReport clusterregistry.ValidationResult
 	call(alice, http.MethodPost, firstPath+":test", "", http.StatusOK, &firstReport)
 	assert.Equal(t, clusterregistry.ValidationReady, firstReport.Status)
 }
