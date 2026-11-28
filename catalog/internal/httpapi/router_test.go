@@ -83,7 +83,7 @@ func applyPluginSnapshot(t *testing.T, store *catalog.MemoryStore, nodes []catal
 
 func newTestClusterRegistry(t *testing.T) *clusters.Registry {
 	t.Helper()
-	registry, err := clusters.New(nil)
+	registry, err := clusters.New(nil, "")
 	require.NoError(t, err)
 	return registry
 }
