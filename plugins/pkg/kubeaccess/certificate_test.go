@@ -73,6 +73,7 @@ func clientIdentity(t *testing.T, ca *x509.Certificate, caKey ed25519.PrivateKey
 }
 
 func TestClientCertificateAccess(t *testing.T) {
+	// Given a client certificate, successful authentication is distinct from permission to read resources.
 	// Relevant kubeconfig fields for certificate cases (generated PEM bytes abbreviated):
 	//   clusters:
 	//   - name: target
@@ -206,6 +207,7 @@ func TestClientCertificateAccess(t *testing.T) {
 }
 
 func TestRejectInvalidClientCertificate(t *testing.T) {
+	// Given invalid certificate credentials, the probe must fail rather than report authorization.
 	ca, caKey := clientCA(t)
 	certificate, key := clientIdentity(t, ca, caKey, nil)
 	_, otherKey := clientIdentity(t, ca, caKey, nil)

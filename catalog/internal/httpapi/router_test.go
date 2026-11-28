@@ -89,6 +89,7 @@ func newTestClusterRegistry(t *testing.T) *clusters.Registry {
 }
 
 func TestNewRouterRequiresClusterRegistry(t *testing.T) {
+	// Given either registry dependency missing, router construction must fail rather than expose unusable routes.
 	for _, tt := range []struct {
 		name     string
 		registry *clusters.Registry

@@ -12,7 +12,7 @@ import (
 )
 
 func TestPrepareKubeconfigSelectsOnlyRequestedContextWithoutNetwork(t *testing.T) {
-	// The selected context is the one named in the request, not the default:
+	// Given two contexts, the request selects which target and credential to keep:
 	//
 	//   test   -> cluster: target, user: reader  (requested)
 	//   unused -> cluster: unused, user: unused  (current-context)
@@ -28,6 +28,7 @@ func TestPrepareKubeconfigSelectsOnlyRequestedContextWithoutNetwork(t *testing.T
 	config.CurrentContext = "unused"
 	data, err := clientcmd.Write(*config)
 	require.NoError(t, err)
+	// When the requested context differs from the default, only its entries should survive.
 	prepared, endpoint, selected, err := PrepareKubeconfig(data, "test")
 	require.NoError(t, err)
 	assert.Equal(t, server.URL, endpoint)

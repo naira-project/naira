@@ -31,6 +31,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestTargetPolicyRejectsCrossEndpointRedirectBeforeSendingCredentials(t *testing.T) {
+	// Given a redirect from the registered endpoint, the credentials must not follow it to another endpoint.
 	transport := &endpointTransport{
 		endpoint: "https://cluster.example.com:6443",
 		next: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -47,6 +48,7 @@ func TestTargetPolicyRejectsCrossEndpointRedirectBeforeSendingCredentials(t *tes
 }
 
 func TestBlockedTargetHasActionableSafeResult(t *testing.T) {
+	// Given a blocked target, the report should explain the policy failure without exposing request details.
 	err := &url.Error{
 		Op:  "Get",
 		URL: "https://private-endpoint.example.com/version",

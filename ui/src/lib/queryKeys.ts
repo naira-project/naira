@@ -19,5 +19,7 @@ export const queryKeys = {
   plugins: ['plugins'] as const,
   schedules: ['schedules'] as const,
   operations: ['operations'] as const,
-  workspaceClusters: (workspace: string) => ['workspaces', workspace, 'clusters'] as const,
+  workspaces: (session: string) => ['workspaces', session] as const,
+  workspaceClusters: (session: string, workspace: string) =>
+    ['workspaces', session, workspace, 'clusters'] as const,
 };

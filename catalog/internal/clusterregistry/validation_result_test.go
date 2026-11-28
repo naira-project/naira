@@ -8,6 +8,7 @@ import (
 )
 
 func TestValidationResultValidate(t *testing.T) {
+	// Given a completed probe, READY must carry successful evidence and a fingerprint; FAILED need not.
 	checkedAt := time.Date(2026, time.November, 4, 12, 0, 0, 0, time.UTC)
 	base := ValidationResult{
 		Status:        ValidationReady,

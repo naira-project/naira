@@ -599,12 +599,11 @@ check "all-fields values render" \
   "ok" \
   "$(render_raw -f "$CHART/ci/all-fields-values.yaml" >/dev/null && echo ok)"
 
+# Given no approved references, neither default nor dev values should grant Secret reads for validation.
 check "cluster validation: no Secret Role by default" "0" \
   "$(render | yq ea '[select(.kind == "Role" and .metadata.name == "catalog-cluster-validation")] | length')"
-check "cluster validation: dev reader reference is approved for test workspace" '{"test-workspace":["naira/naira-registry-test-reader-access#kubeconfig"]}' \
-  "$(render_raw -f "$CHART/values-dev.yaml" | yq "$CATALOG | .containers[0].env[] | select(.name == \"CLUSTER_CREDENTIAL_SECRETS\") | .value")"
-check "cluster validation: dev grants named-Secret access" "naira-registry-test-reader-access" \
-  "$(render_raw -f "$CHART/values-dev.yaml" | yq 'select(.kind == "Role" and .metadata.name == "catalog-cluster-validation") | .rules[0].resourceNames[]')"
+check "cluster validation: dev has no automatic credential grants" "0" \
+  "$(render_raw -f "$CHART/values-dev.yaml" | yq ea '[select(.kind == "Role" and .metadata.name == "catalog-cluster-validation")] | length')"
 VALIDATION=(--set 'catalog.clusterValidation.credentialSecrets.test-workspace[0].name=test-access'
   --set 'catalog.clusterValidation.credentialSecrets.test-workspace[0].key=kubeconfig')
 check "cluster validation: exact workspace Secret reference" '{"test-workspace":["naira/test-access#kubeconfig"]}' \
@@ -625,6 +624,8 @@ must_fail "cluster validation: entries must be maps" "each entry needs name and 
   --set-json 'catalog.clusterValidation.credentialSecrets={"test-workspace":["test-access"]}'
 check "cluster validation: empty workspace grants no RBAC" "0" \
   "$(render --set-json 'catalog.clusterValidation.credentialSecrets={"test-workspace":[]}' | yq ea '[select(.kind == "Role" and .metadata.name == "catalog-cluster-validation")] | length')"
+# When workspaces share a reference, keep the application allowlists separate.
+# The Kubernetes Role can only grant access to the union of Secret names, not individual keys.
 WORKSPACE_CREDENTIALS='{"workspace-a":[{"name":"a-access","key":"kubeconfig"},{"name":"shared-access","key":"config"}],"workspace-b":[{"name":"b-access","key":"kubeconfig"},{"name":"shared-access","key":"config"}]}'
 check "cluster validation: workspace allowlists remain separate" \
   '{"workspace-a":["naira/a-access#kubeconfig","naira/shared-access#config"],"workspace-b":["naira/b-access#kubeconfig","naira/shared-access#config"]}' \
@@ -632,6 +633,7 @@ check "cluster validation: workspace allowlists remain separate" \
 check "cluster validation: RBAC uses deduplicated union" "a-access,b-access,shared-access" \
   "$(render --set-json "catalog.clusterValidation.credentialSecrets=$WORKSPACE_CREDENTIALS" | yq 'select(.kind == "Role" and .metadata.name == "catalog-cluster-validation") | .rules[0].resourceNames | join(",")')"
 
+# Given uploads, write privileges belong in the credentials namespace, not the application namespace.
 check "cluster uploads: dedicated credentials namespace" "naira-cluster-credentials" \
   "$(render | yq 'select(.kind == "Namespace" and .metadata.name == "naira-cluster-credentials") | .metadata.name')"
 check "cluster uploads: backend namespace configuration" "naira-cluster-credentials" \

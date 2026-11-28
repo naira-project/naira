@@ -24,6 +24,7 @@ import (
 )
 
 func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
+	// Given a private workspace backed by a fake Secret store, test the HTTP contract and its side effects.
 	client := fake.NewClientset()
 	store := clusterregistry.NewMemoryStore()
 	registrations := clusterregistry.NewService(store)
@@ -31,12 +32,15 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	tester := connectiontest.NewKubernetesTester(managed.LoadKubeconfig)
 	registry := &clusters.Registry{
 		Registrations:   registrations,
-		ConnectionTests: connectiontest.NewService(registrations, store, tester.Test),
+		ConnectionTests: connectiontest.NewService(registrations, store, tester.ProbeConnection),
 		Uploads:         clusters.NewUploadService(registrations, store, managed),
 	}
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{Client: workspaceTokenDecoder{}, Issuer: testIssuer}, registry)
 	require.NoError(t, err)
-	const path = "/v1/workspaces/test-workspace/registrations"
+	owned, err := registrations.CreateWorkspace(t.Context(), clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}, "Private workspace")
+	require.NoError(t, err)
+	workspace := owned.Workspace
+	path := "/v1/workspaces/" + workspace.ID + "/registrations"
 	const body = `{"name":"uploaded","kubeconfig":"apiVersion: v1\nkind: Config\ncurrent-context: reader\nclusters:\n- name: target\n  cluster:\n    server: https://target.example.com\nusers:\n- name: reader\n  user:\n    token: private-upload-token\ncontexts:\n- name: reader\n  context:\n    cluster: target\n    user: reader\n"}`
 	call := func(token, method, url, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, url, strings.NewReader(body))
@@ -60,7 +64,7 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	createdAt := registration.CreatedAt.Format(time.RFC3339Nano)
 	assert.JSONEq(t, fmt.Sprintf(`{
 		"id": %q,
-		"workspaceId": "test-workspace",
+		"workspaceId": %q,
 		"name": "uploaded",
 		"kubernetes": {
 			"apiEndpoint": "https://target.example.com",
@@ -69,12 +73,19 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 		"validationStatus": "PENDING",
 		"createdAt": %q,
 		"updatedAt": %q
-	}`, registration.ID.String(), createdAt, createdAt), created.Body.String())
+	}`, registration.ID.String(), workspace.ID, createdAt, createdAt), created.Body.String())
 	assert.Equal(t, "no-store", created.Header().Get("Cache-Control"))
 	url := path + "/" + registration.ID.String()
-	assert.Equal(t, http.StatusOK, call("bob", http.MethodGet, url, "").Code)
-	assert.Equal(t, http.StatusNoContent, call("bob", http.MethodPut, url, `{"name":"renamed"}`).Code)
-	assert.Equal(t, http.StatusNoContent, call("bob", http.MethodPut, url, strings.Replace(body, `"uploaded"`, `"renamed"`, 1)).Code)
+	assert.Equal(t, http.StatusOK, call("alice", http.MethodGet, url, "").Code)
+	// When Bob tries to use Alice's registration, the API rejects him before touching Secrets.
+	client.ClearActions()
+	assert.Equal(t, http.StatusNotFound, call("bob", http.MethodPost, path, body).Code)
+	assert.Equal(t, http.StatusNotFound, call("bob", http.MethodPut, url, body).Code)
+	assert.Equal(t, http.StatusNotFound, call("bob", http.MethodPost, url+":test", "").Code)
+	assert.Equal(t, http.StatusNotFound, call("bob", http.MethodDelete, url, "").Code)
+	assert.Empty(t, client.Actions(), "foreign users must not access the credential store")
+	assert.Equal(t, http.StatusNoContent, call("alice", http.MethodPut, url, `{"name":"renamed"}`).Code)
+	assert.Equal(t, http.StatusNoContent, call("alice", http.MethodPut, url, strings.Replace(body, `"uploaded"`, `"renamed"`, 1)).Code)
 	secrets, err := client.CoreV1().Secrets("credentials").List(t.Context(), metav1.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, secrets.Items, 1)
@@ -115,17 +126,25 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	}
 	assert.Equal(t, http.StatusBadRequest, call("alice", http.MethodPost, path, `{"name":"oversized","kubeconfig":"`+strings.Repeat("a", 4<<20)+`"}`).Code)
 	assert.Equal(t, http.StatusBadRequest, call("alice", http.MethodPost, path, `{"name":"bad","credentialRef":"managed-kubeconfig:00000000-0000-0000-0000-000000000001","kubernetes":{"apiEndpoint":"https://target.example.com"}}`).Code)
-	assert.Equal(t, http.StatusNotFound, call("alice", http.MethodPost, strings.Replace(path, "test-workspace", "other", 1), body).Code)
+	assert.Equal(t, http.StatusNotFound, call("alice", http.MethodPost, strings.Replace(path, workspace.ID, "other", 1), body).Code)
 
-	workspace := clusterregistry.Workspace{ID: clusterregistry.TestWorkspaceID}
-	before, err := store.Get(t.Context(), workspace, registration.ID)
+	assert.Equal(t, http.StatusNoContent, call("alice", http.MethodDelete, url, "").Code)
+	secrets, err = client.CoreV1().Secrets("credentials").List(t.Context(), metav1.ListOptions{})
+	require.NoError(t, err)
+	assert.Empty(t, secrets.Items, "deletion removes the current uploaded credential")
+	created = call("alice", http.MethodPost, path, strings.Replace(body, `"uploaded"`, `"renamed"`, 1))
+	require.Equal(t, http.StatusCreated, created.Code)
+	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &registration))
+	url = path + "/" + registration.ID.String()
+	before, err := store.GetCluster(t.Context(), workspace, registration.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "renamed", before.Name)
+	// Given a cleanup failure after commit, the response must still describe the saved change.
 	client.PrependReactor("delete", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errors.New("delete failed")
 	})
-	require.Equal(t, http.StatusNoContent, call("bob", http.MethodPut, url, strings.Replace(body, `"uploaded"`, `"replaced"`, 1)).Code)
-	after, err := store.Get(t.Context(), workspace, registration.ID)
+	require.Equal(t, http.StatusNoContent, call("alice", http.MethodPut, url, strings.Replace(body, `"uploaded"`, `"replaced"`, 1)).Code)
+	after, err := store.GetCluster(t.Context(), workspace, registration.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "replaced", after.Name)
 	assert.NotEqual(t, before.CredentialRef, after.CredentialRef)
@@ -134,4 +153,6 @@ func TestKubeconfigUploadAPIAndWriteOnlyCredentials(t *testing.T) {
 	secrets, err = client.CoreV1().Secrets("credentials").List(t.Context(), metav1.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, secrets.Items, 2, "cleanup failed but the replacement was committed")
+	assert.Equal(t, http.StatusNoContent, call("alice", http.MethodDelete, url, "").Code)
+	assert.Equal(t, http.StatusNotFound, call("alice", http.MethodGet, url, "").Code)
 }

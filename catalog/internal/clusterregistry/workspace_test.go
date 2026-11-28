@@ -42,6 +42,7 @@ func TestClusterRejectsInvalidWorkspace(t *testing.T) {
 }
 
 func TestWorkspaceValueIsolation(t *testing.T) {
+	// Given a copied workspace reference, changing it must not move a saved registration.
 	workspace := Workspace{ID: "workspace-a"}
 	params := CreateParams{
 		Name:          "production",
@@ -55,19 +56,19 @@ func TestWorkspaceValueIsolation(t *testing.T) {
 	params.Workspace.ID = "workspace-b"
 	assert.Equal(t, want, cluster)
 
-	store := NewMemoryStore()
-	require.NoError(t, store.Create(t.Context(), cluster))
+	store := newStoreWithWorkspaces(t)
+	require.NoError(t, store.CreateCluster(t.Context(), cluster))
 	cluster.Workspace.ID = "workspace-c"
-	got, err := store.Get(t.Context(), workspace, cluster.ID)
+	got, err := store.GetCluster(t.Context(), workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 
 	got.Workspace.ID = "workspace-d"
-	list, err := store.List(t.Context(), workspace)
+	list, err := store.ListClusters(t.Context(), workspace)
 	require.NoError(t, err)
 	require.Equal(t, []Cluster{want}, list)
 	list[0].Workspace.ID = "workspace-e"
-	got, err = store.Get(t.Context(), workspace, cluster.ID)
+	got, err = store.GetCluster(t.Context(), workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 }
