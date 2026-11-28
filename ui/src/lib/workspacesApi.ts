@@ -48,6 +48,26 @@ async function request(url: string, token: string | null, method = 'GET', body?:
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   if (!response.ok) {
+    if (response.status === 422 && method === 'PUT' && body?.kubeconfig) {
+      const details: { validation?: { checks?: unknown[] } } | null = await response
+        .json()
+        .catch(() => null);
+      const checks = details?.validation?.checks;
+      const differentCluster =
+        Array.isArray(checks) &&
+        checks.some(
+          (check) =>
+            typeof check === 'object' &&
+            check !== null &&
+            'code' in check &&
+            check.code === 'CLUSTER_CHANGED',
+        );
+      throw new Error(
+        differentCluster
+          ? 'The kubeconfig points to a different cluster. Existing credentials were kept.'
+          : 'The replacement kubeconfig did not pass the connection test. Existing credentials were kept.',
+      );
+    }
     const messages: Record<number, string> = {
       400:
         url === '/v1/workspaces'

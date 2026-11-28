@@ -127,6 +127,17 @@ func managementHandler(next routeHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if err := next(w, r); err != nil {
+			var rejected *connectiontest.RotationError
+			if errors.As(err, &rejected) {
+				writeJSON(w, http.StatusUnprocessableEntity, struct {
+					Error      string                           `json:"error"`
+					Validation clusterregistry.ValidationResult `json:"validation"`
+				}{
+					Error:      "Replacement connection did not pass validation.",
+					Validation: rejected.Report,
+				})
+				return
+			}
 			status := http.StatusInternalServerError
 			switch {
 			case errors.Is(err, clusterregistry.ErrUnauthenticated):
@@ -339,14 +350,7 @@ func newUpdateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc 
 			if input.CredentialRef == "" || input.Kubernetes.APIEndpoint == "" {
 				return fmt.Errorf("operator-managed updates require a credential reference and endpoint: %w", errInvalidManagementRequest)
 			}
-			current, err := registry.Registrations.GetCluster(ctx, caller, workspace, id)
-			if err != nil {
-				return fmt.Errorf("get registration for operator-managed update: %w", err)
-			}
-			if connectiontest.IsManagedReference(input.CredentialRef) || connectiontest.IsManagedReference(current.CredentialRef) {
-				return fmt.Errorf("uploaded credentials require kubeconfig replacement: %w", errInvalidManagementRequest)
-			}
-			if err := registry.Registrations.UpdateCluster(ctx, caller, workspace, id, clusterregistry.UpdateParams{
+			if err := registry.ConnectionTests.ReplaceOperatorConnection(ctx, caller, workspace, id, clusterregistry.UpdateParams{
 				Name:          input.Name,
 				CredentialRef: input.CredentialRef,
 				Kubernetes:    connectionParams(input.Kubernetes),
