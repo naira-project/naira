@@ -165,8 +165,10 @@ changing the workspace or registration ID. A failed check returns `422` with an
 returns `409`; neither failure switches the active reference or overwrites the
 saved report. A candidate upload that was not selected is cleaned up.
 
-Editing a connection that never had a verified UID requires no live probe and
-leaves the registration PENDING. Changing the value of an operator-owned Secret
+Changing the connection of a registration that never had a verified UID saves
+the new settings as PENDING first, then runs a connection test before returning
+`204`. The result is available on GET. If the test fails, the new settings stay
+saved and can be tested again. Changing the value of an operator-owned Secret
 outside Naira at the same reference still requires another manual test; there is
 no automatic freshness policy.
 

@@ -68,30 +68,32 @@ func ValidateReplacement(ctx context.Context, candidate clusterregistry.Cluster,
 }
 
 // ReplaceOperatorConnection validates a changed operator-managed connection
-// before committing it. Both references must be operator-managed.
-func (s *Service) ReplaceOperatorConnection(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID, params clusterregistry.UpdateParams) error {
+// before saving it. Both references must be operator-managed. An unverified
+// installation is saved as pending for a post-save test.
+func (s *Service) ReplaceOperatorConnection(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID, params clusterregistry.UpdateParams) (clusterregistry.Cluster, error) {
 	current, err := s.registry.GetCluster(ctx, caller, workspace, id)
 	if err != nil {
-		return fmt.Errorf("get cluster for connection update: %w", err)
+		return clusterregistry.Cluster{}, fmt.Errorf("get cluster for connection update: %w", err)
 	}
 	if IsManagedReference(current.CredentialRef) || IsManagedReference(params.CredentialRef) {
-		return fmt.Errorf("uploaded credentials require kubeconfig replacement: %w", clusterregistry.ErrInvalidCluster)
+		return clusterregistry.Cluster{}, fmt.Errorf("uploaded credentials require kubeconfig replacement: %w", clusterregistry.ErrInvalidCluster)
 	}
 	candidate := current
 	if err := candidate.ApplyUpdate(params); err != nil {
-		return fmt.Errorf("validate connection update: %w", err)
+		return clusterregistry.Cluster{}, fmt.Errorf("validate connection update: %w", err)
 	}
 	var report *clusterregistry.ValidationResult
 	if current.CredentialRef != params.CredentialRef || current.Kubernetes.Connection != params.Kubernetes {
 		report, err = ValidateReplacement(ctx, candidate, s.probe)
 		if err != nil {
-			return fmt.Errorf("check replacement connection: %w", err)
+			return clusterregistry.Cluster{}, fmt.Errorf("check replacement connection: %w", err)
 		}
 	}
-	if _, err := s.registry.UpdateClusterConnection(ctx, caller, current, params, report); err != nil {
-		return fmt.Errorf("save operator connection: %w", err)
+	updated, err := s.registry.UpdateClusterConnection(ctx, caller, current, params, report)
+	if err != nil {
+		return clusterregistry.Cluster{}, fmt.Errorf("save operator connection: %w", err)
 	}
-	return nil
+	return updated, nil
 }
 
 // TestConnection checks access before loading the cluster and never imports resources.
@@ -103,11 +105,11 @@ func (s *Service) TestConnection(ctx context.Context, caller clusterregistry.Cal
 	return s.testSavedConnection(ctx, cluster)
 }
 
-// TestInitialConnection tests the revision returned by a successful registration.
-// It must only receive an authorized, newly saved registration, not request data.
-func (s *Service) TestInitialConnection(ctx context.Context, cluster clusterregistry.Cluster) error {
+// TestSavedRevision tests an authorized registration snapshot returned by a
+// successful write. It must not receive request data.
+func (s *Service) TestSavedRevision(ctx context.Context, cluster clusterregistry.Cluster) error {
 	if _, err := s.testSavedConnection(ctx, cluster); err != nil {
-		return fmt.Errorf("test initial connection: %w", err)
+		return fmt.Errorf("test saved revision: %w", err)
 	}
 	return nil
 }

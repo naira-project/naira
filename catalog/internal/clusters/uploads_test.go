@@ -114,7 +114,8 @@ func TestUploadedClusterLifecycle(t *testing.T) {
 	}))
 
 	// When rewriting a verified kubeconfig, the new Secret has its own validation report.
-	require.NoError(t, registry.Uploads.ReplaceKubeconfig(t.Context(), alice, workspace, cluster.ID, "renamed", []byte(uploadedKubeconfig), ""))
+	_, err = registry.Uploads.ReplaceKubeconfig(t.Context(), alice, workspace, cluster.ID, "renamed", []byte(uploadedKubeconfig), "")
+	require.NoError(t, err)
 	updated, err = registry.Registrations.GetCluster(t.Context(), alice, workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.NotEqual(t, cluster.CredentialRef, updated.CredentialRef)
@@ -210,7 +211,7 @@ func TestRejectedRotationKeepsActiveRegistration(t *testing.T) {
 				assert.Equal(t, before, stored, "the candidate must not be visible during the probe")
 				return tt.result
 			}
-			err = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, before.Workspace, before.ID, "proposed", []byte(uploadedKubeconfig), "")
+			_, err = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, before.Workspace, before.ID, "proposed", []byte(uploadedKubeconfig), "")
 			var rejected *connectiontest.RotationError
 			require.ErrorAs(t, err, &rejected)
 			assert.Equal(t, tt.code, rejected.Report.Checks[len(rejected.Report.Checks)-1].Code)
@@ -234,7 +235,7 @@ func TestRotationDoesNotOverwriteConcurrentChanges(t *testing.T) {
 		require.NoError(t, err)
 		return passedProbe("installation-a")
 	}
-	err = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, before.Workspace, before.ID, "proposed", []byte(uploadedKubeconfig), "")
+	_, err = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, before.Workspace, before.ID, "proposed", []byte(uploadedKubeconfig), "")
 	require.ErrorIs(t, err, clusterregistry.ErrValidationConflict)
 	require.Equal(t, before.CredentialRef, renamed.CredentialRef)
 	assertRetainedUpload(t, registry, client, caller, renamed)
@@ -279,7 +280,7 @@ func TestUploadSecretFailureDoesNotChangeRegistration(t *testing.T) {
 	client.PrependReactor("create", "secrets", func(clienttesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "", fmt.Errorf("private-api-error"))
 	})
-	err = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, workspace, cluster.ID, "replacement", []byte(uploadedKubeconfig), "")
+	_, err = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, workspace, cluster.ID, "replacement", []byte(uploadedKubeconfig), "")
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "private-api-error")
 	stored, err := registry.Registrations.GetCluster(t.Context(), caller, workspace, cluster.ID)
@@ -300,7 +301,7 @@ func TestConcurrentUploadReplacementsKeepOnlySelectedCredential(t *testing.T) {
 	errs := make([]error, 4)
 	for i := range errs {
 		wg.Go(func() {
-			errs[i] = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, workspace, cluster.ID, "production", []byte(uploadedKubeconfig), "")
+			_, errs[i] = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, workspace, cluster.ID, "production", []byte(uploadedKubeconfig), "")
 		})
 	}
 	wg.Wait()
@@ -378,7 +379,8 @@ func TestCredentialCleanupDoesNotBlockAnotherWorkspace(t *testing.T) {
 			wg.Go(func() {
 				switch operation {
 				case "replace kubeconfig":
-					firstResult <- uploads.ReplaceKubeconfig(t.Context(), caller, workspace, first.ID, first.Name, []byte(uploadedKubeconfig), "")
+					_, err := uploads.ReplaceKubeconfig(t.Context(), caller, workspace, first.ID, first.Name, []byte(uploadedKubeconfig), "")
+					firstResult <- err
 				case "delete cluster":
 					firstResult <- uploads.DeleteCluster(t.Context(), caller, workspace, first.ID)
 				case "delete workspace":
@@ -396,7 +398,8 @@ func TestCredentialCleanupDoesNotBlockAnotherWorkspace(t *testing.T) {
 			// Then the other workspace can rotate and clean up its own Secret before the first cleanup resumes.
 			secondResult := make(chan error, 1)
 			wg.Go(func() {
-				secondResult <- uploads.ReplaceKubeconfig(t.Context(), caller, other, second.ID, second.Name, []byte(uploadedKubeconfig), "")
+				_, err := uploads.ReplaceKubeconfig(t.Context(), caller, other, second.ID, second.Name, []byte(uploadedKubeconfig), "")
+				secondResult <- err
 			})
 			select {
 			case err := <-secondResult:

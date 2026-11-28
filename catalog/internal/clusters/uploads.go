@@ -79,14 +79,15 @@ func (s *UploadService) rollbackKubeconfig(ctx context.Context, workspace cluste
 
 // ReplaceKubeconfig validates verified installations before swapping credentials.
 // A failed candidate leaves the current registration and validation untouched.
-func (s *UploadService) ReplaceKubeconfig(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID, name string, data []byte, contextName string) error {
+// An unverified installation is saved as pending for a post-save test.
+func (s *UploadService) ReplaceKubeconfig(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID, name string, data []byte, contextName string) (clusterregistry.Cluster, error) {
 	cluster, err := s.registrations.GetCluster(ctx, caller, workspace, id)
 	if err != nil {
-		return fmt.Errorf("get registration for upload: %w", err)
+		return clusterregistry.Cluster{}, fmt.Errorf("get registration for upload: %w", err)
 	}
 	prepared, endpoint, selectedContext, err := kubeaccess.PrepareKubeconfig(data, contextName)
 	if err != nil {
-		return fmt.Errorf("prepare replacement kubeconfig: %w", err)
+		return clusterregistry.Cluster{}, fmt.Errorf("prepare replacement kubeconfig: %w", err)
 	}
 	defer clear(prepared)
 	params := clusterregistry.UpdateParams{
@@ -99,25 +100,25 @@ func (s *UploadService) ReplaceKubeconfig(ctx context.Context, caller clusterreg
 	}
 	candidate := cluster
 	if err := candidate.ApplyUpdate(params); err != nil {
-		return fmt.Errorf("validate replacement registration: %w", err)
+		return clusterregistry.Cluster{}, fmt.Errorf("validate replacement registration: %w", err)
 	}
 	// Keep the old Secret until the registration points to the new one.
 	params.CredentialRef, err = s.kubeconfigs.CreateKubeconfig(ctx, workspace, id, prepared)
 	if err != nil {
-		return fmt.Errorf("store replacement kubeconfig: %w", err)
+		return clusterregistry.Cluster{}, fmt.Errorf("store replacement kubeconfig: %w", err)
 	}
 	// The new Secret is reachable only through this candidate until the revision check succeeds.
 	candidate.CredentialRef = params.CredentialRef
 	report, err := connectiontest.ValidateReplacement(ctx, candidate, s.probe)
 	if err != nil {
-		return s.rollbackKubeconfig(ctx, workspace, params.CredentialRef, err)
+		return clusterregistry.Cluster{}, s.rollbackKubeconfig(ctx, workspace, params.CredentialRef, err)
 	}
-	previous, err := s.registrations.UpdateClusterConnection(ctx, caller, cluster, params, report)
+	updated, err := s.registrations.UpdateClusterConnection(ctx, caller, cluster, params, report)
 	if err != nil {
-		return s.rollbackKubeconfig(ctx, workspace, params.CredentialRef, err)
+		return clusterregistry.Cluster{}, s.rollbackKubeconfig(ctx, workspace, params.CredentialRef, err)
 	}
-	s.cleanupManagedCredentials(ctx, previous)
-	return nil
+	s.cleanupManagedCredentials(ctx, cluster)
+	return updated, nil
 }
 
 // DeleteCluster removes a registration and attempts to remove its uploaded Secret, if any.
