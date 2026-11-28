@@ -53,11 +53,11 @@ func (r *Registry) DeleteWorkspace(ctx context.Context, caller clusterregistry.C
 
 // New creates an in-memory registry with workspace-scoped credential allowlists.
 // Nonempty allowlists or an upload namespace require in-cluster configuration.
-// The upload namespace must be dedicated to Naira-managed credentials.
+// An empty upload namespace disables uploads; otherwise it must be dedicated to Naira-managed credentials.
 // Restarts lose registrations, not the uploaded Secrets stored in Kubernetes.
-func New(credentialSecrets map[string][]string, uploadNamespace ...string) (*Registry, error) {
+func New(credentialSecrets map[string][]string, uploadNamespace string) (*Registry, error) {
 	var nairaSecrets corev1.SecretsGetter
-	if len(uploadNamespace) != 0 && uploadNamespace[0] != "" {
+	if uploadNamespace != "" {
 		var err error
 		nairaSecrets, err = newNairaSecretClient()
 		if err != nil {
@@ -75,22 +75,22 @@ func New(credentialSecrets map[string][]string, uploadNamespace ...string) (*Reg
 		}
 		break
 	}
-	registry, err := newRegistry(credentialSecrets, nairaSecrets, uploadNamespace...)
+	registry, err := newRegistry(credentialSecrets, nairaSecrets, uploadNamespace)
 	if err != nil {
 		return nil, fmt.Errorf("initialize cluster services: %w", err)
 	}
 	return registry, nil
 }
 
-func newRegistry(credentialSecrets map[string][]string, nairaSecrets corev1.SecretsGetter, uploadNamespace ...string) (*Registry, error) {
-	registry, err := registryWithStore(clusterregistry.NewMemoryStore(), credentialSecrets, nairaSecrets, uploadNamespace...)
+func newRegistry(credentialSecrets map[string][]string, nairaSecrets corev1.SecretsGetter, uploadNamespace string) (*Registry, error) {
+	registry, err := registryWithStore(clusterregistry.NewMemoryStore(), credentialSecrets, nairaSecrets, uploadNamespace)
 	if err != nil {
 		return nil, fmt.Errorf("configure in-memory registry: %w", err)
 	}
 	return registry, nil
 }
 
-func registryWithStore(store clusterregistry.Store, credentialSecrets map[string][]string, nairaSecrets corev1.SecretsGetter, uploadNamespace ...string) (*Registry, error) {
+func registryWithStore(store clusterregistry.Store, credentialSecrets map[string][]string, nairaSecrets corev1.SecretsGetter, uploadNamespace string) (*Registry, error) {
 	kubeconfigs, err := connectiontest.NewSecretKubeconfigSource(nairaSecrets, credentialSecrets)
 	if err != nil {
 		return nil, fmt.Errorf("configure cluster credentials: %w", err)
@@ -99,11 +99,11 @@ func registryWithStore(store clusterregistry.Store, credentialSecrets map[string
 	tester := connectiontest.NewKubernetesTester(kubeconfigs.LoadKubeconfig)
 	probe := tester.ProbeConnection
 	var uploads *UploadService
-	if len(uploadNamespace) != 0 && uploadNamespace[0] != "" {
+	if uploadNamespace != "" {
 		if nairaSecrets == nil {
 			return nil, fmt.Errorf("initialize uploaded credentials: %w", connectiontest.ErrManagedUnavailable)
 		}
-		managed := connectiontest.NewManagedKubeconfigStore(nairaSecrets.Secrets(uploadNamespace[0]))
+		managed := connectiontest.NewManagedKubeconfigStore(nairaSecrets.Secrets(uploadNamespace))
 		uploads = NewUploadService(registrations, store, managed)
 		policy := kubeaccess.TargetPolicy{BlockedEndpoints: []string{"https://kubernetes.default.svc"}}
 		if host := os.Getenv("KUBERNETES_SERVICE_HOST"); host != "" {

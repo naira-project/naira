@@ -31,7 +31,7 @@ func TestNewWithoutCredentials(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			registry, err := New(tt.credentials)
+			registry, err := New(tt.credentials, "")
 			require.NoError(t, err)
 			caller := clusterregistry.Caller{
 				Issuer:  "https://issuer.example.com",
@@ -59,7 +59,7 @@ func TestNewWithoutCredentials(t *testing.T) {
 			stored, err := registry.Registrations.GetCluster(t.Context(), caller, workspace, cluster.ID)
 			require.NoError(t, err)
 			assert.Equal(t, &result, stored.LastValidation)
-			fresh, err := New(tt.credentials)
+			fresh, err := New(tt.credentials, "")
 			require.NoError(t, err)
 			_, err = fresh.Registrations.ListClusters(t.Context(), caller, workspace)
 			require.ErrorIs(t, err, clusterregistry.ErrWorkspaceNotFound)
@@ -164,7 +164,7 @@ func TestNewRegistryErrors(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			registry, err := newRegistry(tt.credentials, nil)
+			registry, err := newRegistry(tt.credentials, nil, "")
 			require.ErrorContains(t, err, tt.message)
 			if tt.wantError != nil {
 				assert.ErrorIs(t, err, tt.wantError)
@@ -177,7 +177,7 @@ func TestNewRegistryErrors(t *testing.T) {
 func TestNewRequiresInClusterConfigWithCredentials(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "")
-	registry, err := New(map[string][]string{"workspace-a": {"naira/reader#kubeconfig"}})
+	registry, err := New(map[string][]string{"workspace-a": {"naira/reader#kubeconfig"}}, "")
 	require.ErrorIs(t, err, rest.ErrNotInCluster)
 	assert.ErrorContains(t, err, "create Naira's Secret client")
 	assert.ErrorContains(t, err, "load in-cluster configuration")

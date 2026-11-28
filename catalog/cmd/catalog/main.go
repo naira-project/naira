@@ -29,6 +29,10 @@ func main() {
 	if err != nil {
 		logger.Fatalf("invalid configuration: %v", err)
 	}
+	clusterRegistry, err := clusters.New(config.ClusterCredentialSecrets, config.ClusterCredentialNamespace)
+	if err != nil {
+		logger.Fatalf("failed to configure cluster registry: %v", err)
+	}
 
 	registeredPlugins, cleanup, err := pluginmanager.Register(config.Plugins, config.PluginConnectionTimeout, logger)
 	if err != nil {
@@ -47,10 +51,6 @@ func main() {
 		logger.Fatalf("failed to configure scheduler: %v", err)
 	}
 
-	clusterRegistry, err := clusters.New(config.ClusterCredentialSecrets, config.ClusterCredentialNamespace)
-	if err != nil {
-		logger.Fatalf("failed to configure cluster registry: %v", err)
-	}
 	router, err := httpapi.NewRouter(catalogService, runner, config.Plugins, logger, keycloak.Config{
 		Client: keycloakClient,
 		Realm:  config.KeycloakRealm,
