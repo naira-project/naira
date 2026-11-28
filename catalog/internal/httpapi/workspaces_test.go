@@ -117,13 +117,15 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 		body := strings.TrimSuffix(createBody, "}") + "," + field + "}"
 		assert.Equal(t, http.StatusBadRequest, request("alice", http.MethodPost, base+"/registrations", body).Code)
 	}
-	// Then a valid registration starts pending and never echoes its credential reference.
+	// Then a valid registration is saved even if its first connection test fails.
 	rec := request("alice", http.MethodPost, base+"/registrations", createBody)
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var registration registrationResource
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &registration))
 	assert.Equal(t, workspace.ID, registration.WorkspaceID)
-	assert.Equal(t, clusterregistry.ValidationPending, registration.ValidationStatus)
+	assert.Equal(t, clusterregistry.ValidationFailed, registration.ValidationStatus)
+	require.NotNil(t, registration.LastValidation)
+	assert.Equal(t, "CREDENTIAL_UNAVAILABLE", registration.LastValidation.Checks[0].Code)
 	assert.NotContains(t, rec.Body.String(), "private-reference")
 	assert.NotContains(t, rec.Body.String(), "credentialRef")
 	assert.NotContains(t, rec.Body.String(), `"kind"`)

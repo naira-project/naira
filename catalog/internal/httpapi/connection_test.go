@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +19,94 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type cancelAfterRegistrationBody struct {
+	*strings.Reader
+	cancel context.CancelFunc
+}
+
+func (r cancelAfterRegistrationBody) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if r.Reader.Len() == 0 {
+		r.cancel()
+	}
+	return n, err //nolint // Preserve io.EOF exactly, as required by io.Reader.
+}
+
+func TestRegistrationSurvivesClientDisconnect(t *testing.T) {
+	for _, when := range []string{"after reading the body", "during the probe"} {
+		t.Run(when, func(t *testing.T) {
+			testRegistrationDisconnect(t, when)
+		})
+	}
+}
+
+func testRegistrationDisconnect(t *testing.T, when string) {
+	t.Helper()
+	store := clusterregistry.NewMemoryStore()
+	registrations := clusterregistry.NewService(store)
+	caller := clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}
+	workspace, err := registrations.CreateWorkspace(t.Context(), caller, "Private workspace")
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	connectionTests := connectiontest.NewService(registrations, store, func(probeCtx context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
+		// Given a probe in progress, the registration is already visible and pending.
+		stored, err := store.GetCluster(probeCtx, cluster.Workspace, cluster.ID)
+		assert.NoError(t, err)
+		assert.Equal(t, clusterregistry.ValidationPending, stored.ValidationStatus)
+		assert.Nil(t, stored.LastValidation)
+		// When the client disconnects, the bounded probe and its eventual write can still finish.
+		if when == "during the probe" {
+			cancel()
+		}
+		_, bounded := probeCtx.Deadline()
+		assert.True(t, bounded)
+		assert.NoError(t, probeCtx.Err())
+		return clusterregistry.ValidationResult{
+			KubeSystemUID: "installation-a",
+			Checks: []clusterregistry.AccessCheck{{
+				Name:   "services",
+				Passed: true,
+				Code:   "OK",
+			}},
+		}
+	})
+	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{
+		Client: workspaceTokenDecoder{},
+		Issuer: testIssuer,
+	}, &clusters.Registry{
+		Registrations:   registrations,
+		ConnectionTests: connectionTests,
+	})
+	require.NoError(t, err)
+	path := "/v1/workspaces/" + workspace.ID + "/registrations"
+	body := strings.NewReader(`{
+		"name":"target",
+		"credentialRef":"approved-reference",
+		"kubernetes":{"apiEndpoint":"https://cluster.example.com"}
+	}`)
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, body)
+	if when == "after reading the body" {
+		req.Body = io.NopCloser(cancelAfterRegistrationBody{Reader: body, cancel: cancel})
+	}
+	req.Header.Set("Authorization", "Bearer alice")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	require.ErrorIs(t, ctx.Err(), context.Canceled)
+
+	// Then a later request still sees the saved registration and its completed validation.
+	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+	var created registrationResource
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+	assert.Equal(t, clusterregistry.ValidationReady, created.ValidationStatus)
+	assert.Equal(t, path+"/"+created.ID.String(), rec.Header().Get("Location"))
+	stored, err := registrations.GetCluster(t.Context(), caller, workspace.Workspace, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "installation-a", stored.Kubernetes.KubeSystemUID)
+	assert.Equal(t, clusterregistry.ValidationReady, stored.ValidationStatus)
+}
 
 func TestManualConnectionEndpoint(t *testing.T) {
 	// Given a saved registration, count probe calls to distinguish rejection from a completed check.

@@ -32,8 +32,17 @@ renaming is not supported.
 
 Open **Workspaces & Clusters** from Overview or the portal navigation. Create or
 select a workspace, add a cluster name, and paste or upload a kubeconfig. The API
-endpoint comes from the selected context. Saving validates configuration offline;
-use **Test connection** afterward to check TLS, identity and resource permissions.
+endpoint comes from the selected context. Invalid upload structure returns `400`
+without creating a registration. Otherwise the API saves the registration as
+PENDING before checking TLS, identity and resource permissions. The POST normally
+returns `201` with READY or FAILED and the report. A failed probe does not undo
+registration; use **Test connection** to try again.
+
+Once the authenticated request body has arrived, saving and testing have their
+own deadlines and continue if the browser disconnects. Reopen the workspace to
+see the saved registration. A test that could not be recorded leaves the
+registration available for a manual test. This does not make the in-memory store
+survive a Catalog restart.
 
 ```json
 {
@@ -129,9 +138,9 @@ is saved in memory and returned with the registration.
 
 To try the flow locally, start Naira using the [local development setup](../README.md#local-development).
 In **Workspaces & Clusters**, register a separate development cluster using a
-read-only kubeconfig whose endpoint is reachable from the catalog pod. Check that
-the saved registration starts as PENDING, then click **Test connection** and inspect
-the result. Rename the registration without uploading anything and verify that the
+read-only kubeconfig whose endpoint is reachable from the catalog pod. Inspect
+the initial report and use **Test connection** to run it again. Rename the
+registration without uploading anything and verify that the
 result stays visible. Replacing the kubeconfig of a verified installation should
 keep it READY if the replacement can access the same installation.
 
@@ -168,7 +177,7 @@ kind, kubectl, Python 3 and the project's Go version. It creates two disposable
 kind clusters with isolated temporary kubeconfigs and removes both on exit. It
 does not use or change the active kubeconfig. The test runs the Catalog HTTP API
 with in-memory metadata and a fake Naira-side Secret store; the target API and RBAC
-checks are real. It verifies PENDING → READY, private workspace access, accepted
+checks are real. It verifies READY on registration, private workspace access, accepted
 rotation within a cluster, and rejected rotation to another cluster or to a
 credential without Service read permissions. Restart persistence is not covered.
 
@@ -271,8 +280,7 @@ plugin gRPC or `Collect`.
 - Uploaded Secret values survive a backend restart, but the in-memory registration
   pointing to them does not. They are not automatically recovered or garbage-collected.
   Helm uninstall removes the dedicated credentials namespace and its contents.
-- Saving performs structural validation only; new registrations remain PENDING
-  until a manual test passes. Tests do not schedule discovery or import resources.
+- Connection checks do not schedule discovery or import resources.
 - Existing catalog graph, plugin operations and schedules are **not workspace
   scoped** and do not consume these registrations. This feature is not yet
   end-to-end tenant isolation for discovered data.

@@ -155,7 +155,7 @@ export function ClusterRegistrationForm({ registration, busy, onSave, onCancel }
       {error && <p role="alert">{error}</p>}
       <div className="flex gap-2">
         <Button type="submit" disabled={busy || reading || !name.trim()}>
-          {busy ? 'Saving…' : 'Save cluster'}
+          {busy ? 'Saving and checking connection…' : 'Save cluster'}
         </Button>
         <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
           Cancel

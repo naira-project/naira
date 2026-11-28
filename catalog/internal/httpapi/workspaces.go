@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"time"
 
@@ -19,7 +21,7 @@ import (
 
 var errInvalidManagementRequest = errors.New("invalid request")
 
-func registerWorkspaceRoutes(router chi.Router, registry *clusters.Registry) {
+func registerWorkspaceRoutes(router chi.Router, registry *clusters.Registry, logger *log.Logger) {
 	registrations := registry.Registrations
 	router.Get("/workspaces", newListWorkspacesHandler(registrations))
 	router.Post("/workspaces", newCreateWorkspaceHandler(registrations))
@@ -28,7 +30,7 @@ func registerWorkspaceRoutes(router chi.Router, registry *clusters.Registry) {
 		r.Get("/", newGetWorkspaceHandler(registrations))
 		r.Delete("/", newDeleteWorkspaceHandler(registry))
 		r.Get("/registrations", newListRegistrationsHandler(registrations))
-		r.Post("/registrations", newCreateRegistrationHandler(registry))
+		r.Post("/registrations", newCreateRegistrationHandler(registry, logger))
 		r.Get("/registrations/{registrationID}", newGetRegistrationHandler(registrations))
 		r.Post("/registrations/{registrationID}:test", newTestClusterConnectionHandler(registry.ConnectionTests))
 		r.Put("/registrations/{registrationID}", newUpdateRegistrationHandler(registry))
@@ -244,47 +246,70 @@ func newListRegistrationsHandler(clusterService *clusterregistry.Service) http.H
 	})
 }
 
-// newCreateRegistrationHandler creates a cluster registration without testing the connection.
-func newCreateRegistrationHandler(registry *clusters.Registry) http.HandlerFunc {
+// newCreateRegistrationHandler saves a pending registration before testing its connection.
+func newCreateRegistrationHandler(registry *clusters.Registry, logger *log.Logger) http.HandlerFunc {
 	return managementHandler(func(w http.ResponseWriter, r *http.Request) error {
 		var input registrationRequest
 		if err := decodeManagementRequest(w, r, &input); err != nil {
 			return fmt.Errorf("decode registration: %w", err)
 		}
-		if input.Kubeconfig != "" {
-			if input.CredentialRef != "" || input.Kubernetes.APIEndpoint != "" {
-				return fmt.Errorf("conflicting credential fields: %w", errInvalidManagementRequest)
-			}
-			if registry.Uploads == nil {
-				return fmt.Errorf("initialize uploads: %w", connectiontest.ErrManagedUnavailable)
-			}
-			data := []byte(input.Kubeconfig)
-			input.Kubeconfig = ""
-			defer clear(data)
-			registration, err := registry.Uploads.CreateClusterWithKubeconfig(r.Context(), requestCaller(r), clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}, input.Name, data, input.Kubernetes.Context)
-			if err != nil {
-				return fmt.Errorf("register uploaded cluster: %w", err)
-			}
-			w.Header().Set("Location", "/v1/workspaces/"+registration.Workspace.ID+"/registrations/"+registration.ID.String())
-			writeJSON(w, http.StatusCreated, registrationResponse(registration))
-			return nil
-		}
-		if connectiontest.IsManagedReference(input.CredentialRef) {
-			return fmt.Errorf("managed references are not accepted: %w", errInvalidManagementRequest)
-		}
-		registration, err := registry.Registrations.CreateCluster(r.Context(), requestCaller(r), clusterregistry.CreateParams{
-			Workspace:     clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")},
-			Name:          input.Name,
-			CredentialRef: input.CredentialRef,
-			Kubernetes:    connectionParams(input.Kubernetes),
-		})
+		caller := requestCaller(r)
+		workspace := clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}
+		// Once the authenticated body has arrived, finish saving even if the client disconnects.
+		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+		defer cancel()
+		registration, err := saveNewRegistration(saveCtx, registry, caller, workspace, input)
+		cancel()
+		input.Kubeconfig = ""
 		if err != nil {
 			return fmt.Errorf("create registration: %w", err)
+		}
+		// Keep the probe and its write independent of the client, but bounded. Failure
+		// after creation must not turn this into an error that invites a duplicate POST.
+		testCtx, stop := context.WithTimeout(context.WithoutCancel(r.Context()), 35*time.Second)
+		defer stop()
+		if err := registry.ConnectionTests.TestInitialConnection(testCtx, registration); err != nil &&
+			!errors.Is(err, connectiontest.ErrUnavailable) && logger != nil {
+			logger.Printf("initial connection test not recorded for registration %s: %v", registration.ID, err)
+		}
+		if current, err := registry.Registrations.GetCluster(testCtx, caller, workspace, registration.ID); err == nil {
+			registration = current
 		}
 		w.Header().Set("Location", "/v1/workspaces/"+registration.Workspace.ID+"/registrations/"+registration.ID.String())
 		writeJSON(w, http.StatusCreated, registrationResponse(registration))
 		return nil
 	})
+}
+
+func saveNewRegistration(ctx context.Context, registry *clusters.Registry, caller clusterregistry.Caller, workspace clusterregistry.Workspace, input registrationRequest) (clusterregistry.Cluster, error) {
+	if input.Kubeconfig != "" {
+		if input.CredentialRef != "" || input.Kubernetes.APIEndpoint != "" {
+			return clusterregistry.Cluster{}, fmt.Errorf("conflicting credential fields: %w", errInvalidManagementRequest)
+		}
+		if registry.Uploads == nil {
+			return clusterregistry.Cluster{}, fmt.Errorf("initialize uploads: %w", connectiontest.ErrManagedUnavailable)
+		}
+		data := []byte(input.Kubeconfig)
+		defer clear(data)
+		registration, err := registry.Uploads.CreateClusterWithKubeconfig(ctx, caller, workspace, input.Name, data, input.Kubernetes.Context)
+		if err != nil {
+			return clusterregistry.Cluster{}, fmt.Errorf("register uploaded cluster: %w", err)
+		}
+		return registration, nil
+	}
+	if connectiontest.IsManagedReference(input.CredentialRef) {
+		return clusterregistry.Cluster{}, fmt.Errorf("managed references are not accepted: %w", errInvalidManagementRequest)
+	}
+	registration, err := registry.Registrations.CreateCluster(ctx, caller, clusterregistry.CreateParams{
+		Name:          input.Name,
+		Workspace:     workspace,
+		CredentialRef: input.CredentialRef,
+		Kubernetes:    connectionParams(input.Kubernetes),
+	})
+	if err != nil {
+		return clusterregistry.Cluster{}, fmt.Errorf("register operator-managed cluster: %w", err)
+	}
+	return registration, nil
 }
 
 // newGetRegistrationHandler returns one cluster registration without credential references.
