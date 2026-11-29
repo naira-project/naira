@@ -58,6 +58,11 @@ catalog:
                 owner: ml-platform
                 rationale: >
                   Default general-purpose model; served through the central gateway.
+                catalog_refs:            # optional; matched against catalog nodes
+                  # "sonnet" covers both naming schemes: idp-claude-sonnet
+                  # (LiteLLM) and anthropic.claude-3-5-sonnet-... (Bedrock).
+                  - match: sonnet
+                    kinds: [model, inference_endpoint]
               - id: react-agents
                 name: ReAct Agents
                 quadrant: agentic
