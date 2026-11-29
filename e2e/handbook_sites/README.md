@@ -49,26 +49,9 @@ values name a placeholder digest and `create-environment.sh` swaps it for the
 image it loaded. Everything else, including the Envoy config, is what the chart
 renders.
 
-The seed Job waits until both handbooks answer behind the gateway: the gateway is
-ready when it listens, but its health checks need a first round before it
-routes.
-
-## What the tests assert
-
-`assert/assert_test.go`, run with `go test -tags e2e`:
-
-- `TestWithoutSessionTheHandbookAsksToSignIn`: a request without a cookie gets a 401
-  page that redirects to the handbook's sign-in page and shows none of the handbook.
-- `TestOnlyTheSignInPageIsOpen`: the sign-in page is open, `naira-handbook.json` is not.
-- `TestSessionOpensTheHandbook`: a real Keycloak token opens a session whose cookie
-  has no `Domain`, and the cookie opens the handbook.
-- `TestTokenIsAcceptedOnlyAsSessionCookie`: a token in `Authorization`, in
-  `x-naira-token` on another path or broken is refused.
-- `TestUnknownHostIsNotFound`: a host that is no handbook's gets a 404.
-- `TestStoppedHandbookShowsDegradedPageAndOthersKeepWorking`: with `handbook-starter-two`
-  scaled to 0 it shows the degraded page and `starter` keeps answering.
-- `TestPortalListsTheHandbooksInOrder`: `/rest/config` of the portal lists the handbooks
-  in the Docs group after the portal pages, the primary first.
+The tests wait in `TestMain` until both handbooks answer behind the gateway: the
+gateway is ready when it listens, but its health checks need a first round before
+it routes.
 
 ## Manual checks
 
@@ -88,7 +71,6 @@ result in the PR:
 not vendored. The script runs `helm dependency build deploy/charts/naira` when
 `charts/` has no archive, which needs network.
 
-**`handbook/starter/Dockerfile` not found**: the starter has to be in the checkout.
-
 **Tests fail with 503 right after setup**: the gateway has not seen the handbooks
-healthy yet. The seed Job waits for that; check `kubectl -n "$NS" logs job/seed-$NS`.
+healthy yet. `TestMain` waits up to 3 minutes for that; check the gateway logs with
+`kubectl -n "$NS" logs deploy/handbook-gateway`.

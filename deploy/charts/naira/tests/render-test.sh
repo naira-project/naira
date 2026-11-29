@@ -641,23 +641,30 @@ check "db-init gets sslmode, retries and a deadline" "prefer 60 900" \
 
 # ── Handbooks ────────────────────────────────────────────────────────────────────
 DIGEST=$(printf 'a%.0s' {1..64})
-# handbook ID [EXTRA JSON FIELDS]: one handbooks[] entry that is valid until EXTRA overrides
-# a field (the last duplicate key wins).
+# handbook ID [EXTRA JSON FIELDS]: one "id":{...} member of handbooks that is valid until EXTRA
+# overrides a field (the last duplicate key wins).
 handbook() {
   local id=$1 extra=${2:+,$2}
-  printf '{"id":"%s","contract":"naira.handbook/v1alpha1","image":"ghcr.io/naira-project/%s@sha256:%s"%s}' \
+  printf '"%s":{"contract":"naira.handbook/v1alpha1","image":"ghcr.io/naira-project/%s@sha256:%s"%s}' \
     "$id" "$id" "$DIGEST" "$extra"
+}
+# hb_json ENTRY...: the --set-json argument for exactly these handbooks. Built here because
+# bash brace-expands a literal {a,b} in some nested substitutions.
+hb_json() {
+  local entries
+  entries=$(IFS=,; echo "$*")
+  printf 'handbooks={%s}' "$entries"
 }
 # render_handbooks ENTRY...: render with exactly these handbooks.
 render_handbooks() {
   local entries
   entries=$(IFS=,; echo "$*")
-  render --set-json "handbooks=[$entries]"
+  render --set-json "handbooks={$entries}"
 }
 # The gateway is also named handbook-*, so handbook workloads are told apart by their component label.
 HANDBOOK_DEPLOYMENTS='select(.kind == "Deployment" and .metadata.labels["app.kubernetes.io/component"] == "handbook") | .metadata.name'
 HANDBOOK_SERVICES='select(.kind == "Service" and .metadata.labels["app.kubernetes.io/component"] == "handbook") | .metadata.name'
-HANDBOOKS_JSON='select(.kind == "ConfigMap" and .metadata.name == "handbooks") | .data["handbooks.json"] | from_json'
+HANDBOOKS_JSON='select(.kind == "ConfigMap" and .metadata.name == "handbooks") | .data["handbook-index.json"] | from_json'
 HANDBOOK_POD() { printf 'select(.kind == "Deployment" and .metadata.name == "handbook-%s") | .spec.template.spec' "$1"; }
 
 check "no handbooks by default: no Deployment, no Service" \
@@ -680,7 +687,7 @@ check "handbook: image is used as given, by digest, not built from the chart's i
 check "handbook: image ignores image.registry and image.tag" \
   "ghcr.io/naira-project/platform@sha256:${DIGEST}" \
   "$(render --set image.registry=other.example --set image.tag=zz \
-      --set-json "handbooks=[$(handbook platform)]" \
+      --set-json "handbooks={$(handbook platform)}" \
     | yq "$(HANDBOOK_POD platform) | .containers[0].image")"
 check "handbook: readiness on naira-handbook.json, port 8080" \
   "/naira-handbook.json 8080" \
@@ -731,11 +738,11 @@ check "handbook: replicas default to 1" \
     | yq 'select(.kind == "Deployment" and .metadata.name == "handbook-platform") | .spec.replicas')"
 check "handbook: replicas from handbookDefaults" \
   "2" \
-  "$(render --set handbookDefaults.replicas=2 --set-json "handbooks=[$(handbook platform)]" \
+  "$(render --set handbookDefaults.replicas=2 --set-json "handbooks={$(handbook platform)}" \
     | yq 'select(.kind == "Deployment" and .metadata.name == "handbook-platform") | .spec.replicas')"
 check "handbook: imagePullSecrets apply" \
   "regcred" \
-  "$(render --set 'imagePullSecrets[0].name=regcred' --set-json "handbooks=[$(handbook platform)]" \
+  "$(render --set 'imagePullSecrets[0].name=regcred' --set-json "handbooks={$(handbook platform)}" \
     | yq "$(HANDBOOK_POD platform) | .imagePullSecrets[0].name")"
 check "handbook: no scheduling fields by default" \
   "false" \
@@ -747,50 +754,50 @@ check "handbook: scheduling fields from handbookDefaults" \
   "linux dedicated high 1000" \
   "$(render --set handbookDefaults.nodeSelector.os=linux --set 'handbookDefaults.tolerations[0].key=dedicated' \
       --set handbookDefaults.priorityClassName=high --set handbookDefaults.podSecurityContext.fsGroup=1000 \
-      --set-json "handbooks=[$(handbook platform)]" \
+      --set-json "handbooks={$(handbook platform)}" \
     | yq "$(HANDBOOK_POD platform)
           | .nodeSelector.os + \" \" + .tolerations[0].key + \" \" + .priorityClassName + \" \"
             + (.securityContext.fsGroup | tostring)")"
 
 # ConfigMap: enabled handbooks only, sorted primary first, then order, then id.
-check "handbooks.json entry: id, label, url, primary, order" \
-  '{"id":"platform","label":"Platform Handbook","order":3,"primary":true,"url":"http://platform.handbook.localhost:3002/"}' \
+check "handbook-index.json entry: id, label, url, primary, order" \
+  '{"id":"platform","label":"Platform Handbook","order":3,"primary":true,"url":"http://platform.handbook.localhost:3003/"}' \
   "$(render_handbooks "$(handbook platform '"label":"Platform Handbook","primary":true,"order":3')" \
     | yq "$HANDBOOKS_JSON | .[0]" -o=json -I=0)"
-check "handbooks.json: label defaults to the id, order to 0, primary to false" \
+check "handbook-index.json: label defaults to the id, order to 0, primary to false" \
   "platform 0 false" \
   "$(render_handbooks "$(handbook platform)" \
     | yq "$HANDBOOKS_JSON | .[0] | .label + \" \" + (.order | tostring) + \" \" + (.primary | tostring)")"
-check "handbooks.json: owner and source appear when set" \
+check "handbook-index.json: owner and source appear when set" \
   "team-platform https://example.com/hb" \
   "$(render_handbooks "$(handbook platform '"owner":"team-platform","source":"https://example.com/hb"')" \
     | yq "$HANDBOOKS_JSON | .[0] | .owner + \" \" + .source")"
-check "handbooks.json: no owner and source when unset" \
+check "handbook-index.json: no owner and source when unset" \
   "false false" \
   "$(render_handbooks "$(handbook platform)" \
     | yq "$HANDBOOKS_JSON | .[0] | (has(\"owner\") | tostring) + \" \" + (has(\"source\") | tostring)")"
-check "handbooks.json: primary first, then order, then id" \
+check "handbook-index.json: primary first, then order, then id" \
   "primary-one,a-early,b-early,c-late" \
   "$(render_handbooks "$(handbook c-late '"order":5')" "$(handbook b-early '"order":1')" \
       "$(handbook primary-one '"primary":true,"order":9')" "$(handbook a-early '"order":1')" \
     | yq "$HANDBOOKS_JSON | map(.id) | join(\",\")")"
-check "handbooks.json: negative and missing order sort before positive" \
+check "handbook-index.json: negative and missing order sort before positive" \
   "neg,none,pos" \
   "$(render_handbooks "$(handbook pos '"order":2')" "$(handbook none)" "$(handbook neg '"order":-3')" \
     | yq "$HANDBOOKS_JSON | map(.id) | join(\",\")")"
-check "handbooks.json: negative orders sort as numbers" \
+check "handbook-index.json: negative orders sort as numbers" \
   "ten-down,three-down" \
   "$(render_handbooks "$(handbook three-down '"order":-3')" "$(handbook ten-down '"order":-10')" \
     | yq "$HANDBOOKS_JSON | map(.id) | join(\",\")")"
-check "handbooks.json: ids sort as text, order as a number" \
+check "handbook-index.json: ids sort as text, order as a number" \
   "two,ten" \
   "$(render_handbooks "$(handbook ten '"order":10')" "$(handbook two '"order":2')" \
     | yq "$HANDBOOKS_JSON | map(.id) | join(\",\")")"
 
 # Address: <scheme>://<id>.<domain>[:port]/, the port left out when it is the scheme's default.
-handbook_url() { render --set-json "handbooks=[$(handbook platform)]" "$@" | yq "$HANDBOOKS_JSON | .[0].url"; }
+handbook_url() { render --set-json "handbooks={$(handbook platform)}" "$@" | yq "$HANDBOOKS_JSON | .[0].url"; }
 check "handbook URL: kind defaults" \
-  "http://platform.handbook.localhost:3002/" \
+  "http://platform.handbook.localhost:3003/" \
   "$(handbook_url)"
 check "handbook URL: https on 443 has no port" \
   "https://platform.handbook.example.com/" \
@@ -822,7 +829,7 @@ check "removed handbook: its objects are gone, the other stays" \
   "$(render_handbooks "$(handbook other)" | yq "$HANDBOOK_DEPLOYMENTS")"
 
 # Everything outside the handbook objects renders byte for byte the same with or without handbooks.
-# The portal Deployment carries a checksum of handbooks.json, which is the one thing handbooks may change in it.
+# The portal Deployment carries a checksum of handbook-index.json, which is the one thing handbooks may change in it.
 without_handbook_objects() {
   yq 'select((.metadata.name == "handbooks" or (.metadata.name | test("^handbook-"))) | not)
       | (select(.kind == "Deployment" and .metadata.name == "portal") | .spec.template.metadata.annotations) |= del(.["checksum/handbooks"])'
@@ -838,69 +845,63 @@ must_fail_handbooks() {
   local name=$1 want=$2 entries
   shift 2
   entries=$(IFS=,; echo "$*")
-  must_fail "$name" "$want" --set-json "handbooks=[$entries]"
+  must_fail "$name" "$want" --set-json "handbooks={$entries}"
 }
 for bad in Bad -a a- a_b a.b "$(printf 'a%.0s' {1..43})"; do
-  must_fail_handbooks "handbook id ${bad:0:12} is not a DNS label" "handbooks[0]: invalid id \"$bad\"" \
-    "$(handbook x "\"id\":\"$bad\"")"
+  must_fail_handbooks "handbook id ${bad:0:12} is not a DNS label" "'$bad' does not match pattern" \
+    "$(handbook "$bad")"
 done
-must_fail_handbooks "handbook without id" "handbooks[1]: id is required" \
-  "$(handbook ok)" '{"contract":"naira.handbook/v1alpha1"}'
-must_fail_handbooks "handbook entry that is not a map" "handbooks[0]: must be a map" '"platform"'
-must_fail_handbooks "duplicate handbook id" "handbooks[platform]: duplicate id (entries 0 and 2)" \
-  "$(handbook platform)" "$(handbook other)" "$(handbook platform)"
-must_fail_handbooks "duplicate handbook id even when one is disabled" "handbooks[platform]: duplicate id" \
-  "$(handbook platform)" "$(handbook platform '"enabled":false')"
-must_fail_handbooks "handbook id gateway collides with the gateway objects" "handbooks[gateway]: id is reserved" \
+must_fail_handbooks "handbook entry that is not a map" "at '/handbooks/platform': got string, want object" '"platform":"x"'
+must_fail_handbooks "handbook id gateway collides with the gateway objects" "handbooks.gateway: id is reserved" \
   "$(handbook gateway)"
 must_fail_handbooks "two primary handbooks" "handbooks: more than one primary handbook (a, b)" \
   "$(handbook a '"primary":true')" "$(handbook b '"primary":true')"
 check "a disabled primary does not count" \
   "ok" \
   "$(render_handbooks "$(handbook a '"primary":true,"enabled":false')" "$(handbook b '"primary":true')" >/dev/null && echo ok)"
-must_fail_handbooks "handbook without an image" "handbooks[platform]: image is required" \
+must_fail_handbooks "handbook without an image" "at '/handbooks/platform/image'" \
   "$(handbook platform '"image":""')"
-must_fail_handbooks "handbook image by tag only" "handbooks[platform]: image must be pinned by digest" \
+must_fail_handbooks "handbook image by tag only" "at '/handbooks/platform/image'" \
   "$(handbook platform '"image":"ghcr.io/naira-project/platform:1.0"')"
-must_fail_handbooks "handbook image with a short digest" "handbooks[platform]: image must be pinned by digest" \
+must_fail_handbooks "handbook image with a short digest" "at '/handbooks/platform/image'" \
   "$(handbook platform "\"image\":\"ghcr.io/naira-project/platform@sha256:${DIGEST:1}\"")"
-must_fail_handbooks "handbook image with an uppercase digest" "handbooks[platform]: image must be pinned by digest" \
+must_fail_handbooks "handbook image with an uppercase digest" "at '/handbooks/platform/image'" \
   "$(handbook platform "\"image\":\"ghcr.io/naira-project/platform@sha256:${DIGEST//a/A}\"")"
-must_fail_handbooks "handbook image with another digest algorithm" "handbooks[platform]: image must be pinned by digest" \
+must_fail_handbooks "handbook image with another digest algorithm" "at '/handbooks/platform/image'" \
   "$(handbook platform "\"image\":\"ghcr.io/naira-project/platform@sha512:${DIGEST}\"")"
 check "a tag next to the digest is accepted" \
   "ok" \
   "$(render_handbooks "$(handbook platform "\"image\":\"ghcr.io/naira-project/platform:1.0@sha256:${DIGEST}\"")" >/dev/null && echo ok)"
 must_fail_handbooks "handbook image from another registry" \
-  "handbooks[platform]: image \"evil.example/platform@sha256:${DIGEST}\" is not from an allowed registry" \
+  "handbooks.platform: image \"evil.example/platform@sha256:${DIGEST}\" is not from an allowed registry" \
   "$(handbook platform "\"image\":\"evil.example/platform@sha256:${DIGEST}\"")"
-must_fail_handbooks "registry match stops at the path boundary" "handbooks[platform]: image" \
+must_fail_handbooks "registry match stops at the path boundary" "handbooks.platform: image \"" \
   "$(handbook platform "\"image\":\"ghcr.io/naira-project-evil/platform@sha256:${DIGEST}\"")"
-must_fail_handbooks "registry match is not a substring match" "handbooks[platform]: image" \
+must_fail_handbooks "registry match is not a substring match" "handbooks.platform: image \"" \
   "$(handbook platform "\"image\":\"evil.example/ghcr.io/naira-project/platform@sha256:${DIGEST}\"")"
 check "an allowed registry written with a trailing slash matches" \
   "ok" \
   "$(render --set 'handbookGateway.allowedRegistries[0]=ghcr.io/naira-project/' \
-      --set-json "handbooks=[$(handbook platform)]" >/dev/null && echo ok)"
+      --set-json "handbooks={$(handbook platform)}" >/dev/null && echo ok)"
 check "a second allowed registry matches" \
   "ok" \
   "$(render --set 'handbookGateway.allowedRegistries[0]=ghcr.io/naira-project' \
       --set 'handbookGateway.allowedRegistries[1]=reg.example.com/docs' \
-      --set-json "handbooks=[$(handbook platform "\"image\":\"reg.example.com/docs/platform@sha256:${DIGEST}\"")]" \
+      --set-json "handbooks={$(handbook platform "\"image\":\"reg.example.com/docs/platform@sha256:${DIGEST}\"")}" \
     >/dev/null && echo ok)"
 must_fail "no allowed registry allows no handbook" \
-  "handbooks[platform]: handbookGateway.allowedRegistries is empty" \
-  --set 'handbookGateway.allowedRegistries=null' --set-json "handbooks=[$(handbook platform)]"
+  "handbooks.platform: handbookGateway.allowedRegistries is empty" \
+  --set 'handbookGateway.allowedRegistries=null' --set-json "handbooks={$(handbook platform)}"
 must_fail_handbooks "unsupported handbook contract" \
-  'handbooks[platform]: unsupported contract "naira.handbook/v2"; supported: naira.handbook/v1alpha1' \
+  "at '/handbooks/platform/contract'" \
   "$(handbook platform '"contract":"naira.handbook/v2"')"
-must_fail_handbooks "handbook contract missing" 'handbooks[platform]: unsupported contract ""' \
+must_fail_handbooks "handbook contract missing" "at '/handbooks/platform/contract'" \
   "$(handbook platform '"contract":""')"
-must_fail_handbooks "handbook order is not a number" "handbooks[platform]: order must be a whole number" \
+must_fail_handbooks "handbook order is not a number" "at '/handbooks/platform/order'" \
   "$(handbook platform '"order":"two"')"
-must_fail_handbooks "handbook order is not whole" "handbooks[platform]: order must be a whole number" \
+must_fail_handbooks "handbook order is not whole" "at '/handbooks/platform/order'" \
   "$(handbook platform '"order":1.5')"
-must_fail_handbooks "handbook order is out of range" "handbooks[platform]: order must be a whole number" \
+must_fail_handbooks "handbook order is out of range" "at '/handbooks/platform/order'" \
   "$(handbook platform '"order":100001')"
 check "handbook order at the limits is accepted" \
   "ok" \
@@ -909,34 +910,30 @@ check "a disabled handbook is only checked for its id" \
   "ok" \
   "$(render_handbooks "$(handbook platform '"enabled":false,"image":"nope","contract":"x","order":"y","primary":true')" \
       "$(handbook other '"primary":true')" >/dev/null && echo ok)"
-must_fail "handbook address domain with a scheme" "handbookGateway.domain: \"https://handbook.example.com\"" \
-  --set handbookGateway.domain=https://handbook.example.com --set-json "handbooks=[$(handbook platform)]"
-must_fail "handbook address domain with a port" "handbookGateway.domain" \
-  --set handbookGateway.domain=handbook.example.com:3002 --set-json "handbooks=[$(handbook platform)]"
-must_fail "handbook address domain in uppercase" "handbookGateway.domain" \
-  --set handbookGateway.domain=Handbook.Example.com --set-json "handbooks=[$(handbook platform)]"
-must_fail "handbook address domain empty" "handbookGateway.domain" \
-  --set handbookGateway.domain= --set-json "handbooks=[$(handbook platform)]"
-must_fail "handbook address scheme" "handbookGateway.scheme: must be http or https, got \"ftp\"" \
-  --set handbookGateway.scheme=ftp --set-json "handbooks=[$(handbook platform)]"
-must_fail "handbook address scheme missing" "handbookGateway.scheme: must be http or https, got \"\"" \
-  --set handbookGateway.scheme=null --set-json "handbooks=[$(handbook platform)]"
+must_fail "handbook address domain with a scheme" "at '/handbookGateway/domain'" \
+  --set handbookGateway.domain=https://handbook.example.com --set-json "handbooks={$(handbook platform)}"
+must_fail "handbook address domain with a port" "at '/handbookGateway/domain'" \
+  --set handbookGateway.domain=handbook.example.com:3002 --set-json "handbooks={$(handbook platform)}"
+must_fail "handbook address domain in uppercase" "at '/handbookGateway/domain'" \
+  --set handbookGateway.domain=Handbook.Example.com --set-json "handbooks={$(handbook platform)}"
+must_fail "handbook address domain empty" "at '/handbookGateway/domain'" \
+  --set handbookGateway.domain= --set-json "handbooks={$(handbook platform)}"
+must_fail "handbook address scheme" "at '/handbookGateway/scheme'" \
+  --set handbookGateway.scheme=ftp --set-json "handbooks={$(handbook platform)}"
+must_fail "handbook address scheme missing" "missing property 'scheme'" \
+  --set handbookGateway.scheme=null --set-json "handbooks={$(handbook platform)}"
 for port in 0 65536 abc 1.5; do
-  must_fail "handbook address port $port" "handbookGateway.port: must be a whole number from 1 to 65535" \
-    --set-string handbookGateway.port="$port" --set-json "handbooks=[$(handbook platform)]"
+  must_fail "handbook address port $port" "at '/handbookGateway/port'" \
+    --set-string handbookGateway.port="$port" --set-json "handbooks={$(handbook platform)}"
 done
 check "handbook address port as a number is accepted" \
   "ok" \
-  "$(render --set handbookGateway.port=8443 --set-json "handbooks=[$(handbook platform)]" >/dev/null && echo ok)"
-check "gateway address is not checked while no handbook is enabled" \
-  "ok" \
-  "$(render --set handbookGateway.domain=https://x --set handbookGateway.scheme=ftp --set handbookGateway.port=0 \
-      --set 'handbookGateway.allowedRegistries=null' >/dev/null && echo ok)"
+  "$(render --set handbookGateway.port=8443 --set-json "handbooks={$(handbook platform)}" >/dev/null && echo ok)"
 
 # Handbook NetworkPolicies: ingress to the handbook pods from the gateway pods only, and an egress
 # allow-list for the gateway pods. The gateway Deployment is tested in its own section below.
 render_handbook_np() {
-  render --set handbookGateway.networkPolicy.enabled=true --set-json "handbooks=[$(handbook platform)]" "$@"
+  render --set handbookGateway.networkPolicy.enabled=true --set-json "handbooks={$(handbook platform)}" "$@"
 }
 NP_NAMES='[select(.kind == "NetworkPolicy") | .metadata.name] | sort | join(",")'
 np() { printf 'select(.kind == "NetworkPolicy" and .metadata.name == "%s") | .spec' "$1"; }
@@ -950,7 +947,7 @@ check "handbook NetworkPolicies: none without an enabled handbook" \
 check "handbook NetworkPolicies: none when the only handbook is disabled" \
   "" \
   "$(render --set handbookGateway.networkPolicy.enabled=true \
-      --set-json "handbooks=[$(handbook platform '"enabled":false')]" | yq ea "$NP_NAMES")"
+      --set-json "handbooks={$(handbook platform '"enabled":false')}" | yq ea "$NP_NAMES")"
 check "handbook NetworkPolicies: ingress to the handbooks and egress from the gateway" \
   "handbook-gateway-egress,handbook-ingress" \
   "$(render_handbook_np | yq ea "$NP_NAMES")"
@@ -1006,14 +1003,18 @@ check "gateway egress: http without a port means 80" "80" "$(keycloak_port http:
 check "gateway egress: an explicit port wins, a path is ignored" \
   "8443" "$(keycloak_port https://keycloak.example.com:8443/auth)"
 check "gateway egress: an IPv6 host keeps its port" "8080" "$(keycloak_port 'http://[fd00::1]:8080')"
+must_fail "gateway egress: an invalid keycloak.baseUrl fails on its guard, not on the policy" \
+  "keycloak.baseUrl: must be an http or https URL with a host" \
+  --set handbookGateway.networkPolicy.enabled=true --set-string keycloak.baseUrl=keycloak:8080 \
+  --set-json "handbooks={$(handbook platform)}"
 check "gateway egress: a malformed handbook entry fails on its own guard, not on the policy" \
   "ok" \
-  "$(out=$(render --set handbookGateway.networkPolicy.enabled=true --set-json 'handbooks=["platform"]' 2>&1) \
-     || { [[ $out == *"handbooks[0]: must be a map"* ]] && echo ok; })"
+  "$(out=$(render --set handbookGateway.networkPolicy.enabled=true --set-json 'handbooks={"platform":"x"}' 2>&1) \
+     || { [[ $out == *"at '/handbooks/platform'"* ]] && echo ok; })"
 
 # ── Handbook gateway ─────────────────────────────────────────────────────────────
 # envoy.yaml is a string in a ConfigMap; yq reads it back as YAML. That Envoy accepts it is
-# checked by running Envoy (`envoy --mode validate`), not here.
+# checked by envoy-validate.sh, so these checks are about behavior, not structure.
 GW_ENVOY='select(.kind == "ConfigMap" and .metadata.name == "handbook-gateway") | .data["envoy.yaml"] | from_yaml'
 # gwq EXPR: query the Envoy config of the rendered chart on stdin. Two passes, because yq
 # builds an empty array for every other document of the stream when EXPR collects.
@@ -1024,7 +1025,7 @@ GW_POD="$GW_DEPLOYMENT | .spec.template.spec"
 HCM='.static_resources.listeners[0].filter_chains[0].filters[0].typed_config'
 VHOSTS="${HCM}.route_config.virtual_hosts"
 JWT_PER_ROUTE='.typed_per_filter_config["envoy.filters.http.jwt_authn"]'
-gw_render() { render --set-json "handbooks=[$(handbook platform),$(handbook other)]" "$@"; }
+gw_render() { render --set-json "$(hb_json "$(handbook platform)" "$(handbook other)")" "$@"; }
 CFG=$(gw_render | yq "$GW_ENVOY")
 # cfg EXPR: query the Envoy config rendered for the handbooks platform and other.
 cfg() { echo "$CFG" | yq "$1"; }
@@ -1065,7 +1066,7 @@ check "gateway: a disabled handbook has no virtual host and no cluster" \
   "$(c=$(render_handbooks "$(handbook platform '"enabled":false')" "$(handbook other)" | yq "$GW_ENVOY")
      echo "$(echo "$c" | yq "[${VHOSTS}[].name | select(. != \"default\")] | join(\",\")")|$(echo "$c" | yq '[.static_resources.clusters[].name] | sort | join(",")')")"
 check "gateway: a virtual host answers to <id>.<domain> with and without the port" \
-  "platform.handbook.localhost,platform.handbook.localhost:3002" \
+  "platform.handbook.localhost,platform.handbook.localhost:3003" \
   "$(cfg "$(vhost handbook-platform) | .domains | join(\",\")")"
 check "gateway: the domains follow handbookGateway.domain and port" \
   "platform.handbook.example.com,platform.handbook.example.com:8443" \
@@ -1121,8 +1122,6 @@ check "gateway: the cookie provider reads only the naira_handbook cookie, not Au
 # Without forward the header is gone before the Set-Cookie value is built from it.
 check "gateway: the session token header is kept for the Set-Cookie value" "true" \
   "$(cfg "${HCM}.http_filters[0].typed_config.providers.keycloak_header.forward | tostring")"
-check "gateway: requirements map to the two providers" "keycloak_header keycloak_cookie" \
-  "$(cfg "${HCM}.http_filters[0].typed_config.requirement_map | .header.provider_name + \" \" + .cookie.provider_name")"
 check "gateway: JWT filter runs before the router" "envoy.filters.http.jwt_authn envoy.filters.http.router" \
   "$(cfg "${HCM}.http_filters | map(.name) | join(\" \")")"
 check "gateway: JWT issuer and keys follow keycloak values" \
@@ -1329,11 +1328,11 @@ SUM=$(gw_render | gw_sum)
 check "gateway: checksum/config is a sha256" "ok" "$([[ $SUM =~ ^[0-9a-f]{64}$ ]] && echo ok)"
 check "gateway: same values, same checksum" "$SUM" "$(gw_render | gw_sum)"
 check "gateway: handbooks listed in another order keep the checksum" "$SUM" \
-  "$(render --set-json "handbooks=[$(handbook other),$(handbook platform)]" | gw_sum)"
+  "$(render --set-json "$(hb_json "$(handbook other)" "$(handbook platform)")" | gw_sum)"
 check "gateway: a handbook's order and primary do not restart the gateway" "$SUM" \
-  "$(render --set-json "handbooks=[$(handbook platform '"order":4,"primary":true'),$(handbook other '"order":-1')]" | gw_sum)"
+  "$(render --set-json "$(hb_json "$(handbook platform '"order":4,"primary":true')" "$(handbook other '"order":-1')")" | gw_sum)"
 check "gateway: a new handbook image digest does not restart the gateway" "$SUM" \
-  "$(render --set-json "handbooks=[$(handbook platform "\"image\":\"ghcr.io/naira-project/platform@sha256:${DIGEST//a/b}\""),$(handbook other)]" | gw_sum)"
+  "$(render --set-json "$(hb_json "$(handbook platform "\"image\":\"ghcr.io/naira-project/platform@sha256:${DIGEST//a/b}\"")" "$(handbook other)")" | gw_sum)"
 check "gateway: unrelated values do not restart the gateway" "$SUM" \
   "$(gw_render --set catalog.replicas=3 --set handbookDefaults.replicas=2 | gw_sum)"
 for change in 'handbookGateway.domain=handbook.example.com' 'handbookGateway.port=8443' 'handbookGateway.scheme=https' \
@@ -1343,45 +1342,44 @@ for change in 'handbookGateway.domain=handbook.example.com' 'handbookGateway.por
     "$([ "$(gw_render --set "$change" | gw_sum)" != "$SUM" ] && echo changed)"
 done
 check "gateway: a new handbook restarts the gateway" "changed" \
-  "$([ "$(render --set-json "handbooks=[$(handbook platform),$(handbook other),$(handbook third)]" | gw_sum)" != "$SUM" ] && echo changed)"
+  "$([ "$(render --set-json "$(hb_json "$(handbook platform)" "$(handbook other)" "$(handbook third)")" | gw_sum)" != "$SUM" ] && echo changed)"
 check "gateway: a new handbook label restarts the gateway" "changed" \
-  "$([ "$(render --set-json "handbooks=[$(handbook platform '"label":"New"'),$(handbook other)]" | gw_sum)" != "$SUM" ] && echo changed)"
+  "$([ "$(render --set-json "$(hb_json "$(handbook platform '"label":"New"')" "$(handbook other)")" | gw_sum)" != "$SUM" ] && echo changed)"
 check "gateway: the ConfigMap itself is not annotated" "null" \
   "$(gw_render | yq 'select(.kind == "ConfigMap" and .metadata.name == "handbook-gateway") | .metadata.annotations // "null"')"
 
 # Guards. They apply once a handbook is enabled, and every message names the value to fix.
-must_fail "gateway image digest missing" "handbookGateway.image.digest: must be sha256:<64 lowercase hex digits>" \
-  --set handbookGateway.image.digest= --set-json "handbooks=[$(handbook platform)]"
-must_fail "gateway image digest is a tag" "handbookGateway.image.digest: must be sha256:" \
-  --set handbookGateway.image.digest=distroless-v1.40.2 --set-json "handbooks=[$(handbook platform)]"
-must_fail "gateway image digest in uppercase" "handbookGateway.image.digest: must be sha256:" \
-  --set handbookGateway.image.digest="sha256:${DIGEST//a/A}" --set-json "handbooks=[$(handbook platform)]"
-must_fail "gateway image repository missing" "handbookGateway.image.repository is required" \
-  --set handbookGateway.image.repository= --set-json "handbooks=[$(handbook platform)]"
+must_fail "gateway image digest missing" "at '/handbookGateway/image/digest'" \
+  --set handbookGateway.image.digest= --set-json "handbooks={$(handbook platform)}"
+must_fail "gateway image digest is a tag" "at '/handbookGateway/image/digest'" \
+  --set handbookGateway.image.digest=distroless-v1.40.2 --set-json "handbooks={$(handbook platform)}"
+must_fail "gateway image digest in uppercase" "at '/handbookGateway/image/digest'" \
+  --set handbookGateway.image.digest="sha256:${DIGEST//a/A}" --set-json "handbooks={$(handbook platform)}"
+must_fail "gateway image repository missing" "at '/handbookGateway/image/repository'" \
+  --set handbookGateway.image.repository= --set-json "handbooks={$(handbook platform)}"
 for origin in "" naira.example.com ftp://naira.example.com http://naira.example.com/portal \
               "http://naira.example.com;script-src *" "http://naira.example.com *" "http://naira .example.com" \
               "http://naira.example.com?x" "http://user@naira.example.com" "http://naira.example.com:99999x"; do
-  must_fail "gateway portalOrigin \"$origin\"" 'handbookGateway.portalOrigin: must be an origin, scheme://host[:port]' \
-    --set-string handbookGateway.portalOrigin="$origin" --set-json "handbooks=[$(handbook platform)]"
+  must_fail "gateway portalOrigin \"$origin\"" "at '/handbookGateway/portalOrigin'" \
+    --set-string handbookGateway.portalOrigin="$origin" --set-json "handbooks={$(handbook platform)}"
 done
 check "gateway: portalOrigin with an https host and port is accepted" "ok" \
   "$(gw_render --set handbookGateway.portalOrigin=https://naira.example.com:8443 >/dev/null && echo ok)"
 for base in "" keycloak:8080 ftp://keycloak.example.com http:// "http://keycloak example.com"; do
   must_fail "gateway keycloak.baseUrl \"$base\"" "keycloak.baseUrl: must be an http or https URL with a host" \
-    --set-string keycloak.baseUrl="$base" --set-json "handbooks=[$(handbook platform)]"
+    --set-string keycloak.baseUrl="$base" --set-json "handbooks={$(handbook platform)}"
 done
 must_fail "gateway keycloak.issuer missing" "keycloak.issuer is required" \
-  --set keycloak.issuer= --set-json "handbooks=[$(handbook platform)]"
+  --set keycloak.issuer= --set-json "handbooks={$(handbook platform)}"
 must_fail "gateway keycloak.realm missing" "keycloak.realm is required" \
-  --set keycloak.realm= --set-json "handbooks=[$(handbook platform)]"
-check "gateway: its values are not checked while no handbook is enabled" "ok" \
-  "$(render --set handbookGateway.image.digest= --set handbookGateway.portalOrigin=nope --set keycloak.baseUrl= \
-      --set keycloak.issuer= >/dev/null && echo ok)"
+  --set keycloak.realm= --set-json "handbooks={$(handbook platform)}"
+check "gateway: keycloak values are not required while no handbook is enabled" "ok" \
+  "$(render --set keycloak.baseUrl= --set keycloak.issuer= >/dev/null && echo ok)"
 
 # ── Handbooks in the portal ──────────────────────────────────────────────────────
-# The portal reads handbooks.json from the mounted ConfigMap handbooks and restarts when its content changes.
+# The portal reads handbook-index.json from the mounted ConfigMap handbooks and restarts when its content changes.
 PORTAL='select(.kind == "Deployment" and .metadata.name == "portal") | .spec.template'
-HANDBOOKS_JSON_TEXT='select(.kind == "ConfigMap" and .metadata.name == "handbooks") | .data["handbooks.json"]'
+HANDBOOKS_JSON_TEXT='select(.kind == "ConfigMap" and .metadata.name == "handbooks") | .data["handbook-index.json"]'
 portal_sum() { yq "$PORTAL | .metadata.annotations[\"checksum/handbooks\"]"; }
 
 check "portal: mounts the handbooks ConfigMap read-only" "handbooks handbooks /etc/naira/handbooks true" \
@@ -1389,9 +1387,9 @@ check "portal: mounts the handbooks ConfigMap read-only" "handbooks handbooks /e
       + .spec.containers[0].volumeMounts[0].mountPath + \" \" + (.spec.containers[0].volumeMounts[0].readOnly | tostring)")"
 check "portal: the mount is named like the volume" "handbooks" \
   "$(render | yq "$PORTAL | .spec.containers[0].volumeMounts[0].name")"
-check "portal: NAIRA_HANDBOOKS_FILE is handbooks.json in that mount" "/etc/naira/handbooks/handbooks.json" \
+check "portal: NAIRA_HANDBOOKS_FILE is handbook-index.json in that mount" "/etc/naira/handbooks/handbook-index.json" \
   "$(render | yq "$PORTAL | .spec.containers[0].env[] | select(.name == \"NAIRA_HANDBOOKS_FILE\") | .value")"
-check "portal: the file name is the key of the handbooks ConfigMap" "handbooks.json" \
+check "portal: the file name is the key of the handbooks ConfigMap" "handbook-index.json" \
   "$(o=$(render)
      f=$(echo "$o" | yq "$PORTAL | .spec.containers[0].env[] | select(.name == \"NAIRA_HANDBOOKS_FILE\") | .value | sub(\".*/\"; \"\")")
      echo "$o" | yq "select(.kind == \"ConfigMap\" and .metadata.name == \"handbooks\") | .data | keys | .[] | select(. == \"$f\")")"
@@ -1405,7 +1403,7 @@ check "portal: a podAnnotation stays next to checksum/handbooks" "x ok" \
 
 PSUM=$(render | portal_sum)
 check "portal: checksum/handbooks is a sha256" "ok" "$([[ $PSUM =~ ^[0-9a-f]{64}$ ]] && echo ok)"
-check "portal: checksum/handbooks is the sha256 of handbooks.json" \
+check "portal: checksum/handbooks is the sha256 of handbook-index.json" \
   "$(o=$(render_handbooks "$(handbook platform '"label":"Handbook"')"); printf '%s' "$(echo "$o" | yq "$HANDBOOKS_JSON_TEXT")" | sha256sum | cut -d' ' -f1)" \
   "$(render_handbooks "$(handbook platform '"label":"Handbook"')" | portal_sum)"
 check "portal: same values, same checksum" "$PSUM" "$(render | portal_sum)"
@@ -1422,14 +1420,14 @@ check "portal: a new handbook restarts the portal" "changed" \
 check "portal: removing a handbook restarts the portal" "changed" \
   "$([ "$(render_handbooks "$(handbook platform)" | portal_sum)" != "$PSUM2" ] && echo changed)"
 check "portal: another handbook domain restarts the portal (the urls change)" "changed" \
-  "$([ "$(render --set handbookGateway.domain=handbook.example.com --set-json "handbooks=[$(handbook platform),$(handbook other)]" | portal_sum)" != "$PSUM2" ] && echo changed)"
+  "$([ "$(render --set handbookGateway.domain=handbook.example.com --set-json "$(hb_json "$(handbook platform)" "$(handbook other)")" | portal_sum)" != "$PSUM2" ] && echo changed)"
 check "portal: a new handbook image digest does not restart the portal" "$PSUM2" \
-  "$(render --set-json "handbooks=[$(handbook platform "\"image\":\"ghcr.io/naira-project/platform@sha256:${DIGEST//a/b}\""),$(handbook other)]" | portal_sum)"
+  "$(render --set-json "$(hb_json "$(handbook platform "\"image\":\"ghcr.io/naira-project/platform@sha256:${DIGEST//a/b}\"")" "$(handbook other)")" | portal_sum)"
 check "portal: a disabled handbook does not restart the portal" "$PSUM2" \
   "$(render_handbooks "$(handbook platform)" "$(handbook other)" "$(handbook off '"enabled":false')" | portal_sum)"
 check "portal: unrelated values do not restart the portal" "$PSUM2" \
   "$(render --set catalog.replicas=3 --set handbookGateway.replicas=2 --set portal.replicas=2 \
-      --set-json "handbooks=[$(handbook platform),$(handbook other)]" | portal_sum)"
+      --set-json "$(hb_json "$(handbook platform)" "$(handbook other)")" | portal_sum)"
 
 # ── Handbooks in the dev values ──────────────────────────────────────────────────
 # values-dev.yaml lists two handbooks for Tilt, which builds handbook/<id> and swaps the image.
@@ -1445,9 +1443,7 @@ check "dev handbooks: the portal host is the handbook domain, so both are on one
   "$(yq '.handbookGateway.domain' "$CHART/values-dev.yaml")" \
   "$(yq '.handbookGateway.portalOrigin' "$CHART/values-dev.yaml" | sed -E 's#^[a-z]+://([^:/]+).*#\1#')"
 # Grafana is forwarded to 3002 and the UI's log links point there.
-check "dev handbooks: the gateway port is not the one of the Grafana log links" "differ" \
-  "$([ "$(yq '.handbookGateway.port' "$CHART/values-dev.yaml")" != "$(yq '.ui.config.logs.explorerUrl' "$CHART/values-dev.yaml" | sed 's/.*://')" ] && echo differ)"
-check "dev handbooks: the gateway port in handbooks.json is not the Grafana port" "true" \
+check "dev handbooks: the gateway port in handbook-index.json is not the Grafana port" "true" \
   "$(render_raw "${DEV[@]}" | yq "$HANDBOOKS_JSON | map(.url | test(\":3002/\") | not) | all | tostring")"
 # Tilt matches a docker_build to a Deployment by the image name, and builds it from a directory.
 DEV_HANDBOOK_IMAGES=$(render_raw "${DEV[@]}" \

@@ -163,25 +163,21 @@ before validate.yaml can reject it.
 {{- end -}}
 
 {{/*
-handbooks.json: the enabled handbooks for the portal, as JSON.
+handbook-index.json: the enabled handbooks for the portal, as JSON.
 */}}
 {{- define "naira.handbooksJson" -}}
-{{- $enabled := list }}
-{{- range .Values.handbooks }}
-{{- if include "naira.handbookEnabled" . }}
-{{- $enabled = append $enabled . }}
-{{- end }}
-{{- end }}
 {{- /* Primary first, then order, then id. The key sorts as text, so order is shifted and padded. */}}
 {{- $byKey := dict }}
-{{- range $enabled }}
-{{- $primary := eq (toString .primary) "true" }}
-{{- $_ := set $byKey (printf "%s|%07d|%s" (ternary "0" "1" $primary) (add 1000000 (int .order)) (toString .id)) . }}
+{{- range $id, $handbook := .Values.handbooks }}
+{{- if include "naira.handbookEnabled" $handbook }}
+{{- $primary := eq (toString $handbook.primary) "true" }}
+{{- $_ := set $byKey (printf "%s|%07d|%s" (ternary "0" "1" $primary) (add 1000000 (int $handbook.order)) $id) (dict "id" $id "handbook" $handbook) }}
+{{- end }}
 {{- end }}
 {{- $entries := list }}
 {{- range $key := keys $byKey | sortAlpha }}
-{{- $handbook := get $byKey $key }}
-{{- $id := toString $handbook.id }}
+{{- $id := (get $byKey $key).id }}
+{{- $handbook := (get $byKey $key).handbook }}
 {{- $entry := dict "id" $id "label" ($handbook.label | default $id) "primary" (eq (toString $handbook.primary) "true") "order" (int $handbook.order) "url" (include "naira.handbookUrl" (dict "root" $ "id" $id)) }}
 {{- with $handbook.owner }}{{ $_ := set $entry "owner" . }}{{ end }}
 {{- with $handbook.source }}{{ $_ := set $entry "source" . }}{{ end }}

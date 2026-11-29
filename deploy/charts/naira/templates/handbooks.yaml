@@ -1,15 +1,10 @@
 {{- /*
 One Deployment and Service per enabled entry of `handbooks`, and the ConfigMap the
-list is read from. validate.yaml runs first and rejects bad entries.
+portal reads the list from. values.schema.json and validate.yaml reject bad entries.
 */}}
-{{- $enabled := list }}
-{{- range .Values.handbooks }}
-{{- if include "naira.handbookEnabled" . }}
-{{- $enabled = append $enabled . }}
-{{- end }}
-{{- end }}
-{{- range $handbook := $enabled }}
-{{- $name := printf "handbook-%s" (toString $handbook.id) }}
+{{- range $id, $handbook := .Values.handbooks }}
+{{- if include "naira.handbookEnabled" $handbook }}
+{{- $name := printf "handbook-%s" $id }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -77,6 +72,7 @@ spec:
   ports:
     - {name: http, port: 8080, targetPort: http}
 {{- end }}
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -86,5 +82,5 @@ metadata:
   labels:
     {{- include "naira.labels" . | nindent 4 }}
 data:
-  handbooks.json: |
+  handbook-index.json: |
     {{- include "naira.handbooksJson" . | nindent 4 }}

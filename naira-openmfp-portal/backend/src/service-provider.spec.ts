@@ -5,9 +5,9 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { Logger } from '@nestjs/common';
 import type { LuigiNode, RawServiceProvider } from '@openmfp/portal-server-lib';
-import { serviceProviders } from './service-provider.js';
+import { createServiceProviders, PORTAL_NODES, serviceProviders } from './service-provider.js';
 
-// The invalid files below make the portal log an error each time.
+// The unusable files and reserved ids below make the portal log an error each time.
 Logger.overrideLogger(false);
 
 const dir = mkdtempSync(path.join(tmpdir(), 'service-provider-'));
@@ -64,34 +64,32 @@ describe('serviceProviders', () => {
     assert.deepEqual(nodes.slice(STATIC_SEGMENTS.length).map((n) => n.pathSegment), ['platform', 'runbooks']);
   });
 
+  it('starts with the portal nodes', () => {
+    assert.deepEqual(nodesOf(serviceProviders([])), PORTAL_NODES);
+  });
+
   it('puts the handbooks in the Docs group', () => {
     const docs = nodesOf(serviceProviders([handbookNode('platform', 9)])).filter((n) => category(n) === 'docs');
     assert.deepEqual(docs.map((n) => n.pathSegment), ['platform']);
   });
 });
 
-describe('SERVICE_PROVIDERS', () => {
-  // A query string gives each import its own module instance, so each reads its own environment.
+describe('createServiceProviders', () => {
   let n = 0;
-  async function providersFor(handbooksFile: string | undefined): Promise<RawServiceProvider[]> {
-    if (handbooksFile === undefined) delete process.env.NAIRA_HANDBOOKS_FILE;
-    else process.env.NAIRA_HANDBOOKS_FILE = handbooksFile;
-    const module = await import(`./service-provider.js?case=${n++}`);
-    return module.SERVICE_PROVIDERS;
-  }
   const handbooksFile = (content: unknown) => {
-    const name = path.join(dir, `${n}.json`);
+    const name = path.join(dir, `${n++}.json`);
     writeFileSync(name, JSON.stringify(content));
     return name;
   };
-  const handbook = (id: string, extra = {}) => ({ id, label: id, url: `http://${id}.handbook.localhost:3002/`, primary: false, order: 0, ...extra });
+  const handbook = (id: string) => ({ id, label: id, url: `http://${id}.handbook.localhost:3002/` });
+  const segments = (handbooksFile: string | undefined) => nodesOf(createServiceProviders(handbooksFile)).map((x) => x.pathSegment);
 
-  it('has the portal pages only when NAIRA_HANDBOOKS_FILE is not set', async () => {
-    assert.deepEqual(nodesOf(await providersFor(undefined)).map((n) => n.pathSegment), STATIC_SEGMENTS);
+  it('has the portal pages only when no handbooks file is given', () => {
+    assert.deepEqual(segments(undefined), STATIC_SEGMENTS);
   });
 
-  it('adds the handbooks of NAIRA_HANDBOOKS_FILE after the last portal page, primary first', async () => {
-    const providers = await providersFor(handbooksFile([handbook('second', { order: 1 }), handbook('first', { primary: true, order: 5 })]));
+  it('adds the handbooks after the last portal page, in file order', () => {
+    const providers = createServiceProviders(handbooksFile([handbook('first'), handbook('second')]));
     const added = nodesOf(providers).slice(STATIC_SEGMENTS.length);
     assert.deepEqual(added.map((x) => [x.pathSegment, x.order, x.url]), [
       ['first', 9, 'http://first.handbook.localhost:3002'],
@@ -99,18 +97,17 @@ describe('SERVICE_PROVIDERS', () => {
     ]);
   });
 
-  it('adds nothing for an empty list', async () => {
-    assert.deepEqual(nodesOf(await providersFor(handbooksFile([]))).map((x) => x.pathSegment), STATIC_SEGMENTS);
+  it('adds nothing for an empty list', () => {
+    assert.deepEqual(segments(handbooksFile([])), STATIC_SEGMENTS);
   });
 
-  it('keeps every portal page and adds no handbook when the file is invalid', async () => {
-    assert.deepEqual(nodesOf(await providersFor(path.join(dir, 'missing.json'))).map((x) => x.pathSegment), STATIC_SEGMENTS);
+  it('keeps every portal page and adds no handbook when the file is unusable', () => {
+    assert.deepEqual(segments(path.join(dir, 'missing.json')), STATIC_SEGMENTS);
   });
 
-  for (const segment of ['overview', 'plugins', 'model', 'mcp', 'dataset', 'inference_endpoints', 'software_catalog', 'tech-radar', 'coming-soon', 'naira']) {
-    it(`refuses a handbook called ${segment}, which would shadow a portal page`, async () => {
-      const nodes = nodesOf(await providersFor(handbooksFile([handbook('fine'), handbook(segment)])));
-      assert.deepEqual(nodes.map((x) => x.pathSegment), STATIC_SEGMENTS);
+  for (const segment of STATIC_SEGMENTS) {
+    it(`leaves out a handbook called ${segment}, which would shadow a portal page`, () => {
+      assert.deepEqual(segments(handbooksFile([handbook('fine'), handbook(segment)])), [...STATIC_SEGMENTS, 'fine']);
     });
   }
 });

@@ -312,7 +312,7 @@ portal:
     seccompProfile: {type: RuntimeDefault}
   startupProbe: {periodSeconds: 2, failureThreshold: 30}
 
-# Handbooks: static sites, one Deployment each, listed in `handbooks`. A handbook is served
+# Handbooks: static sites, one Deployment each, keyed by id in `handbooks`. A handbook is served
 # at <scheme>://<id>.<domain>[:port]/, so the domain needs wildcard DNS and TLS.
 # The image contract is in handbook/starter/README.md.
 #
@@ -323,7 +323,7 @@ handbookGateway:
   domain: handbook.localhost
   scheme: http   # https outside kind
   # Browser-facing. Left out of the address when it is the scheme's default.
-  port: 3002
+  port: 3003
   # Browser-facing origin of the portal, scheme://host[:port]. The only page
   # allowed to frame a handbook (CSP frame-ancestors).
   portalOrigin: http://localhost:3000
@@ -368,21 +368,22 @@ handbookDefaults:
   affinity: {}
   podSecurityContext: {}
 
-# A listed handbook is installed unless it sets enabled: false. Fields:
-#   id        DNS label, ^[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$, unique. Names the
-#             Deployment handbook-<id> and the address.
+# Keyed by id: a DNS label, ^[a-z0-9]([-a-z0-9]{0,40}[a-z0-9])?$, that names the
+# Deployment handbook-<id> and the address. A map, so a values overlay can add or
+# change one handbook. A listed handbook is installed unless it sets enabled: false.
+# Fields (values.schema.json checks their shape):
 #   contract  naira.handbook/v1alpha1
 #   image     name@sha256:<digest>. Used as given, not built from image.registry
 #             or image.tag.
 #   label     Name in the sidebar. Default: id.
 #   primary   At most one enabled handbook; listed first.
 #   order     Whole number, ascending, then id. Default 0.
-#   owner, source   Optional; copied into handbooks.json.
+#   owner, source   Optional; copied into handbook-index.json.
 # Example:
-#   - id: platform-handbook
+#   platform-handbook:
 #     contract: naira.handbook/v1alpha1
 #     image: ghcr.io/naira-project/platform-handbook@sha256:<digest>
-handbooks: []
+handbooks: {}
 
 # PostgreSQL: the cloudpirates/postgres subchart. For an external server set
 # enabled=false and database.host.

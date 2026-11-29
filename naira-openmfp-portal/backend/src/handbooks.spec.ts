@@ -33,44 +33,20 @@ function load(filePath: string | undefined) {
 }
 
 describe('parseHandbooks', () => {
-  it('reads the fields the chart renders and ignores the rest', () => {
+  it('reads the fields nodes need and ignores the rest', () => {
     const handbooks = parseHandbooks(
       JSON.stringify([entry('platform', { label: 'Platform Handbook', owner: 'team', source: 'https://x', extra: 1 })]),
-      RESERVED,
     );
-    assert.deepEqual(handbooks, [
-      { id: 'platform', label: 'Platform Handbook', url: 'http://platform.handbook.localhost:3002/', primary: false, order: 0 },
-    ]);
+    assert.deepEqual(handbooks, [{ id: 'platform', label: 'Platform Handbook', url: 'http://platform.handbook.localhost:3002/' }]);
   });
 
   it('accepts an empty list', () => {
-    assert.deepEqual(parseHandbooks('[]', RESERVED), []);
+    assert.deepEqual(parseHandbooks('[]'), []);
   });
 
-  it('defaults primary to false and order to 0', () => {
-    const [handbook] = parseHandbooks(JSON.stringify([{ id: 'a', label: 'A', url: 'http://a.example/' }]), RESERVED);
-    assert.deepEqual([handbook.primary, handbook.order], [false, 0]);
-  });
-
-  it('puts the primary handbook first, then sorts by order, then by id', () => {
-    const handbooks = parseHandbooks(
-      JSON.stringify([
-        entry('c-late', { order: 5 }),
-        entry('b-early', { order: 1 }),
-        entry('primary-one', { primary: true, order: 9 }),
-        entry('a-early', { order: 1 }),
-      ]),
-      RESERVED,
-    );
-    assert.deepEqual(handbooks.map((w) => w.id), ['primary-one', 'a-early', 'b-early', 'c-late']);
-  });
-
-  it('sorts negative orders and ids as the chart does', () => {
-    const handbooks = parseHandbooks(
-      JSON.stringify([entry('ten', { order: 10 }), entry('two', { order: 2 }), entry('neg', { order: -3 })]),
-      RESERVED,
-    );
-    assert.deepEqual(handbooks.map((w) => w.id), ['neg', 'two', 'ten']);
+  it('keeps the order of the list, which the chart has sorted', () => {
+    const handbooks = parseHandbooks(JSON.stringify([entry('c', { order: 5 }), entry('a', { primary: true }), entry('b')]));
+    assert.deepEqual(handbooks.map((h) => h.id), ['c', 'a', 'b']);
   });
 
   const invalid: [string, string, RegExp][] = [
@@ -78,35 +54,23 @@ describe('parseHandbooks', () => {
     ['an object, not a list', '{"id":"a"}', /must be a list/],
     ['an entry that is not an object', '["a"]', /\[0\]: must be an object/],
     ['a missing id', JSON.stringify([{ label: 'A', url: 'http://a.example/' }]), /\[0\]: id is required/],
-    ['an id with capitals', JSON.stringify([entry('Bad')]), /\[0\]: invalid id "Bad"/],
-    ['an id that Luigi reads as a dynamic segment', JSON.stringify([entry(':x')]), /invalid id ":x"/],
-    ['an id with a slash', JSON.stringify([entry('a/b')]), /invalid id "a\/b"/],
-    ['an id of 43 characters', JSON.stringify([entry('a'.repeat(43))]), /invalid id/],
-    ['a duplicate id', JSON.stringify([entry('a'), entry('b'), entry('a')]), /\[2\]: duplicate id "a"/],
-    ['an id that is a portal page', JSON.stringify([entry('plugins')]), /id "plugins" is already a portal page/],
+    ['an id that is not a string', JSON.stringify([entry('a', { id: 1 })]), /\[0\]: id is required/],
     ['a missing label', JSON.stringify([{ id: 'a', url: 'http://a.example/' }]), /\[0\]: label is required/],
-    ['an empty label', JSON.stringify([entry('a', { label: ' ' })]), /label is required/],
-    ['a missing url', JSON.stringify([{ id: 'a', label: 'A' }]), /\[0\]: url is required/],
+    ['a missing url', JSON.stringify([{ id: 'a', label: 'A' }]), /\[0\]: url must be an http\(s\) URL/],
     ['a url that is not a URL', JSON.stringify([entry('a', { url: 'nope' })]), /url must be an http\(s\) URL/],
     ['a url with another scheme', JSON.stringify([entry('a', { url: 'javascript:alert(1)' })]), /url must be an http\(s\) URL/],
-    ['a url with credentials', JSON.stringify([entry('a', { url: 'http://u:p@a.example/' })]), /url must be an http\(s\) URL/],
-    ['a url with a query', JSON.stringify([entry('a', { url: 'http://a.example/?x=1' })]), /url must be an http\(s\) URL/],
-    ['a url with a fragment', JSON.stringify([entry('a', { url: 'http://a.example/#x' })]), /url must be an http\(s\) URL/],
-    ['primary that is not a boolean', JSON.stringify([entry('a', { primary: 'yes' })]), /primary must be true or false/],
-    ['an order that is not a number', JSON.stringify([entry('a', { order: '2' })]), /order must be a whole number/],
-    ['an order that is not whole', JSON.stringify([entry('a', { order: 1.5 })]), /order must be a whole number/],
   ];
   for (const [name, content, message] of invalid) {
     it(`rejects ${name}`, () => {
-      assert.throws(() => parseHandbooks(content, RESERVED), message);
+      assert.throws(() => parseHandbooks(content), message);
     });
   }
 });
 
 describe('handbookNodes', () => {
   const handbooks: Handbook[] = [
-    { id: 'platform', label: 'Platform Handbook', url: 'http://platform.handbook.localhost:3002/', primary: true, order: 0 },
-    { id: 'runbooks', label: 'Runbooks', url: 'https://runbooks.handbook.example.com/', primary: false, order: 10 },
+    { id: 'platform', label: 'Platform Handbook', url: 'http://platform.handbook.localhost:3002/' },
+    { id: 'runbooks', label: 'Runbooks', url: 'https://runbooks.handbook.example.com/' },
   ];
 
   it('maps a handbook to a Luigi virtual tree node in the Docs group', () => {
@@ -146,13 +110,20 @@ describe('handbookNodes', () => {
 });
 
 describe('loadHandbookNodes', () => {
-  it('reads the file and maps the handbooks, primary first', () => {
-    const { nodes, errors } = load(file([entry('later', { order: 3 }), entry('first', { primary: true, order: 8 })]));
+  it('reads the file and maps the handbooks in file order', () => {
+    const { nodes, errors } = load(file([entry('first', { primary: true }), entry('later', { order: 3 })]));
     assert.deepEqual(nodes.map((n) => [n.pathSegment, n.order]), [
       ['first', 9],
       ['later', 10],
     ]);
     assert.deepEqual(errors, []);
+  });
+
+  it('leaves out a handbook with a reserved id, logs it and keeps the others', () => {
+    const { nodes, errors } = load(file([entry('good'), entry('plugins')]));
+    assert.deepEqual(nodes.map((n) => [n.pathSegment, n.order]), [['good', 9]]);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /"plugins".*already a portal page/);
   });
 
   it('returns no nodes and stays silent for an empty list', () => {
@@ -179,10 +150,10 @@ describe('loadHandbookNodes', () => {
   });
 
   it('logs one error and returns no nodes when a single entry is invalid', () => {
-    const { nodes, errors } = load(file([entry('good'), entry('Bad')]));
+    const { nodes, errors } = load(file([entry('good'), entry('bad', { url: 'nope' })]));
     assert.deepEqual(nodes, []);
     assert.equal(errors.length, 1);
-    assert.match(errors[0], /\[1\]: invalid id "Bad"/);
+    assert.match(errors[0], /\[1\]: url must be/);
   });
 
   it('names the file in the error', () => {

@@ -110,7 +110,7 @@ do not need Tilt: `task --list`. `task check` verifies the tools.
 ├── ui/                   # React/TypeScript UI
 ├── naira-openmfp-portal/ # OpenMFP Portal (This is the backbone for future UI plugins)
 ├── deploy/charts/        # Helm chart
-├── handbook/                 # Handbooks (VitePress sites as container images): the starter, the Naira how-to, an example
+├── handbook/             # Handbooks (VitePress sites as container images): the starter and the Naira how-to
 ├── docs/                 # Documentation
 ├── Tiltfile              # Local dev environment (kind)
 └── Taskfile.yml          # Developer tasks (lint, tests, proto, chart checks)

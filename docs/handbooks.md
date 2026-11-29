@@ -36,7 +36,7 @@ handbookGateway:
   portalOrigin: https://naira.example.com
   allowedRegistries: [ghcr.io/acme]
 handbooks:
-  - id: platform-handbook
+  platform-handbook:
     contract: naira.handbook/v1alpha1
     label: Platform Handbook
     primary: true
@@ -47,7 +47,7 @@ The handbook opens at `https://platform-handbook.handbook.naira.example.com/` an
 portal at `/platform-handbook`. An upgrade is a new digest, and the address stays.
 `enabled: false` or removing the entry removes the handbook and nothing else. The
 chart refuses an image without a digest or from a registry that is not in
-`allowedRegistries`, and it refuses a duplicate or invalid `id`; a refused render
+`allowedRegistries`, and it refuses an invalid `id`; a refused render
 leaves the running release as it is.
 
 ## DNS and TLS
@@ -58,6 +58,16 @@ handbook's pages. Point `*.<handbookGateway.domain>` at the Service `handbook-ga
 get a wildcard certificate for it. The gateway speaks plain HTTP on 8080: end TLS
 in front of it, in your Ingress, Gateway or load balancer, and pass the `Host`
 header on.
+
+## Why the gateway, not an auth proxy
+
+Handbook pages are content, such as runbooks and architecture notes, and Naira is often
+reachable from the internet with Keycloak as the only gate. So the gateway checks the
+user's token on every request, not only when the portal opens the page. A redirect-based
+proxy such as oauth2-proxy does not fit: its sign-in redirect runs inside the portal's
+frame, which Keycloak refuses to render, and it keeps a second session that expires apart
+from the portal's. The gateway reuses the token the portal already hands to the frame and
+checks it against Keycloak's cached keys.
 
 ## Same site
 
@@ -100,8 +110,7 @@ digest instead of building it.
 handbookGateway:
   allowedRegistries: [local, ghcr.io/naira-project]
 handbooks:
-  # after the how-to entry
-  - id: example
+  example:
     contract: naira.handbook/v1alpha1
     label: Example Handbook
     order: 1

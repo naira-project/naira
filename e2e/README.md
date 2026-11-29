@@ -14,8 +14,8 @@ containing:
 
 - `components.env` — which of the shared components/plugins this scenario
   actually deploys (`COMPONENTS=...`, `PLUGINS=...`)
-- `seed/` — a Job image that seeds/triggers whatever this scenario's assert
-  step needs before it queries the catalog
+- `seed/` (optional) — a Job image that seeds/triggers whatever this scenario's
+  assert step needs before it queries the catalog
 - `assert/` — the Go tests that verify the scenario, tagged `e2e`
 - its own `README.md` with scenario-specific run instructions
 
@@ -30,6 +30,6 @@ script's header comment for the full mechanics. `destroy-environment.sh`
 tears down any scenario's environment the same way (it's driven by env-id,
 not by scenario).
 
-Adding a new scenario means adding a new directory with those four things —
+Adding a new scenario means adding a new directory with those things —
 nothing in `e2e/components/` or the scripts needs to change unless the new
 scenario needs a component that doesn't exist in the pool yet.

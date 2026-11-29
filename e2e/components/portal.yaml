@@ -38,7 +38,7 @@ spec:
             # The handbooks ConfigMap comes from the handbook-sites component, which a
             # scenario lists before the portal: the file is read once, at start.
             - name: NAIRA_HANDBOOKS_FILE
-              value: /etc/naira/handbooks/handbooks.json
+              value: /etc/naira/handbooks/handbook-index.json
           volumeMounts:
             - name: handbooks
               mountPath: /etc/naira/handbooks

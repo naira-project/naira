@@ -99,15 +99,16 @@ in a value fails the render.
 
 ## Handbooks
 
-Each enabled entry in `handbooks` installs a Deployment and a Service `handbook-<id>`
-from a digest-pinned image and adds the handbook to `handbooks.json` in ConfigMap
+`handbooks` is a map keyed by id, so a values overlay can add or change one handbook.
+Each enabled entry installs a Deployment and a Service `handbook-<id>` from a
+digest-pinned image and adds the handbook to `handbook-index.json` in ConfigMap
 `handbooks`. The fields are documented in `values.yaml`; the image contract and a
 starter are in [`handbook/starter/README.md`](../../../handbook/starter/README.md).
 
 - A listed handbook is installed unless it sets `enabled: false`. Disabling or
-  removing it removes its Deployment, Service and `handbooks.json` entry and
+  removing it removes its Deployment, Service and `handbook-index.json` entry and
   nothing else. Upgrading is a new digest.
-- `handbooks.json` lists the enabled handbooks, the primary one first, then by `order`,
+- `handbook-index.json` lists the enabled handbooks, the primary one first, then by `order`,
   then by `id`. Each entry has `id`, `label`, `url`, `primary` and `order`, and
   `owner` and `source` when set. The ConfigMap is always rendered, as `[]` when
   no handbook is enabled. The `url` is `<scheme>://<id>.<domain>[:port]/` from
@@ -134,17 +135,17 @@ starter are in [`handbook/starter/README.md`](../../../handbook/starter/README.m
 ### Portal
 
 The portal Deployment mounts ConfigMap `handbooks` read-only at `/etc/naira/handbooks`
-and reads `NAIRA_HANDBOOKS_FILE` (`/etc/naira/handbooks/handbooks.json`) once at start. Each
+and reads `NAIRA_HANDBOOKS_FILE` (`/etc/naira/handbooks/handbook-index.json`) once at start. Each
 handbook becomes a sidebar entry in the Docs group, after the last portal page: the
 primary handbook first, then by `order`, then by `id`. Its route is `/<id>`, and it
 opens in an iframe at the handbook's address. There is no Docs group while no handbook is
 enabled.
 
-- The portal restarts when `handbooks.json` changes (annotation `checksum/handbooks`)
+- The portal restarts when `handbook-index.json` changes (annotation `checksum/handbooks`)
   and not when only a handbook's image digest does.
 - An unset `NAIRA_HANDBOOKS_FILE` means no handbooks. A file that cannot be read or does
-  not fit logs one error and shows no handbook; every other page stays. A handbook `id`
-  that is also a portal page, such as `plugins`, makes the file invalid.
+  not fit logs one error and shows no handbook; every other page stays. A handbook whose
+  `id` is also a portal page, such as `plugins`, is left out with one error.
 - Luigi drops a `#heading` from a deep link, so the iframe opens at the top of
   the page.
 
@@ -223,23 +224,23 @@ missing without it; `postgresql.auth.existingSecret` differing from the
 `database.admin` Secret; a database name other than lowercase letters, digits and inner hyphens starting with a letter, or one of
 `postgres`, `template0`, `template1` and `database.admin.username`; and a
 `database.admin` or `database.databases.<name>` Secret without exactly one
-source; and, for `handbooks`, an entry that is not a map or has a missing, invalid,
-reserved (`gateway`) or duplicate `id`. For an enabled handbook: a contract other
-than `naira.handbook/v1alpha1`, an `image` that is missing, not pinned as
-`name@sha256:<digest>` or outside `handbookGateway.allowedRegistries`, an `order`
-that is not a whole number, and a second `primary`. Once a handbook is enabled,
-a `handbookGateway.domain`, `scheme` or `port` that cannot form an address, a
-`handbookGateway.image` without a repository or a `sha256:` digest, a
-`handbookGateway.portalOrigin` that is not `scheme://host[:port]`, a
-`keycloak.baseUrl` that is not an http(s) URL with a host, and an empty
-`keycloak.issuer` or `keycloak.realm`. The message names the handbook or the value. A bad entry fails the whole render, so the previous
-release keeps running.
+source; and, for `handbooks`, the reserved id `gateway`, an enabled handbook's
+`image` outside `handbookGateway.allowedRegistries` and a second `primary`. Once a
+handbook is enabled: a `keycloak.baseUrl` that is not an http(s) URL with a host, and
+an empty `keycloak.issuer` or `keycloak.realm`.
+
+`values.schema.json` checks the shape of single values: a handbook id that is not a DNS
+label, an entry that is not a map, and for an enabled handbook a contract other than
+`naira.handbook/v1alpha1`, an `image` not pinned as `name@sha256:<digest>` and an
+`order` that is not a whole number; `handbookGateway.domain`, `scheme`, `port`,
+`portalOrigin` and `image`. The message names the value. A bad entry fails the whole
+render, so the previous release keeps running.
 
 ## Tests
 
 `deploy/charts/naira/tests/render-test.sh`
 
-The render tests read the Envoy config back from the ConfigMap but cannot tell
-whether Envoy accepts it. After changing `templates/handbook-gateway.yaml`, run
-`envoy --mode validate -c envoy.yaml` on the rendered `envoy.yaml` with the image
-from `handbookGateway.image`.
+The render tests read the Envoy config back from the ConfigMap and check its behavior.
+`deploy/charts/naira/tests/envoy-validate.sh` has Envoy load the config rendered for
+`ci/all-fields-values.yaml` (`envoy --mode validate`, needs docker). CI and
+`task chart:check` run both.

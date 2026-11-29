@@ -51,12 +51,8 @@ spec:
       ports:
         - {protocol: TCP, port: 8080}
 ---
-{{- /* Without a `to`, a rule admits any address on its ports. */}}
-{{- $keycloak := urlParse .Values.keycloak.baseUrl }}
-{{- $keycloakPort := regexFind ":[0-9]+$" (toString (get $keycloak "host")) | trimPrefix ":" }}
-{{- if not $keycloakPort }}
-{{- $keycloakPort = ternary "443" "80" (eq (get $keycloak "scheme") "https") }}
-{{- end }}
+{{- /* Without a `to`, a rule admits any address on its ports. validate.yaml rejects an unusable keycloak.baseUrl. */}}
+{{- $keycloak := include "naira.keycloakEndpoint" . | default "{}" | fromJson }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -80,5 +76,5 @@ spec:
       ports:
         - {protocol: TCP, port: 8080}
     - ports:
-        - {protocol: TCP, port: {{ int $keycloakPort }}}
+        - {protocol: TCP, port: {{ int $keycloak.port }}}
 {{- end }}

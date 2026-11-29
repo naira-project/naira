@@ -74,7 +74,7 @@ handbookDefaults:
               - {key: kubernetes.io/arch, operator: In, values: [amd64, arm64]}
   podSecurityContext: {fsGroup: 101}
 handbooks:
-  - id: platform-handbook
+  platform-handbook:
     enabled: true
     contract: naira.handbook/v1alpha1
     label: Platform Handbook
@@ -83,11 +83,11 @@ handbooks:
     image: ghcr.io/naira-project/handbook@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     owner: team-platform
     source: https://github.com/acme/platform-handbook
-  - id: runbooks
+  runbooks:
     contract: naira.handbook/v1alpha1
     order: 10
     image: reg.example.com/docs/runbooks:1.4.0@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-  - id: archive
+  archive:
     enabled: false
     contract: naira.handbook/v1alpha1
     image: ghcr.io/naira-project/archive@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc

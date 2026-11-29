@@ -10,12 +10,12 @@ handbookGateway:
   port: 3003
   allowedRegistries: [local]
 handbooks:
-  - id: starter
+  starter:
     contract: naira.handbook/v1alpha1
     label: Handbook Starter
     primary: true
     image: local/handbook-starter@sha256:0000000000000000000000000000000000000000000000000000000000000000
-  - id: starter-two
+  starter-two:
     contract: naira.handbook/v1alpha1
     label: Handbook Starter Two
     order: 1

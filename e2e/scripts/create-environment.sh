@@ -2,7 +2,7 @@
 # Creates an E2E environment for one scenario on an existing kind cluster:
 # builds and loads only the images that scenario's components.env asks for,
 # deploys them into a fresh namespace, waits for it to be genuinely ready,
-# and seeds a starting dataset.
+# and seeds a starting dataset when the scenario has a seed/ directory.
 #
 # e2e/components/ holds every piece any scenario might use (catalog is
 # always deployed with a configurable set of plugin sidecars; keycloak is
@@ -156,7 +156,10 @@ build_and_load() {
 
 echo "==> Building and loading images"
 build_and_load catalog "${REPO_ROOT}/catalog" "${REPO_ROOT}"
-build_and_load seed "${SCENARIO_DIR}/seed"
+# A scenario without seed/ needs no data before its assert step.
+if [ -d "${SCENARIO_DIR}/seed" ]; then
+  build_and_load seed "${SCENARIO_DIR}/seed"
+fi
 for plugin in ${PLUGINS}; do
   build_and_load "${plugin}" "${REPO_ROOT}/plugins/cmd/${plugin//-/_}" "${REPO_ROOT}"
 done
@@ -278,9 +281,11 @@ for component in keycloak ${COMPONENTS} catalog; do
     --timeout="$(component_wait_timeout "${component}")"
 done
 
-echo "==> Seeding starting dataset"
-apply "${SCENARIO_DIR}/seed/seed-job.yaml"
-kubectl -n "${NAMESPACE}" wait --for=condition=complete "job/seed-${NAMESPACE}" --timeout=3m
+if [ -d "${SCENARIO_DIR}/seed" ]; then
+  echo "==> Seeding starting dataset"
+  apply "${SCENARIO_DIR}/seed/seed-job.yaml"
+  kubectl -n "${NAMESPACE}" wait --for=condition=complete "job/seed-${NAMESPACE}" --timeout=3m
+fi
 
 kubectl -n "${NAMESPACE}" get pods
 
