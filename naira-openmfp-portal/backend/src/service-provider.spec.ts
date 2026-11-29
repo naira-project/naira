@@ -26,6 +26,7 @@ const STATIC_SEGMENTS = [
   'dataset',
   'inference_endpoints',
   'software_catalog',
+  'agents',
   'tech-radar',
   'coming-soon',
 ];
@@ -55,11 +56,11 @@ describe('serviceProviders', () => {
 
   it('keeps the order of the portal pages', () => {
     const orders = nodesOf(serviceProviders([])).filter((n) => n.order !== undefined).map((n) => n.order);
-    assert.deepEqual(orders, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    assert.deepEqual(orders, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   });
 
   it('appends handbook nodes after the portal pages and leaves those unchanged', () => {
-    const nodes = nodesOf(serviceProviders([handbookNode('platform', 9), handbookNode('runbooks', 10)]));
+    const nodes = nodesOf(serviceProviders([handbookNode('platform', 10), handbookNode('runbooks', 11)]));
     assert.deepEqual(nodes.slice(0, STATIC_SEGMENTS.length), nodesOf(serviceProviders([])));
     assert.deepEqual(nodes.slice(STATIC_SEGMENTS.length).map((n) => n.pathSegment), ['platform', 'runbooks']);
   });
@@ -69,7 +70,7 @@ describe('serviceProviders', () => {
   });
 
   it('puts the handbooks in the Docs group', () => {
-    const docs = nodesOf(serviceProviders([handbookNode('platform', 9)])).filter((n) => category(n) === 'docs');
+    const docs = nodesOf(serviceProviders([handbookNode('platform', 10)])).filter((n) => category(n) === 'docs');
     assert.deepEqual(docs.map((n) => n.pathSegment), ['platform']);
   });
 });
@@ -92,8 +93,8 @@ describe('createServiceProviders', () => {
     const providers = createServiceProviders(handbooksFile([handbook('first'), handbook('second')]));
     const added = nodesOf(providers).slice(STATIC_SEGMENTS.length);
     assert.deepEqual(added.map((x) => [x.pathSegment, x.order, x.url]), [
-      ['first', 9, 'http://first.handbook.localhost:3002'],
-      ['second', 10, 'http://second.handbook.localhost:3002'],
+      ['first', 10, 'http://first.handbook.localhost:3002'],
+      ['second', 11, 'http://second.handbook.localhost:3002'],
     ]);
   });
 

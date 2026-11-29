@@ -4,7 +4,7 @@
 #
 # The chart accepts only a digest-pinned image from an allowed registry. These
 # images are built and loaded into kind instead, so the script swaps the
-# reference for handbook-starter:${TAG} after rendering.
+# reference for ${E2E_IMAGE}:handbook-starter-${TAG} after rendering.
 handbookGateway:
   domain: handbook.localhost
   port: 3003
