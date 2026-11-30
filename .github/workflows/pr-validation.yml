@@ -120,6 +120,40 @@ jobs:
           # root, so prefix them to make inline PR annotations line up correctly.
           npx biome ci --reporter=github . | sed -E 's/(file=)/\1ui\//'
 
+  # ── 5b. Handbooks (starter and how-to) ────────────────────────────────────
+  handbook-check:
+    name: Check · Handbooks
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        handbook: [starter, howto]
+    defaults:
+      run:
+        working-directory: handbook/${{ matrix.handbook }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Shared files match the starter
+        run: ../check-shared.sh
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: handbook/${{ matrix.handbook }}/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run checks
+        run: |
+          npm run typecheck
+          npm test
+
   # ── 6. Container build — catalog (build-only, no push on PRs) ─────────────
   container-build-catalog:
     name: Container Build · Catalog
@@ -171,6 +205,8 @@ jobs:
           sudo mv kubeconform /usr/local/bin/kubeconform
       - name: kubeconform
         run: deploy/charts/naira/tests/kubeconform.sh
+      - name: Envoy accepts the handbook gateway config
+        run: deploy/charts/naira/tests/envoy-validate.sh
 
   # ── 8. Helm chart — install on kind ──────────────────────────────────────
   # The chart and its dependency tier on a throwaway cluster, then the same
@@ -229,11 +265,14 @@ jobs:
           kind load docker-image --name naira-ci "${images[@]}"
       - name: Install naira
         # First: LiteLLM's database is on this chart's PostgreSQL. Waited for below.
+        # Without the dev handbooks: their images are digest placeholders that only Tilt
+        # replaces. The handbook_sites e2e scenario covers handbooks and the gateway.
         run: |
           helm dependency build deploy/charts/naira
           helm install naira deploy/charts/naira \
             --namespace idp-system --create-namespace \
-            -f deploy/charts/naira/values-dev.yaml
+            -f deploy/charts/naira/values-dev.yaml \
+            --set handbooks.howto.enabled=false
       - name: Install test-dependencies
         # No --wait: Helm fails the release once the LiteLLM migrations Job is
         # garbage-collected (after 120s).
@@ -271,6 +310,7 @@ jobs:
         go-test,
         backend-check,
         ui-check,
+        handbook-check,
         container-build-catalog,
         container-build-ui,
         helm-chart,
@@ -286,6 +326,7 @@ jobs:
             "${{ needs.go-test.result }}"
             "${{ needs.backend-check.result }}"
             "${{ needs.ui-check.result }}"
+            "${{ needs.handbook-check.result }}"
             "${{ needs.container-build-catalog.result }}"
             "${{ needs.container-build-ui.result }}"
             "${{ needs.helm-chart.result }}"
