@@ -28,18 +28,13 @@ npm start
 
 ## Session cookies
 
-Session cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` by default.
-For local HTTP development, set `ALLOW_INSECURE_LOCALHOST_COOKIES=true`
-(`portal.allowInsecureLocalhostCookies` in Helm). This disables `Secure` only
-for HTTP requests to `localhost`; HTTPS and other hostnames remain secure.
-Helm `values-dev.yaml` enable this option. Without it, clients that reject
-secure cookies on HTTP cannot retain the session after the Keycloak callback
-and repeatedly redirect to login.
+Session cookies are `HttpOnly`, `SameSite=Strict` and `Secure` by default.
+Over plain `http://localhost`, some clients (e.g. Safari) drop `Secure` cookies, so the
+session is lost after the Keycloak callback and login redirects in a loop.
 
-After changing this setting, clear existing portal cookies once if the browser
-refuses to replace an older secure cookie. Keep the default for production.
-
-Run the backend session regression tests with `npm test` from `backend/`.
+Set `ALLOW_INSECURE_LOCALHOST_COOKIES=true` (Helm:
+`portal.allowInsecureLocalhostCookies`, enabled in `values-dev.yaml`) to drop
+`Secure` for HTTP requests to `localhost` only. Leave it off in production.
 
 ## Build
 

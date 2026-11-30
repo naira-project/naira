@@ -23,7 +23,9 @@ const portalOptions: PortalModuleOptions = {
   ),
   serviceProviderService: ServiceProviderServiceImpl,
   authConfigProvider: EnvAuthConfigService,
-  additionalProviders: [{ provide: CookiesService, useClass: NairaCookiesService }],
+  additionalProviders: [
+    { provide: CookiesService, useClass: NairaCookiesService },
+  ],
 };
 
 @Module({
