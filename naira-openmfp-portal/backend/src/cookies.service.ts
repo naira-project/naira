@@ -2,28 +2,26 @@ import { Injectable } from '@nestjs/common';
 import { AuthTokenData, CookiesService } from '@openmfp/portal-server-lib';
 import type { CookieOptions, Request, Response } from 'express';
 
-const authCookie = 'openmfp_auth_cookie';
+const AUTH_COOKIE = 'openmfp_auth_cookie';
 
 @Injectable()
 export class NairaCookiesService extends CookiesService {
-  override setAuthCookie(request: Request, response: Response, tokens: AuthTokenData): void {
-    response.cookie(authCookie, tokens.refresh_token, this.cookieOptions(request));
+  private readonly allowInsecureLocalhost =
+    process.env.ALLOW_INSECURE_LOCALHOST_COOKIES === 'true';
+
+  override setAuthCookie(req: Request, res: Response, tokens: AuthTokenData): void {
+    res.cookie(AUTH_COOKIE, tokens.refresh_token, this.options(req));
   }
 
-  override removeAuthCookie(request: Request, response: Response): void {
-    response.clearCookie(authCookie, this.cookieOptions(request));
+  override removeAuthCookie(req: Request, res: Response): void {
+    res.clearCookie(AUTH_COOKIE, this.options(req));
   }
 
-  private cookieOptions(request: Request): CookieOptions {
-    const localHttp = process.env.ALLOW_INSECURE_LOCALHOST_COOKIES === 'true'
-      && request.hostname === 'localhost'
-      && request.protocol === 'http';
-
-    return {
-      httpOnly: true,
-      secure: !localHttp,
-      path: '/',
-      sameSite: 'strict',
-    };
+  private options(req: Request): CookieOptions {
+    const insecure =
+      this.allowInsecureLocalhost &&
+      req.hostname === 'localhost' &&
+      req.protocol === 'http';
+    return { httpOnly: true, sameSite: 'strict', path: '/', secure: !insecure };
   }
 }
