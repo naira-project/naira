@@ -92,6 +92,11 @@ jobs:
             image-name: "naira-plugin-langfuse"
             dockerfile: "plugins/cmd/langfuse/Dockerfile"
             context: "."
+          # Demo integration branch only: the how-to handbook for the test-infrastructure demo.
+          - name: Handbook How-to
+            image-name: "naira-handbook-howto"
+            dockerfile: "handbook/howto/Dockerfile"
+            context: "handbook/howto"
     permissions:
       contents: read
       packages: write
