@@ -58,7 +58,7 @@ catalog:
                 owner: ml-platform
                 rationale: >
                   Default general-purpose model; served through the central gateway.
-                catalog_refs:            # optional; matched against catalog nodes
+                catalog_refs:
                   - match: claude-sonnet
                     kinds: [model, inference_endpoint]
               - id: openrouter-gpt-3-5-turbo
