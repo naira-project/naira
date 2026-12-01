@@ -3,6 +3,7 @@ package pgstore_test
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,18 +13,17 @@ import (
 	"github.com/naira-project/naira/catalog/internal/pgstore"
 )
 
-// A plugin run: create an operation, commit the plugin's snapshot, and read
-// the resulting graph.
+// A plugin run: create an operation, mark it running, commit the plugin's
+// snapshot, and read the resulting graph and operation.
 //
 // The example needs a running database, so it is compiled but not executed.
-func ExampleSnapshotCommitter_CompleteSnapshotOperation() {
+func Example() {
 	ctx := context.Background()
 
 	pool, err := pgstore.Connect(ctx, "postgres://catalog:catalog@localhost:5432/catalog")
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
-	defer pool.Close()
 
 	graph := pgstore.NewGraph(pool)
 	ops := pgstore.NewOperations(pool)
@@ -36,7 +36,12 @@ func ExampleSnapshotCommitter_CompleteSnapshotOperation() {
 		CreatedAt: time.Now(),
 	})
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
+	}
+
+	err = ops.UpdateState(ctx, "op-1", operations.StateRunning, nil, 0, 0)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	_, err = committer.CompleteSnapshotOperation(
@@ -47,12 +52,21 @@ func ExampleSnapshotCommitter_CompleteSnapshotOperation() {
 		nil,
 	)
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
 
 	nodes, err := graph.ListNodes(ctx)
 	if err != nil {
-		panic(err)
+		log.Fatal(err)
 	}
-	fmt.Println(len(nodes), "nodes")
+	op, err := ops.Get(ctx, "op-1")
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, n := range nodes {
+		fmt.Printf("node %s/%s\n", n.ID.Kind, n.ID.Path)
+	}
+	fmt.Println("operation", op.State)
+
+	pool.Close()
 }

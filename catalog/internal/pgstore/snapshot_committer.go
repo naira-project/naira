@@ -12,19 +12,8 @@ import (
 	"github.com/naira-project/naira/catalog/internal/operations"
 )
 
-// snapshotLockKey is the advisory lock key ("catalog") held while applying a
-// snapshot. The lock is global: snapshots of all plugins are serialized, which
-// trades throughput for race-free orphan cleanup.
-const snapshotLockKey int64 = 0x636174616c6f67
-
-// SnapshotResult reports the number of graph objects upserted by a snapshot.
-type SnapshotResult struct {
-	NodesUpserted     int
-	RelationsUpserted int
-}
-
-// SnapshotCommitter writes plugin snapshots into the graph that [Graph] reads,
-// and closes the matching operation tracked by [Operations], atomically.
+// SnapshotCommitter applies plugin snapshots to the graph and marks the
+// matching operation succeeded, atomically.
 type SnapshotCommitter struct {
 	pool *pgxpool.Pool
 }
@@ -32,6 +21,12 @@ type SnapshotCommitter struct {
 // NewSnapshotCommitter returns a SnapshotCommitter backed by pool.
 func NewSnapshotCommitter(pool *pgxpool.Pool) *SnapshotCommitter {
 	return &SnapshotCommitter{pool: pool}
+}
+
+// SnapshotResult reports the number of graph objects upserted by a snapshot.
+type SnapshotResult struct {
+	NodesUpserted     int
+	RelationsUpserted int
 }
 
 // CompleteSnapshotOperation applies a plugin snapshot and marks the
@@ -70,6 +65,11 @@ func (c *SnapshotCommitter) CompleteSnapshotOperation(
 	}
 	return result, nil
 }
+
+// snapshotLockKey is the advisory lock key ("catalog") held while applying a
+// snapshot. The lock is global: snapshots of all plugins are serialized, which
+// trades throughput for race-free orphan cleanup.
+const snapshotLockKey int64 = 0x636174616c6f67
 
 // applySnapshot upserts pluginName's claims for nodes/relations, prunes
 // everything previously claimed by pluginName that isn't part of this

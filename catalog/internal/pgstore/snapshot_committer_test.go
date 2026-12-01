@@ -26,7 +26,7 @@ func TestSnapshotCommitter_NodeSurvivesWhileAnyPluginClaimsIt(t *testing.T) {
 	c := nodeID("service", "c")
 
 	// Step 1: k8s reports a and b, plus a relation between them.
-	result, err := e.simulatePluginRun(t.Context(), "k8s", snap1,
+	result, err := e.simulatePluginRun(ctx, "k8s", snap1,
 		[]catalog.NodeClaim{
 			nodeClaim(a, nil),
 			nodeClaim(b, map[string]string{"tier": "backend"}),
@@ -215,8 +215,8 @@ func TestSnapshotCommitter_CompleteMarksOperationSucceeded(t *testing.T) {
 	}, inUTC(got))
 }
 
-// Concurrent plugins can claim the same node. This test verifies that nodes claimed
-// by only one plugin are removed after every plugin drops them in a later snapshot
+// Plugins that run concurrently and claim the same node must not corrupt each
+// other's claims or orphan cleanup.
 func TestSnapshotCommitter_ConcurrentPluginsSharingNodes(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

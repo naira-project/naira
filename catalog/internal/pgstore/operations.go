@@ -13,8 +13,6 @@ import (
 	"github.com/naira-project/naira/catalog/internal/operations"
 )
 
-const maxOperationsPerPlugin = 5
-
 // Operations persists the lifecycle of plugin-run operations.
 type Operations struct {
 	pool *pgxpool.Pool
@@ -24,13 +22,6 @@ type Operations struct {
 func NewOperations(pool *pgxpool.Pool) *Operations {
 	return &Operations{pool: pool}
 }
-
-const selectOperationSQL = `
-	SELECT
-		name, plugin, state, start_time, end_time, error_message,
-		nodes_upserted, relations_upserted, created_at
-	FROM operations
-`
 
 // Create inserts op and evicts the plugin's operations beyond the newest
 // [maxOperationsPerPlugin]. Ordering is by CreatedAt, so an op created with an
@@ -66,6 +57,8 @@ func (o *Operations) Create(ctx context.Context, op operations.Operation) error 
 	})
 }
 
+const maxOperationsPerPlugin = 5
+
 // Get returns the operation with the given name, or an error if it does not exist.
 func (o *Operations) Get(ctx context.Context, name string) (operations.Operation, error) {
 	op, err := scanOperation(o.pool.QueryRow(ctx, selectOperationSQL+`
@@ -79,6 +72,13 @@ func (o *Operations) Get(ctx context.Context, name string) (operations.Operation
 	}
 	return op, nil
 }
+
+const selectOperationSQL = `
+	SELECT
+		name, plugin, state, start_time, end_time, error_message,
+		nodes_upserted, relations_upserted, created_at
+	FROM operations
+`
 
 // List returns operations matching filter, ordered by creation time descending.
 func (o *Operations) List(ctx context.Context, filter operations.Filter) ([]operations.Operation, error) {

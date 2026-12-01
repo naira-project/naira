@@ -11,8 +11,7 @@ import (
 	"github.com/naira-project/naira/catalog/internal/catalog"
 )
 
-// Graph reads the catalog graph. The graph is written only by
-// [SnapshotCommitter.CompleteSnapshotOperation].
+// Graph reads the catalog graph.
 type Graph struct {
 	pool *pgxpool.Pool
 }

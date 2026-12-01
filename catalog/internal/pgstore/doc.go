@@ -14,7 +14,8 @@
 //
 // # Types
 //
-// All types share one connection pool, obtained from [Connect]:
+// Each type is constructed from a *pgxpool.Pool, obtained from [Connect].
+// One pool may serve all of them:
 //
 //   - [Graph] reads nodes, relations and their claims.
 //   - [Operations] creates operations and moves them between states.
@@ -25,4 +26,6 @@
 // [SnapshotCommitter.CompleteSnapshotOperation] requires an existing,
 // non-final operation, created with [Operations.Create]. A snapshot that fails
 // validation changes neither the graph nor the operation.
+//
+// See the package example for a complete plugin run.
 package pgstore

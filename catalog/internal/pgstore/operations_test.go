@@ -97,7 +97,7 @@ func TestOperations_CreateEvictsOldestPerPlugin(t *testing.T) {
 	assert.Equal(t, []string{"b-0"}, operationNames(gotB))
 }
 
-func TestOperations_ListUsesNameAsWhenCreatedAtIsEqual(t *testing.T) {
+func TestOperations_ListUsesNameAsTieBreakerWhenCreatedAtIsEqual(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 

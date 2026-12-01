@@ -17,7 +17,7 @@ import (
 var migrationsFS embed.FS
 
 // Connect applies all pending schema migrations and then opens a connection
-// pool. The pool can be shared by [Graph], [Operations] and [SnapshotCommitter].
+// pool.
 //
 // dsn is a PostgreSQL connection string accepted by pgx. It can use URL
 // format, such as "postgres://user:password@localhost:5432/database", or
