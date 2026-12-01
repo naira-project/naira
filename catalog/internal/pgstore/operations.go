@@ -8,11 +8,22 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/naira-project/naira/catalog/internal/operations"
 )
 
 const maxOperationsPerPlugin = 5
+
+// Operations persists the lifecycle of plugin-run operations.
+type Operations struct {
+	pool *pgxpool.Pool
+}
+
+// NewOperations returns an Operations backed by pool.
+func NewOperations(pool *pgxpool.Pool) *Operations {
+	return &Operations{pool: pool}
+}
 
 const selectOperationSQL = `
 	SELECT
@@ -24,8 +35,8 @@ const selectOperationSQL = `
 // Create inserts op and evicts the plugin's operations beyond the newest
 // [maxOperationsPerPlugin]. Ordering is by CreatedAt, so an op created with an
 // old CreatedAt may be evicted immediately.
-func (s *OperationStore) Create(ctx context.Context, op operations.Operation) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+func (o *Operations) Create(ctx context.Context, op operations.Operation) error {
+	return pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO operations (name, plugin, state, created_at)
 			VALUES ($1, $2, $3, $4)
@@ -56,8 +67,8 @@ func (s *OperationStore) Create(ctx context.Context, op operations.Operation) er
 }
 
 // Get returns the operation with the given name, or an error if it does not exist.
-func (s *OperationStore) Get(ctx context.Context, name string) (operations.Operation, error) {
-	op, err := scanOperation(s.pool.QueryRow(ctx, selectOperationSQL+`
+func (o *Operations) Get(ctx context.Context, name string) (operations.Operation, error) {
+	op, err := scanOperation(o.pool.QueryRow(ctx, selectOperationSQL+`
 		WHERE name = $1
 	`, name))
 	if err != nil {
@@ -70,7 +81,7 @@ func (s *OperationStore) Get(ctx context.Context, name string) (operations.Opera
 }
 
 // List returns operations matching filter, ordered by creation time descending.
-func (s *OperationStore) List(ctx context.Context, filter operations.Filter) ([]operations.Operation, error) {
+func (o *Operations) List(ctx context.Context, filter operations.Filter) ([]operations.Operation, error) {
 	query := selectOperationSQL + `
 		WHERE 1 = 1
 	`
@@ -87,7 +98,7 @@ func (s *OperationStore) List(ctx context.Context, filter operations.Filter) ([]
 		ORDER BY created_at DESC, name DESC
 	`
 
-	rows, err := s.pool.Query(ctx, query, args...)
+	rows, err := o.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing operations: %w", err)
 	}
@@ -104,8 +115,8 @@ func (s *OperationStore) List(ctx context.Context, filter operations.Filter) ([]
 
 // UpdateState moves an operation to state. Operations that already succeeded
 // or failed are final: such updates return [operations.ErrInvalidTransition].
-func (s *OperationStore) UpdateState(ctx context.Context, name string, state operations.State, statusErr *operations.StatusError, nodesUpserted, relationsUpserted int) error {
-	return updateOperationState(ctx, s.pool, name, state, statusErr, nodesUpserted, relationsUpserted)
+func (o *Operations) UpdateState(ctx context.Context, name string, state operations.State, statusErr *operations.StatusError, nodesUpserted, relationsUpserted int) error {
+	return updateOperationState(ctx, o.pool, name, state, statusErr, nodesUpserted, relationsUpserted)
 }
 
 type operationQuerier interface {

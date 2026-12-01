@@ -9,7 +9,7 @@ import (
 	"github.com/naira-project/naira/catalog/internal/catalog"
 )
 
-func TestGraphStore_EmptyDatabase(t *testing.T) {
+func TestGraph_EmptyDatabase(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -25,11 +25,11 @@ func TestGraphStore_EmptyDatabase(t *testing.T) {
 	assert.Equal(t, []catalog.Relation{}, relations)
 }
 
-func TestGraphStore_ListKinds(t *testing.T) {
+func TestGraph_ListKinds(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
-	e.mustApply(t, "k8s", snap1,
+	e.mustSimulatePluginRun(t, "k8s", snap1,
 		[]catalog.NodeClaim{
 			nodeClaim(nodeID("service", "prod/api"), nil),
 			nodeClaim(nodeID("deployment", "prod/api"), nil),
@@ -44,19 +44,19 @@ func TestGraphStore_ListKinds(t *testing.T) {
 	assert.Equal(t, []string{"deployment", "service"}, got)
 }
 
-func TestGraphStore_ListNodes(t *testing.T) {
+func TestGraph_ListNodes(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
 	// given: k8s knows both nodes, docs adds an owner to the service
-	e.mustApply(t, "k8s", snap1,
+	e.mustSimulatePluginRun(t, "k8s", snap1,
 		[]catalog.NodeClaim{
 			nodeClaim(nodeID("service", "prod/api"), map[string]string{"port": "80"}),
 			nodeClaim(nodeID("deployment", "prod/api"), map[string]string{"replicas": "3"}),
 		},
 		nil,
 	)
-	e.mustApply(t, "docs", snap2,
+	e.mustSimulatePluginRun(t, "docs", snap2,
 		[]catalog.NodeClaim{
 			nodeClaim(nodeID("service", "prod/api"), map[string]string{"owner": "team-a"}),
 		},
@@ -84,19 +84,19 @@ func TestGraphStore_ListNodes(t *testing.T) {
 	}, got)
 }
 
-func TestGraphStore_GetNode(t *testing.T) {
+func TestGraph_GetNode(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
 	// given: one node claimed by two plugins, plus an unrelated node
-	e.mustApply(t, "k8s", snap1,
+	e.mustSimulatePluginRun(t, "k8s", snap1,
 		[]catalog.NodeClaim{
 			nodeClaim(nodeID("service", "prod/api"), map[string]string{"port": "80"}),
 			nodeClaim(nodeID("service", "prod/web"), nil),
 		},
 		nil,
 	)
-	e.mustApply(t, "docs", snap2,
+	e.mustSimulatePluginRun(t, "docs", snap2,
 		[]catalog.NodeClaim{
 			nodeClaim(nodeID("service", "prod/api"), map[string]string{"owner": "team-a"}),
 		},
@@ -116,11 +116,11 @@ func TestGraphStore_GetNode(t *testing.T) {
 	}, got)
 }
 
-func TestGraphStore_GetNode_NotFound(t *testing.T) {
+func TestGraph_GetNode_NotFound(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
-	e.mustApply(t, "k8s", snap1,
+	e.mustSimulatePluginRun(t, "k8s", snap1,
 		[]catalog.NodeClaim{
 			nodeClaim(nodeID("service", "prod/api"), nil),
 		},
@@ -155,11 +155,11 @@ func TestGraphStore_GetNode_NotFound(t *testing.T) {
 	}
 }
 
-func TestGraphStore_ListRelations(t *testing.T) {
+func TestGraph_ListRelations(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
-	e.mustApply(t, "k8s", snap1,
+	e.mustSimulatePluginRun(t, "k8s", snap1,
 		[]catalog.NodeClaim{
 			nodeClaim(nodeID("deployment", "prod/api"), nil),
 			nodeClaim(nodeID("service", "prod/api"), nil),

@@ -34,7 +34,7 @@ func operationNames(ops []operations.Operation) []string {
 	return names
 }
 
-func TestOperationStore_CreateAndGet(t *testing.T) {
+func TestOperations_CreateAndGet(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -52,7 +52,7 @@ func TestOperationStore_CreateAndGet(t *testing.T) {
 	}, inUTC(got))
 }
 
-func TestOperationStore_CreateDuplicate(t *testing.T) {
+func TestOperations_CreateDuplicate(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -68,7 +68,7 @@ func TestOperationStore_CreateDuplicate(t *testing.T) {
 	assert.Equal(t, "litellm", got.Plugin)
 }
 
-func TestOperationStore_GetNotFound(t *testing.T) {
+func TestOperations_GetNotFound(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -77,7 +77,7 @@ func TestOperationStore_GetNotFound(t *testing.T) {
 	assert.ErrorIs(t, err, operations.ErrNotFound)
 }
 
-func TestOperationStore_CreateEvictsOldestPerPlugin(t *testing.T) {
+func TestOperations_CreateEvictsOldestPerPlugin(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -97,7 +97,7 @@ func TestOperationStore_CreateEvictsOldestPerPlugin(t *testing.T) {
 	assert.Equal(t, []string{"b-0"}, operationNames(gotB))
 }
 
-func TestOperationStore_ListUsesNameAsWhenCreatedAtIsEqual(t *testing.T) {
+func TestOperations_ListUsesNameAsWhenCreatedAtIsEqual(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -111,7 +111,7 @@ func TestOperationStore_ListUsesNameAsWhenCreatedAtIsEqual(t *testing.T) {
 	assert.Equal(t, []string{"op-c", "op-b", "op-a"}, operationNames(got))
 }
 
-func TestOperationStore_List(t *testing.T) {
+func TestOperations_List(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -184,7 +184,7 @@ func TestOperationStore_List(t *testing.T) {
 	}
 }
 
-func TestOperationStore_UpdateState(t *testing.T) {
+func TestOperations_UpdateState(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -260,7 +260,7 @@ func TestOperationStore_UpdateState(t *testing.T) {
 	}
 }
 
-func TestOperationStore_UpdateState_RunningKeepsFirstStartTime(t *testing.T) {
+func TestOperations_UpdateState_RunningKeepsFirstStartTime(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	require.NoError(t, e.operations.Create(t.Context(), pendingOperation("op-1", "litellm", t0)))
@@ -278,7 +278,7 @@ func TestOperationStore_UpdateState_RunningKeepsFirstStartTime(t *testing.T) {
 	assert.True(t, first.StartTime.Equal(*second.StartTime), "start time changed from %v to %v", first.StartTime, second.StartTime)
 }
 
-func TestOperationStore_UpdateState_UnsupportedState(t *testing.T) {
+func TestOperations_UpdateState_UnsupportedState(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	require.NoError(t, e.operations.Create(t.Context(), pendingOperation("op-1", "litellm", t0)))
@@ -293,7 +293,7 @@ func TestOperationStore_UpdateState_UnsupportedState(t *testing.T) {
 	assert.Equal(t, operations.StatePending, got.State)
 }
 
-func TestOperationStore_UpdateState_NotFound(t *testing.T) {
+func TestOperations_UpdateState_NotFound(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 

@@ -6,13 +6,25 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/naira-project/naira/catalog/internal/catalog"
 )
 
+// Graph reads the catalog graph. The graph is written only by
+// [SnapshotCommitter.CompleteSnapshotOperation].
+type Graph struct {
+	pool *pgxpool.Pool
+}
+
+// NewGraph returns a Graph backed by pool.
+func NewGraph(pool *pgxpool.Pool) *Graph {
+	return &Graph{pool: pool}
+}
+
 // ListKinds returns the distinct node kinds in sorted order.
-func (s *GraphStore) ListKinds(ctx context.Context) ([]string, error) {
-	rows, err := s.pool.Query(ctx, `
+func (g *Graph) ListKinds(ctx context.Context) ([]string, error) {
+	rows, err := g.pool.Query(ctx, `
 		SELECT DISTINCT kind
 		FROM nodes
 		ORDER BY kind
@@ -30,8 +42,8 @@ func (s *GraphStore) ListKinds(ctx context.Context) ([]string, error) {
 }
 
 // ListNodes returns all nodes with their plugin claims.
-func (s *GraphStore) ListNodes(ctx context.Context) ([]catalog.Node, error) {
-	rows, err := s.pool.Query(ctx, `
+func (g *Graph) ListNodes(ctx context.Context) ([]catalog.Node, error) {
+	rows, err := g.pool.Query(ctx, `
 		SELECT
 			n.kind, n.path, c.plugin_name, c.snapshot_id, c.properties
 		FROM nodes n
@@ -70,8 +82,8 @@ func (s *GraphStore) ListNodes(ctx context.Context) ([]catalog.Node, error) {
 }
 
 // GetNode returns the node identified by id, or an error if it does not exist.
-func (s *GraphStore) GetNode(ctx context.Context, id catalog.NodeID) (catalog.Node, error) {
-	rows, err := s.pool.Query(ctx, `
+func (g *Graph) GetNode(ctx context.Context, id catalog.NodeID) (catalog.Node, error) {
+	rows, err := g.pool.Query(ctx, `
 		SELECT
 			c.plugin_name, c.snapshot_id, c.properties
 		FROM nodes n
@@ -106,8 +118,8 @@ func (s *GraphStore) GetNode(ctx context.Context, id catalog.NodeID) (catalog.No
 }
 
 // ListRelations returns all relations with their plugin claims.
-func (s *GraphStore) ListRelations(ctx context.Context) ([]catalog.Relation, error) {
-	rows, err := s.pool.Query(ctx, `
+func (g *Graph) ListRelations(ctx context.Context) ([]catalog.Relation, error) {
+	rows, err := g.pool.Query(ctx, `
 		SELECT
 			r.kind, f.kind, f.path, t.kind, t.path,
 			c.plugin_name, c.snapshot_id, c.properties

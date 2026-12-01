@@ -25,8 +25,8 @@ import (
 // One Postgres container serves the whole package. Each test gets an isolated
 // database, and pgstore.Connect applies the production migrations to it.
 var (
-	// serverURL points at the container; its path is replaced to address a
-	// specific database.
+	// serverURL is the URL of the Postgres container, without a database
+	// selected.
 	serverURL *url.URL
 	// adminPool is connected to the "postgres" maintenance database and is
 	// used to create and drop per-test databases.
@@ -118,11 +118,12 @@ func newDatabase(t *testing.T) string {
 	return databaseDSN(name)
 }
 
-// env bundles all public stores over one isolated database.
+// env is a test fixture: an isolated, migrated database together with the
+// pgstore types operating on it.
 type env struct {
 	pool       *pgxpool.Pool
-	graph      *pgstore.GraphStore
-	operations *pgstore.OperationStore
+	graph      *pgstore.Graph
+	operations *pgstore.Operations
 	committer  *pgstore.SnapshotCommitter
 	opSeq      atomic.Int64
 }
@@ -137,30 +138,28 @@ func newEnv(t *testing.T) *env {
 
 	return &env{
 		pool:       pool,
-		graph:      pgstore.NewGraphStore(pool),
-		operations: pgstore.NewOperationStore(pool),
+		graph:      pgstore.NewGraph(pool),
+		operations: pgstore.NewOperations(pool),
 		committer:  pgstore.NewSnapshotCommitter(pool),
 	}
 }
 
-// apply creates a pending operation and completes it with the given snapshot.
-// It reports errors instead of failing the test.
-func (e *env) apply(
-	t *testing.T,
+// simulatePluginRun creates a pending operation for plugin and completes it
+// with the given snapshot.
+func (e *env) simulatePluginRun(
+	ctx context.Context,
 	plugin string,
 	snapshotID uuid.UUID,
 	nodes []catalog.NodeClaim,
 	relations []catalog.RelationClaim,
 ) (pgstore.SnapshotResult, error) {
-	t.Helper()
-
 	name := fmt.Sprintf("op-%d", e.opSeq.Add(1))
-	if err := e.operations.Create(t.Context(), pendingOperation(name, plugin, time.Now())); err != nil {
+	if err := e.operations.Create(ctx, pendingOperation(name, plugin, time.Now())); err != nil {
 		return pgstore.SnapshotResult{}, fmt.Errorf("creating operation %q: %w", name, err)
 	}
 
 	result, err := e.committer.CompleteSnapshotOperation(
-		t.Context(), name, plugin, snapshotID, nodes, relations,
+		ctx, name, plugin, snapshotID, nodes, relations,
 	)
 	if err != nil {
 		return pgstore.SnapshotResult{}, fmt.Errorf("completing snapshot operation %q: %w", name, err)
@@ -168,7 +167,8 @@ func (e *env) apply(
 	return result, nil
 }
 
-func (e *env) mustApply(
+// mustSimulatePluginRun is [env.simulatePluginRun] that fails the test on error.
+func (e *env) mustSimulatePluginRun(
 	t *testing.T,
 	plugin string,
 	snapshotID uuid.UUID,
@@ -177,7 +177,7 @@ func (e *env) mustApply(
 ) {
 	t.Helper()
 
-	_, err := e.apply(t, plugin, snapshotID, nodes, relations)
+	_, err := e.simulatePluginRun(t.Context(), plugin, snapshotID, nodes, relations)
 	require.NoError(t, err)
 }
 

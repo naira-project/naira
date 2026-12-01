@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/operations"
@@ -16,9 +17,31 @@ import (
 // trades throughput for race-free orphan cleanup.
 const snapshotLockKey int64 = 0x636174616c6f67
 
+// SnapshotResult reports the number of graph objects upserted by a snapshot.
+type SnapshotResult struct {
+	NodesUpserted     int
+	RelationsUpserted int
+}
+
+// SnapshotCommitter writes plugin snapshots into the graph that [Graph] reads,
+// and closes the matching operation tracked by [Operations], atomically.
+type SnapshotCommitter struct {
+	pool *pgxpool.Pool
+}
+
+// NewSnapshotCommitter returns a SnapshotCommitter backed by pool.
+func NewSnapshotCommitter(pool *pgxpool.Pool) *SnapshotCommitter {
+	return &SnapshotCommitter{pool: pool}
+}
+
 // CompleteSnapshotOperation applies a plugin snapshot and marks the
 // corresponding operation as succeeded in one transaction.
-func (s *SnapshotCommitter) CompleteSnapshotOperation(
+//
+// The operation must already exist and be PENDING or RUNNING. Otherwise the
+// call fails with [operations.ErrNotFound] or [operations.ErrInvalidTransition].
+// Invalid input, and any failure, leaves both the graph and the operation
+// unchanged.
+func (c *SnapshotCommitter) CompleteSnapshotOperation(
 	ctx context.Context,
 	operationName, pluginName string,
 	snapshotID uuid.UUID,
@@ -30,7 +53,7 @@ func (s *SnapshotCommitter) CompleteSnapshotOperation(
 	}
 
 	var result SnapshotResult
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
 		var err error
 		result, err = applySnapshot(ctx, tx, pluginName, snapshotID, nodes, relations)
 		if err != nil {

@@ -26,7 +26,7 @@ func TestSnapshotCommitter_NodeSurvivesWhileAnyPluginClaimsIt(t *testing.T) {
 	c := nodeID("service", "c")
 
 	// Step 1: k8s reports a and b, plus a relation between them.
-	result, err := e.apply(t, "k8s", snap1,
+	result, err := e.simulatePluginRun(t.Context(), "k8s", snap1,
 		[]catalog.NodeClaim{
 			nodeClaim(a, nil),
 			nodeClaim(b, map[string]string{"tier": "backend"}),
@@ -40,7 +40,7 @@ func TestSnapshotCommitter_NodeSurvivesWhileAnyPluginClaimsIt(t *testing.T) {
 	assert.Equal(t, 1, result.RelationsUpserted)
 
 	// Step 2: docs also claims b.
-	e.mustApply(t, "docs", snap2,
+	e.mustSimulatePluginRun(t, "docs", snap2,
 		[]catalog.NodeClaim{
 			nodeClaim(b, map[string]string{"owner": "team-x"}),
 		},
@@ -67,7 +67,7 @@ func TestSnapshotCommitter_NodeSurvivesWhileAnyPluginClaimsIt(t *testing.T) {
 
 	// Step 3: k8s's next snapshot only contains a. Its claim on b and on the
 	// relation are pruned; b stays alive because docs still claims it.
-	e.mustApply(t, "k8s", snap3,
+	e.mustSimulatePluginRun(t, "k8s", snap3,
 		[]catalog.NodeClaim{
 			nodeClaim(a, nil),
 		},
@@ -95,7 +95,7 @@ func TestSnapshotCommitter_NodeSurvivesWhileAnyPluginClaimsIt(t *testing.T) {
 
 	// Step 4: docs moves on to c. Now nobody claims b, so it must disappear
 	// from the nodes table.
-	e.mustApply(t, "docs", snap4,
+	e.mustSimulatePluginRun(t, "docs", snap4,
 		[]catalog.NodeClaim{
 			nodeClaim(c, nil),
 		},
@@ -131,17 +131,17 @@ func TestSnapshotCommitter_RelationSurvivesWhileAnyPluginClaimsIt(t *testing.T) 
 	b := nodeID("service", "b")
 	bothNodes := []catalog.NodeClaim{nodeClaim(a, nil), nodeClaim(b, nil)}
 
-	e.mustApply(t, "k8s", snap1, bothNodes, []catalog.RelationClaim{
+	e.mustSimulatePluginRun(t, "k8s", snap1, bothNodes, []catalog.RelationClaim{
 		relationClaim("calls", a, b, map[string]string{"protocol": "grpc"}),
 	})
-	e.mustApply(t, "docs", snap2, bothNodes, []catalog.RelationClaim{
+	e.mustSimulatePluginRun(t, "docs", snap2, bothNodes, []catalog.RelationClaim{
 		relationClaim("calls", a, b, map[string]string{"documented": "true"}),
 	})
 	assert.Equal(t, 1, e.countRows(t, "relations"), "both plugins must share one relation row")
 	assert.Equal(t, 2, e.countRows(t, "relation_plugin_claims"))
 
 	// k8s stops reporting the relation; docs still does.
-	e.mustApply(t, "k8s", snap3, bothNodes, nil)
+	e.mustSimulatePluginRun(t, "k8s", snap3, bothNodes, nil)
 
 	relations, err := e.graph.ListRelations(ctx)
 	require.NoError(t, err)
@@ -157,7 +157,7 @@ func TestSnapshotCommitter_RelationSurvivesWhileAnyPluginClaimsIt(t *testing.T) 
 	}, relations)
 
 	// docs stops too: the relation row goes away, the nodes stay.
-	e.mustApply(t, "docs", snap4, bothNodes, nil)
+	e.mustSimulatePluginRun(t, "docs", snap4, bothNodes, nil)
 
 	assert.Equal(t, 0, e.countRows(t, "relations"))
 	assert.Equal(t, 2, e.countRows(t, "nodes"))
@@ -168,10 +168,10 @@ func TestSnapshotCommitter_ReapplyKeepsRowIDsAndReplacesClaim(t *testing.T) {
 	e := newEnv(t)
 	a := nodeID("service", "a")
 
-	e.mustApply(t, "k8s", snap1, []catalog.NodeClaim{nodeClaim(a, map[string]string{"v": "1", "old": "x"})}, nil)
+	e.mustSimulatePluginRun(t, "k8s", snap1, []catalog.NodeClaim{nodeClaim(a, map[string]string{"v": "1", "old": "x"})}, nil)
 	idBefore := e.nodeRowID(t, a)
 
-	e.mustApply(t, "k8s", snap2, []catalog.NodeClaim{nodeClaim(a, map[string]string{"v": "2"})}, nil)
+	e.mustSimulatePluginRun(t, "k8s", snap2, []catalog.NodeClaim{nodeClaim(a, map[string]string{"v": "2"})}, nil)
 
 	assert.Equal(t, idBefore, e.nodeRowID(t, a), "node row id must be stable across snapshots")
 	got, err := e.graph.GetNode(t.Context(), a)
@@ -233,7 +233,7 @@ func TestSnapshotCommitter_ConcurrentPluginsSharingNodes(t *testing.T) {
 				if withOwnNode {
 					claims = append(claims, nodeClaim(nodeID("service", fmt.Sprintf("own-%d", i)), nil))
 				}
-				_, errs[i] = e.apply(t, fmt.Sprintf("plugin%d", i), uuid.New(), claims, nil)
+				_, errs[i] = e.simulatePluginRun(t.Context(), fmt.Sprintf("plugin%d", i), uuid.New(), claims, nil)
 			})
 		}
 		wg.Wait()
@@ -262,14 +262,14 @@ func TestSnapshotCommitter_EmptySnapshotRemovesAllPluginClaims(t *testing.T) {
 	a := nodeID("service", "a")
 	b := nodeID("service", "b")
 
-	e.mustApply(t, "k8s", snap1,
+	e.mustSimulatePluginRun(t, "k8s", snap1,
 		[]catalog.NodeClaim{nodeClaim(a, nil), nodeClaim(b, nil)},
 		[]catalog.RelationClaim{relationClaim("calls", a, b, nil)},
 	)
-	e.mustApply(t, "docs", snap2, []catalog.NodeClaim{nodeClaim(b, nil)}, nil)
+	e.mustSimulatePluginRun(t, "docs", snap2, []catalog.NodeClaim{nodeClaim(b, nil)}, nil)
 
 	// k8s reports nothing: its claims go away, b stays thanks to docs.
-	e.mustApply(t, "k8s", snap3, nil, nil)
+	e.mustSimulatePluginRun(t, "k8s", snap3, nil, nil)
 
 	nodes, err := e.graph.ListNodes(t.Context())
 	require.NoError(t, err)
