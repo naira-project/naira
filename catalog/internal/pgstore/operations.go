@@ -13,6 +13,8 @@ import (
 )
 
 const (
+	// This limit avoids unbounded database growth; the current value wasn't
+	// chosen with much deliberation.
 	maxOperationsPerPlugin = 5
 	operationColumns       = "name, plugin, state, start_time, end_time, error_message, nodes_upserted, relations_upserted, created_at"
 )
