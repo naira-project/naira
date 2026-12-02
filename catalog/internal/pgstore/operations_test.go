@@ -241,67 +241,63 @@ func TestOperations_MarkFailed(t *testing.T) {
 	})
 }
 
-func TestOperations_Transitions(t *testing.T) {
+func (e *env) insertOperation(t *testing.T, name string, state operations.State) {
+	t.Helper()
+
+	_, err := e.pool.Exec(t.Context(), `
+		INSERT INTO operations (name, plugin, state, created_at)
+		VALUES ($1, 'litellm', $2, now())
+	`, name, state)
+	require.NoError(t, err)
+}
+
+func TestOperations_MarkRunningRejectedTransitions(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		method  string
-		from    operations.State
-		wantErr bool
-	}{
-		{method: "MarkRunning", from: operations.StatePending},
-		{method: "MarkRunning", from: operations.StateRunning, wantErr: true},
-		{method: "MarkRunning", from: operations.StateSucceeded, wantErr: true},
-		{method: "MarkRunning", from: operations.StateFailed, wantErr: true},
-		{method: "MarkFailed", from: operations.StatePending},
-		{method: "MarkFailed", from: operations.StateRunning},
-		{method: "MarkFailed", from: operations.StateSucceeded, wantErr: true},
-		{method: "MarkFailed", from: operations.StateFailed, wantErr: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(fmt.Sprintf("%s from %s", tt.method, tt.from), func(t *testing.T) {
+	for _, state := range []operations.State{
+		operations.StateRunning,
+		operations.StateSucceeded,
+		operations.StateFailed,
+	} {
+		t.Run(string(state), func(t *testing.T) {
 			t.Parallel()
-			ctx := t.Context()
 			e := newEnv(t)
-			_, err := e.pool.Exec(ctx, `
-				INSERT INTO operations (
-					name, plugin, state, start_time, end_time, error_message, created_at
-				)
-				VALUES (
-					'op-1', 'litellm', $1::operation_state,
-					CASE WHEN $2::text IN ('RUNNING', 'SUCCEEDED', 'FAILED') THEN now() END,
-					CASE WHEN $2::text IN ('SUCCEEDED', 'FAILED') THEN now() END,
-					CASE WHEN $2::text = 'FAILED' THEN 'previous failure' END,
-					now()
-				)
-			`, tt.from, tt.from)
+			e.insertOperation(t, "op-1", state)
+
+			before, err := e.operations.Get(t.Context(), "op-1")
 			require.NoError(t, err)
 
-			before, err := e.operations.Get(ctx, "op-1")
-			require.NoError(t, err)
-
-			if tt.method == "MarkRunning" {
-				err = e.operations.MarkRunning(ctx, "op-1")
-			} else {
-				err = e.operations.MarkFailed(ctx, "op-1", &operations.StatusError{Message: "unexpected"})
-			}
-
-			after, getErr := e.operations.Get(ctx, "op-1")
+			err = e.operations.MarkRunning(t.Context(), "op-1")
+			after, getErr := e.operations.Get(t.Context(), "op-1")
 			require.NoError(t, getErr)
-			if tt.wantErr {
-				require.ErrorIs(t, err, operations.ErrInvalidTransition)
-				assert.Equal(t, before, after, "rejected transition must not change the operation")
-				return
-			}
+
+			require.ErrorIs(t, err, operations.ErrInvalidTransition)
+			assert.Equal(t, before, after, "rejected transition must not change the operation")
+		})
+	}
+}
+
+func TestOperations_MarkFailedRejectedTransitions(t *testing.T) {
+	t.Parallel()
+
+	for _, state := range []operations.State{
+		operations.StateSucceeded,
+		operations.StateFailed,
+	} {
+		t.Run(string(state), func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.insertOperation(t, "op-1", state)
+
+			before, err := e.operations.Get(t.Context(), "op-1")
 			require.NoError(t, err)
-			if !tt.wantErr {
-				wantState := operations.StateFailed
-				if tt.method == "MarkRunning" {
-					wantState = operations.StateRunning
-				}
-				assert.Equal(t, wantState, after.State)
-			}
+
+			err = e.operations.MarkFailed(t.Context(), "op-1", &operations.StatusError{Message: "unexpected"})
+			after, getErr := e.operations.Get(t.Context(), "op-1")
+			require.NoError(t, getErr)
+
+			require.ErrorIs(t, err, operations.ErrInvalidTransition)
+			assert.Equal(t, before, after, "rejected transition must not change the operation")
 		})
 	}
 }

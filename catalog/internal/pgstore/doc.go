@@ -24,8 +24,7 @@
 // [Connect], between them.
 //
 //   - [GraphReader] reads nodes, relations and their claims.
-//   - [Operations] creates operations and moves them from PENDING to RUNNING,
-//     or from PENDING or RUNNING to FAILED.
+//   - [Operations] creates operations and marks them RUNNING or FAILED.
 //   - [SnapshotCommitter] writes a snapshot into the graph and moves the
 //     operation from RUNNING to SUCCEEDED, in one transaction. It is the only
 //     type that modifies the graph. It is a separate group because it

@@ -36,7 +36,6 @@ func TestConnect_IsIdempotent(t *testing.T) {
 	`).Scan(&tables)
 	require.NoError(t, err)
 	assert.Equal(t, 5, tables)
-
 }
 
 func TestConnect_UnreachableDatabase(t *testing.T) {
