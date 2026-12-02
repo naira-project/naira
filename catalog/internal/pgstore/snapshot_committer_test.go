@@ -295,6 +295,38 @@ func TestSnapshotCommitter_EmptySnapshotRemovesAllPluginClaims(t *testing.T) {
 	assert.Equal(t, 0, e.countRows(t, "relation_plugin_claims"))
 }
 
+func TestSnapshotCommitter_CompleteRequiresRunningOperation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		markFailed bool
+	}{
+		{name: "PENDING"},
+		{name: "FAILED", markFailed: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			e := newEnv(t)
+			_, err := e.operations.Create(ctx, "op-1", "k8s")
+			require.NoError(t, err)
+			if tt.markFailed {
+				require.NoError(t, e.operations.MarkFailed(ctx, "op-1", nil))
+			}
+
+			_, err = e.committer.CompleteSnapshotOperation(
+				ctx, "op-1", "k8s", snap1,
+				[]catalog.NodeClaim{nodeClaim(nodeID("service", "a"), nil)}, nil,
+			)
+
+			require.ErrorIs(t, err, operations.ErrInvalidTransition)
+			assert.Equal(t, 0, e.countRows(t, "nodes"), "graph must stay unchanged")
+		})
+	}
+}
+
 func TestSnapshotCommitter_FinishedOperationIsRejectedAndNothingApplied(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

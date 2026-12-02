@@ -12,7 +12,10 @@ import (
 	"github.com/naira-project/naira/catalog/internal/operations"
 )
 
-const maxOperationsPerPlugin = 5
+const (
+	maxOperationsPerPlugin = 5
+	operationColumns       = "name, plugin, state, start_time, end_time, error_message, nodes_upserted, relations_upserted, created_at"
+)
 
 // Operations persists the lifecycle of plugin-run operations.
 type Operations struct {
@@ -37,9 +40,7 @@ func (o *Operations) Create(ctx context.Context, name, plugin string) (operation
 			VALUES ($1, $2, 'PENDING', now())
 			ON CONFLICT (name)
 			DO NOTHING
-			RETURNING
-				name, plugin, state, start_time, end_time, error_message,
-				nodes_upserted, relations_upserted, created_at
+			RETURNING `+operationColumns+`
 		`, name, plugin)
 
 		var err error
@@ -72,9 +73,7 @@ func (o *Operations) Create(ctx context.Context, name, plugin string) (operation
 }
 
 const selectOperationSQL = `
-	SELECT
-		name, plugin, state, start_time, end_time, error_message,
-		nodes_upserted, relations_upserted, created_at
+	SELECT ` + operationColumns + `
 	FROM operations
 `
 

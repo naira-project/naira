@@ -147,7 +147,7 @@ func applySnapshot(
 
 // upsertNodes makes sure every node exists (new rows get a fresh UUIDv7),
 // then writes pluginName's claim for each. nodes must be validated with
-// [catalog.ValidateSnapshotInput] first (no duplicate IDs).
+// nodes must have no duplicate IDs.
 func upsertNodes(
 	ctx context.Context,
 	tx pgx.Tx,

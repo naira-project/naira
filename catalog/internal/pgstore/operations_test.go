@@ -2,14 +2,12 @@ package pgstore_test
 
 import (
 	"fmt"
-	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/operations"
 )
 
@@ -21,28 +19,6 @@ func operationNames(ops []operations.Operation) []string {
 		names = append(names, op.Name)
 	}
 	return names
-}
-
-// operationInState creates operation name and drives it to state.
-func (e *env) operationInState(t *testing.T, name string, state operations.State) {
-	t.Helper()
-
-	_, err := e.operations.Create(t.Context(), name, "litellm")
-	require.NoError(t, err)
-
-	switch state {
-	case operations.StatePending:
-	case operations.StateRunning:
-		require.NoError(t, e.operations.MarkRunning(t.Context(), name))
-	case operations.StateSucceeded:
-		require.NoError(t, e.operations.MarkRunning(t.Context(), name))
-		_, err := e.committer.CompleteSnapshotOperation(t.Context(), name, "litellm", snap1, nil, nil)
-		require.NoError(t, err)
-	case operations.StateFailed:
-		require.NoError(t, e.operations.MarkFailed(t.Context(), name, &operations.StatusError{Message: "boom"}))
-	default:
-		t.Fatalf("unsupported state %q", state)
-	}
 }
 
 func TestOperations_CreateAndGet(t *testing.T) {
@@ -194,7 +170,8 @@ func TestOperations_List(t *testing.T) {
 func TestOperations_MarkRunning(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.operationInState(t, "op-1", operations.StatePending)
+	_, err := e.operations.Create(t.Context(), "op-1", "litellm")
+	require.NoError(t, err)
 
 	require.NoError(t, e.operations.MarkRunning(t.Context(), "op-1"))
 
@@ -217,87 +194,115 @@ func TestOperations_MarkRunning(t *testing.T) {
 func TestOperations_MarkFailed(t *testing.T) {
 	t.Parallel()
 
-	for _, from := range []operations.State{operations.StatePending, operations.StateRunning} {
-		t.Run("from "+string(from), func(t *testing.T) {
-			t.Parallel()
-			e := newEnv(t)
-			e.operationInState(t, "op-1", from)
+	t.Run("from PENDING", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		_, err := e.operations.Create(t.Context(), "op-1", "litellm")
+		require.NoError(t, err)
 
-			require.NoError(t, e.operations.MarkFailed(t.Context(), "op-1", &operations.StatusError{Message: "plugin exploded"}))
+		require.NoError(t, e.operations.MarkFailed(t.Context(), "op-1", &operations.StatusError{Message: "plugin exploded"}))
 
-			got, err := e.operations.Get(t.Context(), "op-1")
-			require.NoError(t, err)
-			require.NotNil(t, got.EndTime)
-			assert.WithinDuration(t, time.Now(), *got.EndTime, time.Minute)
+		got, err := e.operations.Get(t.Context(), "op-1")
+		require.NoError(t, err)
+		require.NotNil(t, got.EndTime)
+		assert.WithinDuration(t, time.Now(), *got.EndTime, time.Minute)
+		assert.Equal(t, operations.Operation{
+			Name:      "op-1",
+			Plugin:    "litellm",
+			State:     operations.StateFailed,
+			EndTime:   got.EndTime,
+			Error:     &operations.StatusError{Message: "plugin exploded"},
+			CreatedAt: got.CreatedAt,
+		}, got)
+	})
 
-			want := operations.Operation{
-				Name:      "op-1",
-				Plugin:    "litellm",
-				State:     operations.StateFailed,
-				EndTime:   got.EndTime,
-				Error:     &operations.StatusError{Message: "plugin exploded"},
-				CreatedAt: got.CreatedAt,
-			}
-			if from == operations.StateRunning {
-				want.StartTime = got.StartTime
-			}
-			assert.Equal(t, want, got)
-		})
-	}
+	t.Run("from RUNNING", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		e.createRunning(t, "op-1", "litellm")
+
+		require.NoError(t, e.operations.MarkFailed(t.Context(), "op-1", &operations.StatusError{Message: "plugin exploded"}))
+
+		got, err := e.operations.Get(t.Context(), "op-1")
+		require.NoError(t, err)
+		require.NotNil(t, got.StartTime)
+		require.NotNil(t, got.EndTime)
+		assert.WithinDuration(t, time.Now(), *got.EndTime, time.Minute)
+		assert.False(t, got.EndTime.Before(*got.StartTime))
+		assert.Equal(t, operations.Operation{
+			Name:      "op-1",
+			Plugin:    "litellm",
+			State:     operations.StateFailed,
+			StartTime: got.StartTime,
+			EndTime:   got.EndTime,
+			Error:     &operations.StatusError{Message: "plugin exploded"},
+			CreatedAt: got.CreatedAt,
+		}, got)
+	})
 }
 
-// Every transition not in the state diagram is rejected and changes nothing.
-func TestOperations_InvalidTransitions(t *testing.T) {
+func TestOperations_Transitions(t *testing.T) {
 	t.Parallel()
 
-	all := []operations.State{
-		operations.StatePending,
-		operations.StateRunning,
-		operations.StateSucceeded,
-		operations.StateFailed,
-	}
-	methods := []struct {
-		name    string
-		call    func(e *env, name string) error
-		allowed []operations.State
+	tests := []struct {
+		method  string
+		from    operations.State
+		wantErr bool
 	}{
-		{
-			name: "MarkRunning",
-			call: func(e *env, name string) error {
-				return e.operations.MarkRunning(t.Context(), name)
-			},
-			allowed: []operations.State{operations.StatePending},
-		},
-		{
-			name: "MarkFailed",
-			call: func(e *env, name string) error {
-				return e.operations.MarkFailed(t.Context(), name, &operations.StatusError{Message: "x"})
-			},
-			allowed: []operations.State{operations.StatePending, operations.StateRunning},
-		},
+		{method: "MarkRunning", from: operations.StatePending},
+		{method: "MarkRunning", from: operations.StateRunning, wantErr: true},
+		{method: "MarkRunning", from: operations.StateSucceeded, wantErr: true},
+		{method: "MarkRunning", from: operations.StateFailed, wantErr: true},
+		{method: "MarkFailed", from: operations.StatePending},
+		{method: "MarkFailed", from: operations.StateRunning},
+		{method: "MarkFailed", from: operations.StateSucceeded, wantErr: true},
+		{method: "MarkFailed", from: operations.StateFailed, wantErr: true},
 	}
 
-	for _, m := range methods {
-		for _, from := range all {
-			t.Run(fmt.Sprintf("%s from %s", m.name, from), func(t *testing.T) {
-				t.Parallel()
-				e := newEnv(t)
-				e.operationInState(t, "op-1", from)
-				before, err := e.operations.Get(t.Context(), "op-1")
-				require.NoError(t, err)
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%s from %s", tt.method, tt.from), func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			e := newEnv(t)
+			_, err := e.pool.Exec(ctx, `
+				INSERT INTO operations (
+					name, plugin, state, start_time, end_time, error_message, created_at
+				)
+				VALUES (
+					'op-1', 'litellm', $1::operation_state,
+					CASE WHEN $2::text IN ('RUNNING', 'SUCCEEDED', 'FAILED') THEN now() END,
+					CASE WHEN $2::text IN ('SUCCEEDED', 'FAILED') THEN now() END,
+					CASE WHEN $2::text = 'FAILED' THEN 'previous failure' END,
+					now()
+				)
+			`, tt.from, tt.from)
+			require.NoError(t, err)
 
-				err = m.call(e, "op-1")
+			before, err := e.operations.Get(ctx, "op-1")
+			require.NoError(t, err)
 
-				after, getErr := e.operations.Get(t.Context(), "op-1")
-				require.NoError(t, getErr)
-				if slices.Contains(m.allowed, from) {
-					require.NoError(t, err)
-					return
-				}
+			if tt.method == "MarkRunning" {
+				err = e.operations.MarkRunning(ctx, "op-1")
+			} else {
+				err = e.operations.MarkFailed(ctx, "op-1", &operations.StatusError{Message: "unexpected"})
+			}
+
+			after, getErr := e.operations.Get(ctx, "op-1")
+			require.NoError(t, getErr)
+			if tt.wantErr {
 				require.ErrorIs(t, err, operations.ErrInvalidTransition)
 				assert.Equal(t, before, after, "rejected transition must not change the operation")
-			})
-		}
+				return
+			}
+			require.NoError(t, err)
+			if !tt.wantErr {
+				wantState := operations.StateFailed
+				if tt.method == "MarkRunning" {
+					wantState = operations.StateRunning
+				}
+				assert.Equal(t, wantState, after.State)
+			}
+		})
 	}
 }
 
@@ -307,25 +312,4 @@ func TestOperations_TransitionsNotFound(t *testing.T) {
 
 	assert.ErrorIs(t, e.operations.MarkRunning(t.Context(), "missing"), operations.ErrNotFound)
 	assert.ErrorIs(t, e.operations.MarkFailed(t.Context(), "missing", nil), operations.ErrNotFound)
-}
-
-// Only the snapshot committer may succeed an operation, and only a RUNNING one.
-func TestSnapshotCommitter_CompleteRequiresRunningOperation(t *testing.T) {
-	t.Parallel()
-
-	for _, from := range []operations.State{operations.StatePending, operations.StateFailed} {
-		t.Run("from "+string(from), func(t *testing.T) {
-			t.Parallel()
-			e := newEnv(t)
-			e.operationInState(t, "op-1", from)
-
-			_, err := e.committer.CompleteSnapshotOperation(
-				t.Context(), "op-1", "litellm", snap1,
-				[]catalog.NodeClaim{nodeClaim(nodeID("service", "a"), nil)}, nil,
-			)
-
-			require.ErrorIs(t, err, operations.ErrInvalidTransition)
-			assert.Equal(t, 0, e.countRows(t, "nodes"), "graph must stay unchanged")
-		})
-	}
 }

@@ -67,7 +67,10 @@ func (g *GraphReader) ListNodes(ctx context.Context) ([]catalog.Node, error) {
 	// Rows are ordered by the full node key, so one node's rows are adjacent.
 	_, err = pgx.ForEachRow(rows, []any{&id.Kind, &id.Path, &pluginName, &snapshotID, &propsRaw}, func() error {
 		if isNewNode(result, id) {
-			result = append(result, catalog.Node{ID: id, PluginClaims: make(map[string]catalog.PluginClaim)})
+			result = append(result, catalog.Node{
+				ID:           id,
+				PluginClaims: make(map[string]catalog.PluginClaim),
+			})
 		}
 		node := &result[len(result)-1]
 
@@ -75,7 +78,7 @@ func (g *GraphReader) ListNodes(ctx context.Context) ([]catalog.Node, error) {
 		if pluginName == nil {
 			return nil
 		}
-		if err := decodeAndAddClaim(node.PluginClaims, *pluginName, snapshotID, propsRaw); err != nil {
+		if err := decodeAndAddClaim(node.PluginClaims, *pluginName, *snapshotID, propsRaw); err != nil {
 			return fmt.Errorf("node %q/%q: %w", id.Kind, id.Path, err)
 		}
 		return nil
@@ -102,7 +105,10 @@ func (g *GraphReader) GetNode(ctx context.Context, id catalog.NodeID) (catalog.N
 		return catalog.Node{}, fmt.Errorf("querying node %q/%q: %w", id.Kind, id.Path, err)
 	}
 
-	node := catalog.Node{ID: id, PluginClaims: make(map[string]catalog.PluginClaim)}
+	node := catalog.Node{
+		ID:           id,
+		PluginClaims: make(map[string]catalog.PluginClaim),
+	}
 	found := false
 
 	var pluginName *string
@@ -116,7 +122,7 @@ func (g *GraphReader) GetNode(ctx context.Context, id catalog.NodeID) (catalog.N
 		if pluginName == nil {
 			return nil
 		}
-		return decodeAndAddClaim(node.PluginClaims, *pluginName, snapshotID, propsRaw)
+		return decodeAndAddClaim(node.PluginClaims, *pluginName, *snapshotID, propsRaw)
 	})
 	if err != nil {
 		return catalog.Node{}, fmt.Errorf("reading node %q/%q: %w", id.Kind, id.Path, err)
@@ -178,7 +184,7 @@ func (g *GraphReader) ListRelations(ctx context.Context) ([]catalog.Relation, er
 		if pluginName == nil {
 			return nil
 		}
-		if err := decodeAndAddClaim(relation.PluginClaims, *pluginName, snapshotID, propsRaw); err != nil {
+		if err := decodeAndAddClaim(relation.PluginClaims, *pluginName, *snapshotID, propsRaw); err != nil {
 			return fmt.Errorf("relation %q: %w", id.Kind, err)
 		}
 		return nil
@@ -204,13 +210,13 @@ func isNewRelation(relations []catalog.Relation, id catalog.RelationID) bool {
 }
 
 // decodeAndAddClaim decodes rawProps and stores the claim in claims under name.
-func decodeAndAddClaim(claims map[string]catalog.PluginClaim, name string, snapshotID *uuid.UUID, rawProps []byte) error {
+func decodeAndAddClaim(claims map[string]catalog.PluginClaim, name string, snapshotID uuid.UUID, rawProps []byte) error {
 	props, err := decodeProperties(rawProps)
 	if err != nil {
 		return fmt.Errorf("decoding properties for plugin %q: %w", name, err)
 	}
 	claims[name] = catalog.PluginClaim{
-		SnapshotID: *snapshotID,
+		SnapshotID: snapshotID,
 		Properties: props,
 	}
 	return nil

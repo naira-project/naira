@@ -40,7 +40,12 @@ func Example() {
 	_, err = committer.CompleteSnapshotOperation(
 		ctx, "op-1", "k8s", uuid.New(),
 		[]catalog.NodeClaim{
-			{ID: catalog.NodeID{Kind: "service", Path: "default/api"}},
+			{
+				ID: catalog.NodeID{
+					Kind: "service",
+					Path: "default/api",
+				},
+			},
 		},
 		nil,
 	)
