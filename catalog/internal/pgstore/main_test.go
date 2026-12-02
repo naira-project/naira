@@ -8,7 +8,6 @@ import (
 	"os"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,7 +17,6 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/naira-project/naira/catalog/internal/catalog"
-	"github.com/naira-project/naira/catalog/internal/operations"
 	"github.com/naira-project/naira/catalog/internal/pgstore"
 )
 
@@ -122,7 +120,7 @@ func newDatabase(t *testing.T) string {
 // pgstore types operating on it.
 type env struct {
 	pool       *pgxpool.Pool
-	graph      *pgstore.Graph
+	graph      *pgstore.GraphReader
 	operations *pgstore.Operations
 	committer  *pgstore.SnapshotCommitter
 	opSeq      atomic.Int64
@@ -138,14 +136,14 @@ func newEnv(t *testing.T) *env {
 
 	return &env{
 		pool:       pool,
-		graph:      pgstore.NewGraph(pool),
+		graph:      pgstore.NewGraphReader(pool),
 		operations: pgstore.NewOperations(pool),
 		committer:  pgstore.NewSnapshotCommitter(pool),
 	}
 }
 
-// simulatePluginRun creates a pending operation for plugin and completes it
-// with the given snapshot.
+// simulatePluginRun creates an operation for plugin, marks it running and
+// completes it with the given snapshot.
 func (e *env) simulatePluginRun(
 	ctx context.Context,
 	plugin string,
@@ -154,8 +152,11 @@ func (e *env) simulatePluginRun(
 	relations []catalog.RelationClaim,
 ) (pgstore.SnapshotResult, error) {
 	name := fmt.Sprintf("op-%d", e.opSeq.Add(1))
-	if err := e.operations.Create(ctx, pendingOperation(name, plugin, time.Now())); err != nil {
+	if _, err := e.operations.Create(ctx, name, plugin); err != nil {
 		return pgstore.SnapshotResult{}, fmt.Errorf("creating operation %q: %w", name, err)
+	}
+	if err := e.operations.MarkRunning(ctx, name); err != nil {
+		return pgstore.SnapshotResult{}, fmt.Errorf("marking operation %q running: %w", name, err)
 	}
 
 	result, err := e.committer.CompleteSnapshotOperation(
@@ -206,13 +207,13 @@ func (e *env) nodeRowID(t *testing.T, id catalog.NodeID) uuid.UUID {
 	return rowID
 }
 
-func pendingOperation(name, plugin string, createdAt time.Time) operations.Operation {
-	return operations.Operation{
-		Name:      name,
-		Plugin:    plugin,
-		State:     operations.StatePending,
-		CreatedAt: createdAt,
-	}
+// createRunning creates an operation and moves it to RUNNING.
+func (e *env) createRunning(t *testing.T, name, plugin string) {
+	t.Helper()
+
+	_, err := e.operations.Create(t.Context(), name, plugin)
+	require.NoError(t, err)
+	require.NoError(t, e.operations.MarkRunning(t.Context(), name))
 }
 
 func nodeID(kind, path string) catalog.NodeID {

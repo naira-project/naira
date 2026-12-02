@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -25,22 +24,31 @@ func NewOperations(pool *pgxpool.Pool) *Operations {
 	return &Operations{pool: pool}
 }
 
-// Create inserts op and evicts the plugin's operations beyond the newest
-// [maxOperationsPerPlugin]. Ordering is by CreatedAt, so an op created with an
-// old CreatedAt may be evicted immediately.
-func (o *Operations) Create(ctx context.Context, op operations.Operation) error {
-	return pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
+// Create inserts a PENDING operation for plugin and returns it. Then it
+// deletes the oldest operations of that plugin, keeping the newest
+// [maxOperationsPerPlugin].
+//
+// It fails with [operations.ErrAlreadyExists] if name is taken.
+func (o *Operations) Create(ctx context.Context, name, plugin string) (operations.Operation, error) {
+	var op operations.Operation
+	err := pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
+		row := tx.QueryRow(ctx, `
 			INSERT INTO operations (name, plugin, state, created_at)
-			VALUES ($1, $2, $3, $4)
+			VALUES ($1, $2, 'PENDING', now())
 			ON CONFLICT (name)
 			DO NOTHING
-		`, op.Name, op.Plugin, op.State, op.CreatedAt)
-		if err != nil {
-			return fmt.Errorf("inserting operation %q: %w", op.Name, err)
+			RETURNING
+				name, plugin, state, start_time, end_time, error_message,
+				nodes_upserted, relations_upserted, created_at
+		`, name, plugin)
+
+		var err error
+		op, err = scanOperation(row)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("operation %q: %w", name, operations.ErrAlreadyExists)
 		}
-		if tag.RowsAffected() == 0 {
-			return fmt.Errorf("operation %q: %w", op.Name, operations.ErrAlreadyExists)
+		if err != nil {
+			return fmt.Errorf("inserting operation %q: %w", name, err)
 		}
 
 		if _, err := tx.Exec(ctx, `
@@ -52,11 +60,15 @@ func (o *Operations) Create(ctx context.Context, op operations.Operation) error 
 				ORDER BY created_at DESC, name DESC
 				OFFSET $2
 			)
-		`, op.Plugin, maxOperationsPerPlugin); err != nil {
-			return fmt.Errorf("evicting old operations for plugin %q: %w", op.Plugin, err)
+		`, plugin, maxOperationsPerPlugin); err != nil {
+			return fmt.Errorf("deleting old operations for plugin %q: %w", plugin, err)
 		}
 		return nil
 	})
+	if err != nil {
+		return operations.Operation{}, fmt.Errorf("creating operation %q: %w", name, err)
+	}
+	return op, nil
 }
 
 const selectOperationSQL = `
@@ -113,78 +125,63 @@ func (o *Operations) List(ctx context.Context, filter operations.Filter) ([]oper
 	return result, nil
 }
 
-// UpdateState moves an operation to state. Operations that already succeeded
-// or failed are final: such updates return [operations.ErrInvalidTransition].
-func (o *Operations) UpdateState(ctx context.Context, name string, state operations.State, statusErr *operations.StatusError, nodesUpserted, relationsUpserted int) error {
-	return updateOperationState(ctx, o.pool, name, state, statusErr, nodesUpserted, relationsUpserted)
+// MarkRunning moves a PENDING operation to RUNNING and records its start time.
+//
+// It fails with [operations.ErrNotFound] if the operation does not exist, or
+// with [operations.ErrInvalidTransition] if it is not PENDING.
+func (o *Operations) MarkRunning(ctx context.Context, name string) error {
+	return transition(ctx, o.pool, name, operations.StateRunning, `
+		UPDATE operations
+		SET state = 'RUNNING',
+		    start_time = now()
+		WHERE name = $1
+		  AND state = 'PENDING'
+	`, name)
 }
 
-type operationQuerier interface {
-	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-func updateOperationState(
-	ctx context.Context,
-	q operationQuerier,
-	name string,
-	state operations.State,
-	statusErr *operations.StatusError,
-	nodesUpserted, relationsUpserted int,
-) error {
-	now := time.Now()
-
+// MarkFailed moves a PENDING or RUNNING operation to FAILED and records its
+// end time and statusErr.
+//
+// It fails with [operations.ErrNotFound] if the operation does not exist, or
+// with [operations.ErrInvalidTransition] if it already finished.
+func (o *Operations) MarkFailed(ctx context.Context, name string, statusErr *operations.StatusError) error {
 	var errorMessage *string
 	if statusErr != nil {
 		errorMessage = &statusErr.Message
 	}
+	return transition(ctx, o.pool, name, operations.StateFailed, `
+		UPDATE operations
+		SET state = 'FAILED',
+		    end_time = now(),
+		    error_message = $2
+		WHERE name = $1
+		  AND state IN ('PENDING', 'RUNNING')
+	`, name, errorMessage)
+}
 
-	var (
-		query string
-		args  []any
-	)
-	// Only non-final operations may be updated.
-	switch state {
-	case operations.StateRunning:
-		query = `
-			UPDATE operations
-			SET state = $1,
-			    error_message = $2,
-			    start_time = COALESCE(start_time, $3)
-			WHERE name = $4
-			  AND state IN ('PENDING', 'RUNNING')
-		`
-		args = []any{state, errorMessage, now, name}
+// markSucceeded moves a RUNNING operation to SUCCEEDED and records its end
+// time and the upserted counts.
+func markSucceeded(ctx context.Context, q querier, name string, nodesUpserted, relationsUpserted int) error {
+	return transition(ctx, q, name, operations.StateSucceeded, `
+		UPDATE operations
+		SET state = 'SUCCEEDED',
+		    end_time = now(),
+		    nodes_upserted = $2,
+		    relations_upserted = $3
+		WHERE name = $1
+		  AND state = 'RUNNING'
+	`, name, nodesUpserted, relationsUpserted)
+}
 
-	case operations.StateSucceeded:
-		query = `
-			UPDATE operations
-			SET state = $1,
-			    error_message = $2,
-			    end_time = $3,
-			    nodes_upserted = $4,
-			    relations_upserted = $5
-			WHERE name = $6
-			  AND state IN ('PENDING', 'RUNNING')
-		`
-		args = []any{state, errorMessage, now, nodesUpserted, relationsUpserted, name}
+type querier interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
 
-	case operations.StateFailed:
-		query = `
-			UPDATE operations
-			SET state = $1,
-			    error_message = $2,
-			    end_time = $3
-			WHERE name = $4
-			  AND state IN ('PENDING', 'RUNNING')
-		`
-		args = []any{state, errorMessage, now, name}
-
-	default:
-		return fmt.Errorf("operations state %q not handled for operation %q", state, name)
-	}
-
-	tag, err := q.Exec(ctx, query, args...)
+// transition runs an UPDATE that moves operation name to state to, and
+// reports why it did not match any row.
+func transition(ctx context.Context, q querier, name string, to operations.State, update string, args ...any) error {
+	tag, err := q.Exec(ctx, update, args...)
 	if err != nil {
 		return fmt.Errorf("updating operation %q: %w", name, err)
 	}
@@ -204,7 +201,7 @@ func updateOperationState(
 	if err != nil {
 		return fmt.Errorf("reading state of operation %q: %w", name, err)
 	}
-	return fmt.Errorf("operation %q is %s, cannot move to %s: %w", name, current, state, operations.ErrInvalidTransition)
+	return fmt.Errorf("operation %q is %s, cannot move to %s: %w", name, current, to, operations.ErrInvalidTransition)
 }
 
 func scanOperation(row pgx.Row) (operations.Operation, error) {

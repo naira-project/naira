@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/operations"
+	"github.com/naira-project/naira/catalog/internal/pgstore"
 )
 
 // The scenarios below are stories: plugins send snapshots one after another
@@ -36,8 +38,10 @@ func TestSnapshotCommitter_NodeSurvivesWhileAnyPluginClaimsIt(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	assert.Equal(t, 2, result.NodesUpserted)
-	assert.Equal(t, 1, result.RelationsUpserted)
+	assert.Equal(t, pgstore.SnapshotResult{
+		NodesUpserted:     2,
+		RelationsUpserted: 1,
+	}, result)
 
 	// Step 2: docs also claims b.
 	e.mustSimulatePluginRun(t, "docs", snap2,
@@ -190,7 +194,7 @@ func TestSnapshotCommitter_CompleteMarksOperationSucceeded(t *testing.T) {
 	e := newEnv(t)
 	a := nodeID("service", "a")
 	b := nodeID("service", "b")
-	require.NoError(t, e.operations.Create(t.Context(), pendingOperation("op-1", "k8s", t0)))
+	e.createRunning(t, "op-1", "k8s")
 
 	result, err := e.committer.CompleteSnapshotOperation(
 		t.Context(), "op-1", "k8s", snap1,
@@ -198,21 +202,27 @@ func TestSnapshotCommitter_CompleteMarksOperationSucceeded(t *testing.T) {
 		[]catalog.RelationClaim{relationClaim("calls", a, b, nil)},
 	)
 	require.NoError(t, err)
-	assert.Equal(t, 2, result.NodesUpserted)
-	assert.Equal(t, 1, result.RelationsUpserted)
+	assert.Equal(t, pgstore.SnapshotResult{
+		NodesUpserted:     2,
+		RelationsUpserted: 1,
+	}, result)
 
 	got, err := e.operations.Get(t.Context(), "op-1")
 	require.NoError(t, err)
+	require.NotNil(t, got.StartTime, "a succeeded operation has a start time")
 	require.NotNil(t, got.EndTime, "end time must be set")
-	got.EndTime = nil
+	assert.False(t, got.EndTime.Before(*got.StartTime))
+	assert.WithinDuration(t, time.Now(), *got.EndTime, time.Minute)
 	assert.Equal(t, operations.Operation{
 		Name:              "op-1",
 		Plugin:            "k8s",
 		State:             operations.StateSucceeded,
+		StartTime:         got.StartTime,
+		EndTime:           got.EndTime,
 		NodesUpserted:     2,
 		RelationsUpserted: 1,
-		CreatedAt:         t0,
-	}, inUTC(got))
+		CreatedAt:         got.CreatedAt,
+	}, got)
 }
 
 // Plugins that run concurrently and claim the same node must not corrupt each
@@ -290,7 +300,7 @@ func TestSnapshotCommitter_FinishedOperationIsRejectedAndNothingApplied(t *testi
 	e := newEnv(t)
 	a := nodeID("service", "a")
 	b := nodeID("service", "b")
-	require.NoError(t, e.operations.Create(t.Context(), pendingOperation("op-1", "k8s", t0)))
+	e.createRunning(t, "op-1", "k8s")
 
 	_, err := e.committer.CompleteSnapshotOperation(
 		t.Context(), "op-1", "k8s", snap1, []catalog.NodeClaim{nodeClaim(a, nil)}, nil,

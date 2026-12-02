@@ -2,6 +2,7 @@ package pgstore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -9,11 +10,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/naira-project/naira/catalog/internal/catalog"
-	"github.com/naira-project/naira/catalog/internal/operations"
 )
 
-// SnapshotCommitter applies plugin snapshots to the graph and marks the
-// matching operation succeeded, atomically.
+// ErrInvariantViolated marks errors caused by a bug in this package or by
+// corrupted data, not by invalid input or a database failure. Callers should
+// report such errors, not retry them.
+var ErrInvariantViolated = errors.New("pgstore invariant violated")
+
 type SnapshotCommitter struct {
 	pool *pgxpool.Pool
 }
@@ -29,13 +32,15 @@ type SnapshotResult struct {
 	RelationsUpserted int
 }
 
-// CompleteSnapshotOperation applies a plugin snapshot and marks the
-// corresponding operation as succeeded in one transaction.
+// CompleteSnapshotOperation writes a plugin snapshot into the graph and moves
+// the operation operationName from RUNNING to SUCCEEDED, in one transaction.
 //
-// The operation must already exist and be PENDING or RUNNING. Otherwise the
-// call fails with [operations.ErrNotFound] or [operations.ErrInvalidTransition].
-// Invalid input, and any failure, leaves both the graph and the operation
-// unchanged.
+// The operation must exist and be RUNNING. Otherwise the call fails with
+// [operations.ErrNotFound] or [operations.ErrInvalidTransition].
+//
+// A snapshot is validated before being committed. If it fails validation, or
+// if anything else fails, it is rejected and no changes are made to the
+// contents of the database.
 func (c *SnapshotCommitter) CompleteSnapshotOperation(
 	ctx context.Context,
 	operationName, pluginName string,
@@ -55,7 +60,7 @@ func (c *SnapshotCommitter) CompleteSnapshotOperation(
 			return fmt.Errorf("applying snapshot: %w", err)
 		}
 
-		if err := updateOperationState(ctx, tx, operationName, operations.StateSucceeded, nil, result.NodesUpserted, result.RelationsUpserted); err != nil {
+		if err := markSucceeded(ctx, tx, operationName, result.NodesUpserted, result.RelationsUpserted); err != nil {
 			return fmt.Errorf("marking operation %q succeeded: %w", operationName, err)
 		}
 		return nil
@@ -154,10 +159,12 @@ func upsertNodes(
 		return nil
 	}
 
-	newIDs := make([]uuid.UUID, len(nodes))
-	kinds := make([]string, len(nodes))
-	paths := make([]string, len(nodes))
-	props := make([]string, len(nodes))
+	var (
+		newIDs = make([]uuid.UUID, len(nodes))
+		kinds  = make([]string, len(nodes))
+		paths  = make([]string, len(nodes))
+		props  = make([]string, len(nodes))
+	)
 	for i, n := range nodes {
 		id, err := uuid.NewV7()
 		if err != nil {
@@ -198,16 +205,12 @@ func upsertNodes(
 	if err != nil {
 		return fmt.Errorf("upserting node claims: %w", err)
 	}
-	if got := tag.RowsAffected(); got != int64(len(nodes)) {
-		return fmt.Errorf("upserted %d node claims, want %d", got, len(nodes))
-	}
-
-	return nil
+	return checkAffected(tag.RowsAffected(), len(nodes), "node claims")
 }
 
-// upsertRelations is the relation counterpart of [upsertNodes]. Both
-// endpoints of every relation must already be upserted, and relations must
-// not contain duplicate IDs.
+// upsertRelations makes sure every relation exists (new rows get a fresh
+// UUIDv7), then writes pluginName's claim for each. Both endpoints of every
+// relation must already exist, and relations must have no duplicate IDs.
 func upsertRelations(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -219,13 +222,15 @@ func upsertRelations(
 		return nil
 	}
 
-	newIDs := make([]uuid.UUID, len(relations))
-	kinds := make([]string, len(relations))
-	fromKinds := make([]string, len(relations))
-	fromPaths := make([]string, len(relations))
-	toKinds := make([]string, len(relations))
-	toPaths := make([]string, len(relations))
-	props := make([]string, len(relations))
+	var (
+		newIDs    = make([]uuid.UUID, len(relations))
+		kinds     = make([]string, len(relations))
+		fromKinds = make([]string, len(relations))
+		fromPaths = make([]string, len(relations))
+		toKinds   = make([]string, len(relations))
+		toPaths   = make([]string, len(relations))
+		props     = make([]string, len(relations))
+	)
 	for i, r := range relations {
 		id, err := uuid.NewV7()
 		if err != nil {
@@ -286,9 +291,14 @@ func upsertRelations(
 	if err != nil {
 		return fmt.Errorf("upserting relation claims: %w", err)
 	}
-	if got := tag.RowsAffected(); got != int64(len(relations)) {
-		return fmt.Errorf("upserted %d relation claims, want %d", got, len(relations))
-	}
+	return checkAffected(tag.RowsAffected(), len(relations), "relation claims")
+}
 
+// checkAffected returns an [ErrInvariantViolated] error if got differs from
+// want. what names the affected rows for the error message.
+func checkAffected(got int64, want int, what string) error {
+	if got != int64(want) {
+		return fmt.Errorf("upserted %d %s, want %d: %w", got, what, want, ErrInvariantViolated)
+	}
 	return nil
 }

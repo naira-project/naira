@@ -9,23 +9,27 @@
 // removed, and nodes and relations left with no claims from any plugin are
 // deleted.
 //
-// An operation tracks one plugin run through the states PENDING, RUNNING and
-// SUCCEEDED or FAILED. The last two are final.
+// An operation tracks one plugin run. Its state moves only as follows:
+//
+//	PENDING -> RUNNING -> SUCCEEDED
+//	   |          |
+//	   +----------+----> FAILED
+//
+// SUCCEEDED and FAILED are final.
 //
 // # Types
 //
-// Each type is constructed from a *pgxpool.Pool, obtained from [Connect].
-// One pool may serve all of them:
+// The types in this package are loose groupings of methods operating on
+// Postgres data. It is safe to share the same [*pgxpool.Pool], obtained from
+// [Connect], between them.
 //
-//   - [Graph] reads nodes, relations and their claims.
-//   - [Operations] creates operations and moves them between states.
-//   - [SnapshotCommitter] writes a snapshot into the graph and marks its
-//     operation as succeeded, in one transaction. It is the only way to
-//     modify the graph.
-//
-// [SnapshotCommitter.CompleteSnapshotOperation] requires an existing,
-// non-final operation, created with [Operations.Create]. A snapshot that fails
-// validation changes neither the graph nor the operation.
+//   - [GraphReader] reads nodes, relations and their claims.
+//   - [Operations] creates operations and moves them from PENDING to RUNNING,
+//     or from PENDING or RUNNING to FAILED.
+//   - [SnapshotCommitter] writes a snapshot into the graph and moves the
+//     operation from RUNNING to SUCCEEDED, in one transaction. It is the only
+//     type that modifies the graph. It is a separate group because it
+//     modifies BOTH the graph and the operations.
 //
 // See the package example for a complete plugin run.
 package pgstore

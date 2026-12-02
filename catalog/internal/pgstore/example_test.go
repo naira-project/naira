@@ -4,12 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/naira-project/naira/catalog/internal/catalog"
-	"github.com/naira-project/naira/catalog/internal/operations"
 	"github.com/naira-project/naira/catalog/internal/pgstore"
 )
 
@@ -25,21 +23,16 @@ func Example() {
 		log.Fatal(err)
 	}
 
-	graph := pgstore.NewGraph(pool)
+	graph := pgstore.NewGraphReader(pool)
 	ops := pgstore.NewOperations(pool)
 	committer := pgstore.NewSnapshotCommitter(pool)
 
-	err = ops.Create(ctx, operations.Operation{
-		Name:      "op-1",
-		Plugin:    "k8s",
-		State:     operations.StatePending,
-		CreatedAt: time.Now(),
-	})
+	_, err = ops.Create(ctx, "op-1", "k8s")
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	err = ops.UpdateState(ctx, "op-1", operations.StateRunning, nil, 0, 0)
+	err = ops.MarkRunning(ctx, "op-1")
 	if err != nil {
 		log.Fatal(err)
 	}

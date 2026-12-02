@@ -2,29 +2,18 @@ package pgstore_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/operations"
 )
 
 var t0 = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-
-// inUTC normalizes the time zone pgx returns so whole operations can be
-// compared with assert.Equal.
-func inUTC(op operations.Operation) operations.Operation {
-	op.CreatedAt = op.CreatedAt.UTC()
-	if op.StartTime != nil {
-		op.StartTime = new(op.StartTime.UTC())
-	}
-	if op.EndTime != nil {
-		op.EndTime = new(op.EndTime.UTC())
-	}
-	return op
-}
 
 func operationNames(ops []operations.Operation) []string {
 	names := make([]string, 0, len(ops))
@@ -34,38 +23,64 @@ func operationNames(ops []operations.Operation) []string {
 	return names
 }
 
+// operationInState creates operation name and drives it to state.
+func (e *env) operationInState(t *testing.T, name string, state operations.State) {
+	t.Helper()
+
+	_, err := e.operations.Create(t.Context(), name, "litellm")
+	require.NoError(t, err)
+
+	switch state {
+	case operations.StatePending:
+	case operations.StateRunning:
+		require.NoError(t, e.operations.MarkRunning(t.Context(), name))
+	case operations.StateSucceeded:
+		require.NoError(t, e.operations.MarkRunning(t.Context(), name))
+		_, err := e.committer.CompleteSnapshotOperation(t.Context(), name, "litellm", snap1, nil, nil)
+		require.NoError(t, err)
+	case operations.StateFailed:
+		require.NoError(t, e.operations.MarkFailed(t.Context(), name, &operations.StatusError{Message: "boom"}))
+	default:
+		t.Fatalf("unsupported state %q", state)
+	}
+}
+
 func TestOperations_CreateAndGet(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
-	err := e.operations.Create(t.Context(), pendingOperation("op-1", "litellm", t0))
+	created, err := e.operations.Create(t.Context(), "op-1", "litellm")
 	require.NoError(t, err)
 
 	got, err := e.operations.Get(t.Context(), "op-1")
 	require.NoError(t, err)
 
-	assert.Equal(t, operations.Operation{
+	want := operations.Operation{
 		Name:      "op-1",
 		Plugin:    "litellm",
 		State:     operations.StatePending,
-		CreatedAt: t0,
-	}, inUTC(got))
+		CreatedAt: got.CreatedAt,
+	}
+	assert.Equal(t, want, got)
+	assert.Equal(t, want, created, "Create returns the stored operation")
+	assert.WithinDuration(t, time.Now(), got.CreatedAt, time.Minute, "created_at comes from the database clock")
 }
 
 func TestOperations_CreateDuplicate(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
-	require.NoError(t, e.operations.Create(t.Context(), pendingOperation("op-1", "litellm", t0)))
+	created, err := e.operations.Create(t.Context(), "op-1", "litellm")
+	require.NoError(t, err)
 
-	err := e.operations.Create(t.Context(), pendingOperation("op-1", "other", t0.Add(time.Minute)))
+	_, err = e.operations.Create(t.Context(), "op-1", "other")
 
 	assert.ErrorIs(t, err, operations.ErrAlreadyExists)
 
 	// The original row is untouched.
 	got, err := e.operations.Get(t.Context(), "op-1")
 	require.NoError(t, err)
-	assert.Equal(t, "litellm", got.Plugin)
+	assert.Equal(t, created, got)
 }
 
 func TestOperations_GetNotFound(t *testing.T) {
@@ -77,16 +92,18 @@ func TestOperations_GetNotFound(t *testing.T) {
 	assert.ErrorIs(t, err, operations.ErrNotFound)
 }
 
-func TestOperations_CreateEvictsOldestPerPlugin(t *testing.T) {
+func TestOperations_CreateDeletesOldestPerPlugin(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
 	// maxOperationsPerPlugin is 5: after 7 creates only the newest 5 remain.
+	// Operations are created one after another, so names sort like creation order.
 	for i := range 7 {
-		name := fmt.Sprintf("a-%d", i)
-		require.NoError(t, e.operations.Create(t.Context(), pendingOperation(name, "a", t0.Add(time.Duration(i)*time.Minute))))
+		_, err := e.operations.Create(t.Context(), fmt.Sprintf("a-%d", i), "a")
+		require.NoError(t, err)
 	}
-	require.NoError(t, e.operations.Create(t.Context(), pendingOperation("b-0", "b", t0.Add(-time.Hour))))
+	_, err := e.operations.Create(t.Context(), "b-0", "b")
+	require.NoError(t, err)
 
 	gotA, err := e.operations.List(t.Context(), operations.Filter{Plugin: "a"})
 	require.NoError(t, err)
@@ -101,9 +118,13 @@ func TestOperations_ListUsesNameAsTieBreakerWhenCreatedAtIsEqual(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
-	createdAt := t0
+	// Create can't produce equal timestamps on demand, so insert directly.
 	for _, name := range []string{"op-a", "op-c", "op-b"} {
-		require.NoError(t, e.operations.Create(t.Context(), pendingOperation(name, "plugin", createdAt)))
+		_, err := e.pool.Exec(t.Context(), `
+			INSERT INTO operations (name, plugin, state, created_at)
+			VALUES ($1, 'plugin', 'PENDING', $2)
+		`, name, t0)
+		require.NoError(t, err)
 	}
 
 	got, err := e.operations.List(t.Context(), operations.Filter{})
@@ -115,28 +136,14 @@ func TestOperations_List(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
-	for _, op := range []operations.Operation{
-		{
-			Name:      "a-1",
-			Plugin:    "a",
-			State:     operations.StatePending,
-			CreatedAt: t0.Add(1 * time.Minute),
-		},
-		{
-			Name:      "a-2",
-			Plugin:    "a",
-			State:     operations.StateSucceeded,
-			CreatedAt: t0.Add(2 * time.Minute),
-		},
-		{
-			Name:      "b-1",
-			Plugin:    "b",
-			State:     operations.StatePending,
-			CreatedAt: t0.Add(3 * time.Minute),
-		},
-	} {
-		require.NoError(t, e.operations.Create(t.Context(), op))
-	}
+	// Created in this order, so the newest is b-1.
+	_, err := e.operations.Create(t.Context(), "a-1", "a")
+	require.NoError(t, err)
+	_, err = e.operations.Create(t.Context(), "a-2", "a")
+	require.NoError(t, err)
+	require.NoError(t, e.operations.MarkFailed(t.Context(), "a-2", nil))
+	_, err = e.operations.Create(t.Context(), "b-1", "b")
+	require.NoError(t, err)
 
 	tests := []struct {
 		name   string
@@ -184,120 +191,141 @@ func TestOperations_List(t *testing.T) {
 	}
 }
 
-func TestOperations_UpdateState(t *testing.T) {
+func TestOperations_MarkRunning(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.operationInState(t, "op-1", operations.StatePending)
+
+	require.NoError(t, e.operations.MarkRunning(t.Context(), "op-1"))
+
+	got, err := e.operations.Get(t.Context(), "op-1")
+	require.NoError(t, err)
+	require.NotNil(t, got.StartTime)
+	assert.WithinDuration(t, time.Now(), *got.StartTime, time.Minute)
+	assert.False(t, got.StartTime.Before(got.CreatedAt), "start time is not before creation")
+
+	want := operations.Operation{
+		Name:      "op-1",
+		Plugin:    "litellm",
+		State:     operations.StateRunning,
+		StartTime: got.StartTime,
+		CreatedAt: got.CreatedAt,
+	}
+	assert.Equal(t, want, got)
+}
+
+func TestOperations_MarkFailed(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name          string
-		state         operations.State
-		statusErr     *operations.StatusError
-		nodes         int
-		relations     int
-		wantStartTime bool
-		wantEndTime   bool
-		want          operations.Operation
-	}{
-		{
-			name:          "running sets start time",
-			state:         operations.StateRunning,
-			wantStartTime: true,
-			want: operations.Operation{
-				Name:      "op-1",
-				Plugin:    "litellm",
-				State:     operations.StateRunning,
-				CreatedAt: t0,
-			},
-		},
-		{
-			name:        "succeeded records end time and counts",
-			state:       operations.StateSucceeded,
-			nodes:       3,
-			relations:   2,
-			wantEndTime: true,
-			want: operations.Operation{
-				Name:              "op-1",
-				Plugin:            "litellm",
-				State:             operations.StateSucceeded,
-				NodesUpserted:     3,
-				RelationsUpserted: 2,
-				CreatedAt:         t0,
-			},
-		},
-		{
-			name:        "failed records end time and error message",
-			state:       operations.StateFailed,
-			statusErr:   &operations.StatusError{Message: "plugin exploded"},
-			wantEndTime: true,
-			want: operations.Operation{
-				Name:      "op-1",
-				Plugin:    "litellm",
-				State:     operations.StateFailed,
-				Error:     &operations.StatusError{Message: "plugin exploded"},
-				CreatedAt: t0,
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for _, from := range []operations.State{operations.StatePending, operations.StateRunning} {
+		t.Run("from "+string(from), func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
-			require.NoError(t, e.operations.Create(t.Context(), pendingOperation("op-1", "litellm", t0)))
+			e.operationInState(t, "op-1", from)
 
-			err := e.operations.UpdateState(t.Context(), "op-1", tt.state, tt.statusErr, tt.nodes, tt.relations)
-			require.NoError(t, err)
+			require.NoError(t, e.operations.MarkFailed(t.Context(), "op-1", &operations.StatusError{Message: "plugin exploded"}))
 
 			got, err := e.operations.Get(t.Context(), "op-1")
 			require.NoError(t, err)
+			require.NotNil(t, got.EndTime)
+			assert.WithinDuration(t, time.Now(), *got.EndTime, time.Minute)
 
-			// Start/end times come from time.Now(), so check presence and
-			// compare the rest as a whole value.
-			assert.Equal(t, tt.wantStartTime, got.StartTime != nil, "start time set")
-			assert.Equal(t, tt.wantEndTime, got.EndTime != nil, "end time set")
-			got.StartTime = nil
-			got.EndTime = nil
-			assert.Equal(t, tt.want, inUTC(got))
+			want := operations.Operation{
+				Name:      "op-1",
+				Plugin:    "litellm",
+				State:     operations.StateFailed,
+				EndTime:   got.EndTime,
+				Error:     &operations.StatusError{Message: "plugin exploded"},
+				CreatedAt: got.CreatedAt,
+			}
+			if from == operations.StateRunning {
+				want.StartTime = got.StartTime
+			}
+			assert.Equal(t, want, got)
 		})
 	}
 }
 
-func TestOperations_UpdateState_RunningKeepsFirstStartTime(t *testing.T) {
+// Every transition not in the state diagram is rejected and changes nothing.
+func TestOperations_InvalidTransitions(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
-	require.NoError(t, e.operations.Create(t.Context(), pendingOperation("op-1", "litellm", t0)))
 
-	require.NoError(t, e.operations.UpdateState(t.Context(), "op-1", operations.StateRunning, nil, 0, 0))
-	first, err := e.operations.Get(t.Context(), "op-1")
-	require.NoError(t, err)
-	require.NotNil(t, first.StartTime)
+	all := []operations.State{
+		operations.StatePending,
+		operations.StateRunning,
+		operations.StateSucceeded,
+		operations.StateFailed,
+	}
+	methods := []struct {
+		name    string
+		call    func(e *env, name string) error
+		allowed []operations.State
+	}{
+		{
+			name: "MarkRunning",
+			call: func(e *env, name string) error {
+				return e.operations.MarkRunning(t.Context(), name)
+			},
+			allowed: []operations.State{operations.StatePending},
+		},
+		{
+			name: "MarkFailed",
+			call: func(e *env, name string) error {
+				return e.operations.MarkFailed(t.Context(), name, &operations.StatusError{Message: "x"})
+			},
+			allowed: []operations.State{operations.StatePending, operations.StateRunning},
+		},
+	}
 
-	time.Sleep(10 * time.Millisecond)
-	require.NoError(t, e.operations.UpdateState(t.Context(), "op-1", operations.StateRunning, nil, 0, 0))
-	second, err := e.operations.Get(t.Context(), "op-1")
-	require.NoError(t, err)
+	for _, m := range methods {
+		for _, from := range all {
+			t.Run(fmt.Sprintf("%s from %s", m.name, from), func(t *testing.T) {
+				t.Parallel()
+				e := newEnv(t)
+				e.operationInState(t, "op-1", from)
+				before, err := e.operations.Get(t.Context(), "op-1")
+				require.NoError(t, err)
 
-	assert.True(t, first.StartTime.Equal(*second.StartTime), "start time changed from %v to %v", first.StartTime, second.StartTime)
+				err = m.call(e, "op-1")
+
+				after, getErr := e.operations.Get(t.Context(), "op-1")
+				require.NoError(t, getErr)
+				if slices.Contains(m.allowed, from) {
+					require.NoError(t, err)
+					return
+				}
+				require.ErrorIs(t, err, operations.ErrInvalidTransition)
+				assert.Equal(t, before, after, "rejected transition must not change the operation")
+			})
+		}
+	}
 }
 
-func TestOperations_UpdateState_UnsupportedState(t *testing.T) {
+func TestOperations_TransitionsNotFound(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	require.NoError(t, e.operations.Create(t.Context(), pendingOperation("op-1", "litellm", t0)))
 
-	// Pending can only be set when the operation is created.
-	err := e.operations.UpdateState(t.Context(), "op-1", operations.StatePending, nil, 0, 0)
-
-	assert.ErrorContains(t, err, "not handled")
-
-	got, err := e.operations.Get(t.Context(), "op-1")
-	require.NoError(t, err)
-	assert.Equal(t, operations.StatePending, got.State)
+	assert.ErrorIs(t, e.operations.MarkRunning(t.Context(), "missing"), operations.ErrNotFound)
+	assert.ErrorIs(t, e.operations.MarkFailed(t.Context(), "missing", nil), operations.ErrNotFound)
 }
 
-func TestOperations_UpdateState_NotFound(t *testing.T) {
+// Only the snapshot committer may succeed an operation, and only a RUNNING one.
+func TestSnapshotCommitter_CompleteRequiresRunningOperation(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
 
-	err := e.operations.UpdateState(t.Context(), "missing", operations.StateRunning, nil, 0, 0)
+	for _, from := range []operations.State{operations.StatePending, operations.StateFailed} {
+		t.Run("from "+string(from), func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.operationInState(t, "op-1", from)
 
-	assert.ErrorIs(t, err, operations.ErrNotFound)
+			_, err := e.committer.CompleteSnapshotOperation(
+				t.Context(), "op-1", "litellm", snap1,
+				[]catalog.NodeClaim{nodeClaim(nodeID("service", "a"), nil)}, nil,
+			)
+
+			require.ErrorIs(t, err, operations.ErrInvalidTransition)
+			assert.Equal(t, 0, e.countRows(t, "nodes"), "graph must stay unchanged")
+		})
+	}
 }

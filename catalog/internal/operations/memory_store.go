@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -24,25 +25,33 @@ const (
 type MemoryStore struct {
 	mu         sync.RWMutex
 	operations map[string]Operation
+	now        func() time.Time
 }
 
 func NewMemoryStore() *MemoryStore {
 	return &MemoryStore{
 		operations: make(map[string]Operation),
+		now:        time.Now,
 	}
 }
 
-func (s *MemoryStore) Create(_ context.Context, op Operation) error {
+func (s *MemoryStore) Create(_ context.Context, name, plugin string) (Operation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if _, exists := s.operations[op.Name]; exists {
-		return fmt.Errorf("operation %q: %w", op.Name, ErrAlreadyExists)
+	if _, exists := s.operations[name]; exists {
+		return Operation{}, fmt.Errorf("operation %q: %w", name, ErrAlreadyExists)
 	}
 
-	s.evictOldestForPlugin(op.Plugin)
-	s.operations[op.Name] = op
-	return nil
+	op := Operation{
+		Name:      name,
+		Plugin:    plugin,
+		State:     StatePending,
+		CreatedAt: s.now(),
+	}
+	s.evictOldestForPlugin(plugin)
+	s.operations[name] = op
+	return op, nil
 }
 
 func (s *MemoryStore) Get(_ context.Context, name string) (Operation, error) {
@@ -89,7 +98,30 @@ func (s *MemoryStore) List(_ context.Context, filter Filter) ([]Operation, error
 	return result, nil
 }
 
-func (s *MemoryStore) UpdateState(_ context.Context, name string, state State, err *StatusError, nodesUpserted, relationsUpserted int) error {
+func (s *MemoryStore) MarkRunning(_ context.Context, name string) error {
+	return s.transition(name, StateRunning, []State{StatePending}, func(op *Operation) {
+		op.StartTime = new(s.now())
+	})
+}
+
+func (s *MemoryStore) MarkFailed(_ context.Context, name string, statusErr *StatusError) error {
+	return s.transition(name, StateFailed, []State{StatePending, StateRunning}, func(op *Operation) {
+		op.EndTime = new(s.now())
+		op.Error = statusErr
+	})
+}
+
+func (s *MemoryStore) MarkSucceeded(_ context.Context, name string, nodesUpserted, relationsUpserted int) error {
+	return s.transition(name, StateSucceeded, []State{StateRunning}, func(op *Operation) {
+		op.EndTime = new(s.now())
+		op.NodesUpserted = nodesUpserted
+		op.RelationsUpserted = relationsUpserted
+	})
+}
+
+// transition moves the named operation to state to and applies update, if the
+// operation is currently in one of the from states.
+func (s *MemoryStore) transition(name string, to State, from []State, update func(*Operation)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -97,27 +129,12 @@ func (s *MemoryStore) UpdateState(_ context.Context, name string, state State, e
 	if !ok {
 		return fmt.Errorf("operation %q: %w", name, ErrNotFound)
 	}
-	if op.State == StateSucceeded || op.State == StateFailed {
-		return fmt.Errorf("operation %q is %s, cannot move to %s: %w", name, op.State, state, ErrInvalidTransition)
+	if !slices.Contains(from, op.State) {
+		return fmt.Errorf("operation %q is %s, cannot move to %s: %w", name, op.State, to, ErrInvalidTransition)
 	}
 
-	now := time.Now()
-	op.State = state
-	op.Error = err
-
-	if state == StateRunning && op.StartTime == nil {
-		op.StartTime = new(now)
-	}
-
-	if state == StateSucceeded {
-		op.NodesUpserted = nodesUpserted
-		op.RelationsUpserted = relationsUpserted
-	}
-
-	if state == StateSucceeded || state == StateFailed {
-		op.EndTime = &now
-	}
-
+	op.State = to
+	update(&op)
 	s.operations[name] = op
 	return nil
 }
@@ -146,7 +163,7 @@ func (s *MemoryStore) evictOldestForPlugin(plugin string) {
 }
 
 func (s *MemoryStore) isExpired(op Operation) bool {
-	return time.Since(op.CreatedAt) > ttl
+	return s.now().Sub(op.CreatedAt) > ttl
 }
 
 func (s *MemoryStore) pruneExpired() {

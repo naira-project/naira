@@ -11,18 +11,18 @@ import (
 	"github.com/naira-project/naira/catalog/internal/catalog"
 )
 
-// Graph reads the catalog graph.
-type Graph struct {
+// GraphReader provides methods for reading the catalog graph.
+type GraphReader struct {
 	pool *pgxpool.Pool
 }
 
-// NewGraph returns a Graph backed by pool.
-func NewGraph(pool *pgxpool.Pool) *Graph {
-	return &Graph{pool: pool}
+// NewGraphReader returns a GraphReader backed by pool.
+func NewGraphReader(pool *pgxpool.Pool) *GraphReader {
+	return &GraphReader{pool: pool}
 }
 
 // ListKinds returns the distinct node kinds in sorted order.
-func (g *Graph) ListKinds(ctx context.Context) ([]string, error) {
+func (g *GraphReader) ListKinds(ctx context.Context) ([]string, error) {
 	rows, err := g.pool.Query(ctx, `
 		SELECT DISTINCT kind
 		FROM nodes
@@ -41,7 +41,10 @@ func (g *Graph) ListKinds(ctx context.Context) ([]string, error) {
 }
 
 // ListNodes returns all nodes with their plugin claims.
-func (g *Graph) ListNodes(ctx context.Context) ([]catalog.Node, error) {
+//
+// FIXME: it returns all nodes at once; add pagination.
+// See https://github.com/naira-project/naira/issues/377.
+func (g *GraphReader) ListNodes(ctx context.Context) ([]catalog.Node, error) {
 	rows, err := g.pool.Query(ctx, `
 		SELECT
 			n.kind, n.path, c.plugin_name, c.snapshot_id, c.properties
@@ -68,7 +71,11 @@ func (g *Graph) ListNodes(ctx context.Context) ([]catalog.Node, error) {
 		}
 		node := &result[len(result)-1]
 
-		if err := addClaim(node.PluginClaims, pluginName, snapshotID, propsRaw); err != nil {
+		// LEFT JOIN yields NULL claim columns for a node without claims.
+		if pluginName == nil {
+			return nil
+		}
+		if err := decodeAndAddClaim(node.PluginClaims, *pluginName, snapshotID, propsRaw); err != nil {
 			return fmt.Errorf("node %q/%q: %w", id.Kind, id.Path, err)
 		}
 		return nil
@@ -81,7 +88,7 @@ func (g *Graph) ListNodes(ctx context.Context) ([]catalog.Node, error) {
 }
 
 // GetNode returns the node identified by id, or an error if it does not exist.
-func (g *Graph) GetNode(ctx context.Context, id catalog.NodeID) (catalog.Node, error) {
+func (g *GraphReader) GetNode(ctx context.Context, id catalog.NodeID) (catalog.Node, error) {
 	rows, err := g.pool.Query(ctx, `
 		SELECT
 			c.plugin_name, c.snapshot_id, c.properties
@@ -104,7 +111,12 @@ func (g *Graph) GetNode(ctx context.Context, id catalog.NodeID) (catalog.Node, e
 
 	_, err = pgx.ForEachRow(rows, []any{&pluginName, &snapshotID, &propsRaw}, func() error {
 		found = true
-		return addClaim(node.PluginClaims, pluginName, snapshotID, propsRaw)
+
+		// LEFT JOIN yields NULL claim columns for a node without claims.
+		if pluginName == nil {
+			return nil
+		}
+		return decodeAndAddClaim(node.PluginClaims, *pluginName, snapshotID, propsRaw)
 	})
 	if err != nil {
 		return catalog.Node{}, fmt.Errorf("reading node %q/%q: %w", id.Kind, id.Path, err)
@@ -117,10 +129,15 @@ func (g *Graph) GetNode(ctx context.Context, id catalog.NodeID) (catalog.Node, e
 }
 
 // ListRelations returns all relations with their plugin claims.
-func (g *Graph) ListRelations(ctx context.Context) ([]catalog.Relation, error) {
+//
+// FIXME: it returns all relations at once; add pagination.
+// See https://github.com/naira-project/naira/issues/377.
+func (g *GraphReader) ListRelations(ctx context.Context) ([]catalog.Relation, error) {
 	rows, err := g.pool.Query(ctx, `
 		SELECT
-			r.kind, f.kind, f.path, t.kind, t.path,
+			r.kind,
+			f.kind, f.path,
+			t.kind, t.path,
 			c.plugin_name, c.snapshot_id, c.properties
 		FROM relations r
 		JOIN nodes f
@@ -157,7 +174,11 @@ func (g *Graph) ListRelations(ctx context.Context) ([]catalog.Relation, error) {
 		}
 		relation := &result[len(result)-1]
 
-		if err := addClaim(relation.PluginClaims, pluginName, snapshotID, propsRaw); err != nil {
+		// LEFT JOIN yields NULL claim columns for a relation without claims.
+		if pluginName == nil {
+			return nil
+		}
+		if err := decodeAndAddClaim(relation.PluginClaims, *pluginName, snapshotID, propsRaw); err != nil {
 			return fmt.Errorf("relation %q: %w", id.Kind, err)
 		}
 		return nil
@@ -182,18 +203,14 @@ func isNewRelation(relations []catalog.Relation, id catalog.RelationID) bool {
 	return last.Kind != id.Kind || last.From != id.From || last.To != id.To
 }
 
-// addClaim decodes raw and stores it in claims under name. A nil name
-// (LEFT JOIN without a claim) is a no-op.
-func addClaim(claims map[string]catalog.PluginClaim, name *string, snap *uuid.UUID, raw []byte) error {
-	if name == nil {
-		return nil
-	}
-	props, err := decodeProperties(raw)
+// decodeAndAddClaim decodes rawProps and stores the claim in claims under name.
+func decodeAndAddClaim(claims map[string]catalog.PluginClaim, name string, snapshotID *uuid.UUID, rawProps []byte) error {
+	props, err := decodeProperties(rawProps)
 	if err != nil {
-		return fmt.Errorf("decoding properties for plugin %q: %w", *name, err)
+		return fmt.Errorf("decoding properties for plugin %q: %w", name, err)
 	}
-	claims[*name] = catalog.PluginClaim{
-		SnapshotID: *snap,
+	claims[name] = catalog.PluginClaim{
+		SnapshotID: *snapshotID,
 		Properties: props,
 	}
 	return nil

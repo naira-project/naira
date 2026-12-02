@@ -52,8 +52,12 @@ type Filter struct {
 }
 
 type Store interface {
-	Create(ctx context.Context, op Operation) error
+	// Create stores a new PENDING operation and returns it.
+	Create(ctx context.Context, name, plugin string) (Operation, error)
 	Get(ctx context.Context, name string) (Operation, error)
 	List(ctx context.Context, filter Filter) ([]Operation, error)
-	UpdateState(ctx context.Context, name string, state State, err *StatusError, nodesUpserted, relationsUpserted int) error
+	// MarkRunning moves a PENDING operation to RUNNING.
+	MarkRunning(ctx context.Context, name string) error
+	// MarkFailed moves a PENDING or RUNNING operation to FAILED.
+	MarkFailed(ctx context.Context, name string, statusErr *StatusError) error
 }
