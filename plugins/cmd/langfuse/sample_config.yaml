@@ -1,73 +1,80 @@
-# Sample Langfuse plugin configuration.
+# Sample Langfuse plugin configuration (schema version 1). Each field is
+# documented where it appears; optional fields not used here are shown
+# commented out.
 #
 # This file is parsed by the plugin's unit tests, so it is always a valid,
 # up-to-date example. Usage details: plugins/cmd/langfuse/README.md.
 #
 # SECURITY: this file carries Langfuse API secrets. Mount it from a Secret,
 # never a ConfigMap, and keep real keys out of version control.
-#
-# Schema (version 1):
-#
-#   schema_version   required; must be 1.
-#   projects         required; use [] to disable collection (the key must be
-#                    present so a deleted block cannot silently wipe every
-#                    metrics node on the next sync).
-#     id             required; lowercase [a-z0-9_-], unique. Becomes the node
-#                    path, so keep it stable.
-#     host           required; absolute base URL the plugin calls the API on.
-#     ui_host        optional; absolute base URL the "View traces" deep link
-#                    points at. Set it when the browser cannot reach `host` —
-#                    an in-cluster service behind a port-forward, say.
-#                    Defaults to `host`.
-#     project_id     required; the Langfuse project id, used for deep links.
-#     public_key     required; Langfuse public key (pk-lf-...).
-#     secret_key     required; Langfuse secret key (sk-lf-...). Key pairs are
-#                    project-scoped, so each project needs its own pair.
-#     window         optional; lookback to aggregate over, in Go duration
-#                    syntax (h, m, s — there is no day unit, so use 168h for
-#                    a week). Default 24h.
-#     score_name     optional; numeric score to aggregate as user feedback.
-#                    Omitted means no feedback widget for this project.
-#     observes       optional; catalog nodes whose detail page shows these
-#                    metrics.
-#       kind         required; node kind, e.g. deployment or application.
-#       path_prefix  optional; first segment of the node path. Omit it for
-#                    workload nodes (deployment, service): the plugin uses the
-#                    cluster id it reads from the cluster, so bindings stay
-#                    valid across rebuilds. Set it for nodes a plugin keys by
-#                    its own PATH_PREFIX, e.g. litellm for application nodes.
-#       namespace    required; namespace of the observed node.
-#       name         required; name of the observed node.
-#       trace_name   optional; narrows the metrics to this trace name. Apps
-#                    sharing a project with no trace_name share one set of
-#                    numbers; give each its own trace_name to measure them
-#                    apart.
 
+# Required; must be 1.
 schema_version: 1
 
-# One Langfuse project reporting for two applications, told apart by the trace
-# name each of them emits. Every binding also rolls up into the project-wide
-# numbers, so this measures them together as well as apart.
+# Required; use [] to disable collection (the key must be present so a deleted
+# block cannot silently wipe every metrics node on the next collect).
 #
-# Add a second entry under `projects` instead when the applications belong to
-# separate Langfuse projects. API keys are scoped to a project, so each entry
-# carries its own pair; organizations never appear here, because the plugin
-# addresses projects directly. Note that `window` and `score_name` are
-# per-project: applications needing different ones cannot share an entry.
+# This example: one Langfuse project reporting for two observed nodes, told
+# apart by the trace name each of them emits.
+#
+# Add a second entry under `projects` instead when the observed nodes report
+# into separate Langfuse projects. API keys belong to one project, so each
+# entry carries its own pair; organizations never appear here, because the
+# plugin addresses projects directly. Note that `window` and `score_name` are
+# per-project: observed nodes needing different ones cannot share an entry.
 projects:
+  # Required; lowercase [a-z0-9_-], unique. Becomes the node path, so keep it
+  # stable.
   - id: naira-demo
-    host: https://langfuse.example.com
+    # Required; absolute base URL the plugin calls the API on.
+    api_base_url: https://langfuse.example.com
+    # Optional; absolute base URL the "View traces" deep link points at. Set it
+    # when the browser cannot reach `api_base_url` — an in-cluster service
+    # behind a port-forward, say. Defaults to `api_base_url`.
+    # ui_base_url: http://localhost:3000
+    # Required; the Langfuse project id, used for deep links.
     project_id: naira-demo
+    # Required; public_key and secret_key are one API key pair, created in the
+    # Langfuse UI under the project's Settings > API Keys. The Langfuse API
+    # needs both: the plugin sends them as HTTP Basic auth, public key as user
+    # name, secret key as password. A key pair belongs to one project, so each
+    # project needs its own pair.
+    #
+    # The public key starts with pk-lf-.
     public_key: pk-lf-00000000-0000-0000-0000-000000000000
+    # Required; starts with sk-lf-. Langfuse shows it only once, when the pair
+    # is created.
     secret_key: sk-lf-00000000-0000-0000-0000-000000000000
+    # Optional; lookback to aggregate over, in Go duration syntax (h, m, s —
+    # there is no day unit, so use 168h for a week). Default 24h.
     window: 24h
+    # Optional; name of a numeric Langfuse score, i.e. a named value attached
+    # to traces (e.g. by user feedback, an LLM judge or manual annotation).
+    # The plugin adds the score's mean and count over the window to the
+    # metrics node (score_mean, score_count). Omitted means no score
+    # properties.
     score_name: user_feedback
+    # Optional; catalog nodes the plugin links to this project's metrics node.
     observes:
+      # Required; node kind, e.g. deployment or application.
       - kind: deployment
-        namespace: naira-deps
-        name: triage-agent
+        # Required; the node's catalog path, as the catalog shows it. Workload
+        # nodes (deployment, service) have paths starting with their cluster's
+        # id (the kube-system namespace UID), which is new whenever the cluster
+        # is recreated. Write {cluster_id} as the first segment instead: the
+        # plugin replaces it with the id of the cluster it runs in, or of the
+        # one LANGFUSE_KUBECONFIG points to. Quote such a path: YAML reads a
+        # value starting with '{' as a map. Other nodes take their literal
+        # path, e.g. litellm/rag-assistant for a LiteLLM application.
+        path: "{cluster_id}/naira-deps/triage-agent"
+        # Optional; limits this entry's metrics to Langfuse traces with this
+        # name. Without it, the metrics cover all of the project's traces, so
+        # entries without one all get the same metrics. Set it when several
+        # observed nodes report into one project, each under its own trace
+        # name.
+        # Appended to the metrics node's path (<id>/<trace_name>), so it must
+        # not contain '/'.
         trace_name: triage-agent
       - kind: deployment
-        namespace: naira-deps
-        name: escalation-agent
+        path: "{cluster_id}/naira-deps/escalation-agent"
         trace_name: escalation-agent

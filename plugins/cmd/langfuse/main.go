@@ -1,23 +1,41 @@
-// langfuse plugin reads aggregate LLM metrics — cost, latency and user
-// feedback scores — from Langfuse projects and attaches them to applications
-// the catalog already knows about. It links out to Langfuse for the detail.
+// langfuse plugin reads aggregate LLM metrics — cost, latency and a score —
+// from Langfuse projects into metrics nodes, and links each metrics node to
+// the catalog nodes named in the config's observes entries. Each metrics node's
+// traces_url property holds the URL of the project's traces in the Langfuse UI.
 //
 // # Configuration
 //
-// Projects, credentials and their bindings to catalog nodes live in a YAML
-// file, re-read on every collect. Each binding names the observed node by
-// namespace and name; its path prefix is either set on the binding or, by
-// default, the cluster id resolved from the cluster. The file holds API
-// secrets, so mount it from a Secret. See sample_config.yaml for the schema.
+// The plugin reads a YAML file, re-read on every collect, that lists Langfuse
+// projects. Langfuse (https://langfuse.com/docs) groups the traces it records
+// into projects, and each project has its own API key pair; the file holds
+// that pair for every project the plugin reads.
+//
+// Under each project, the file lists the plugin's own observes entries. Each
+// names a catalog node, the observed node, by kind and catalog path, and the
+// plugin links that node to a metrics node of the project. A path may start
+// with {cluster_id}, which the plugin replaces with the id of the cluster it
+// runs in.
+//
+// The file holds API secrets, so mount it from a Secret. See
+// sample_config.yaml for the schema.
 //
 // # Metrics
 //
-// Each collect queries GET /api/public/v2/metrics per scope: once for cost and
-// latency, once for the configured score. A scope is a project, optionally
-// narrowed to one trace name so applications sharing a project stay distinct.
+// For each project, the plugin emits one metrics node per distinct trace_name
+// of its observes entries, or a single one if it has none. A metrics node
+// without a trace name covers all of the project's traces; one with a trace
+// name covers only traces of that name.
+// Each collect queries GET /api/public/v2/metrics per metrics node: once for
+// cost and latency, once for the configured score.
 //
-// A failing project re-emits its last good values marked stale rather than
-// failing the collect, which would discard every other project's metrics too.
+// If reading a metrics node's metrics from Langfuse fails, the plugin does not
+// fail the collect, since that would discard every other project's metrics
+// too. Instead, it emits the node with the metrics it last read successfully
+// for it, and with these properties added: stale ("true"), stale_since (when
+// reading first failed) and last_error (the error). The catalog replaces all of
+// a plugin's claims on every collect, so without this the node would have no
+// metrics until a read succeeds again. If no read has succeeded yet, the node
+// gets the added properties but no metrics.
 //
 // # Environment Variables
 //
@@ -28,17 +46,19 @@
 //     calls; defaults to 10s.
 //
 //   - LANGFUSE_KUBECONFIG (optional) - path to a kubeconfig used to resolve the
-//     cluster id that bindings without a path_prefix build node paths from;
-//     defaults to the in-cluster config.
+//     cluster id that {cluster_id} in observes paths stands for; defaults to the
+//     in-cluster config.
 //
 //go:generate bash -c "goreadme -use-stdlib-markdown -title 'langfuse plugin' | sed 's/ {#hdr-[^}]*}//g' > README.md"
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -61,9 +81,6 @@ type Plugin struct {
 	logger   *log.Logger
 	lastGood *lastGood
 
-	// now is overridden in tests so window bounds are predictable.
-	now func() time.Time
-
 	// lookupClusterID is overridden in tests to avoid needing a cluster.
 	lookupClusterID func(context.Context) (string, error)
 
@@ -81,7 +98,6 @@ func New(config config, logger *log.Logger) (*Plugin, error) {
 		client:          newClient(config.HTTPTimeout),
 		logger:          logger,
 		lastGood:        newLastGood(),
-		now:             time.Now,
 		lookupClusterID: clusterIDFromCluster(config.Kubeconfig),
 	}, nil
 }
@@ -143,10 +159,10 @@ func (p *Plugin) Collect(ctx context.Context) (pluginapi.CollectResponse, error)
 		return pluginapi.CollectResponse{}, fmt.Errorf("loading langfuse config %q: %w", p.config.ConfigPath, err)
 	}
 
-	to := p.now().UTC()
+	now := time.Now().UTC()
 
-	// Only bindings without a path_prefix need the cluster id, so other configs
-	// collect without cluster access at all.
+	// Only paths starting with {cluster_id} need the cluster id, so other
+	// configs collect without cluster access at all.
 	var clusterID string
 	if cfg.needsClusterID() {
 		clusterID, err = p.resolveClusterID(ctx)
@@ -161,32 +177,39 @@ func (p *Plugin) Collect(ctx context.Context) (pluginapi.CollectResponse, error)
 	)
 
 	for _, project := range cfg.Projects {
-		from := to.Add(-project.window)
+		from := now.Add(-project.window)
 
-		for _, traceName := range project.scopes() {
+		for _, traceName := range project.traceNames() {
 			nodes = append(nodes, pluginapi.NodeClaim{
-				ID:         scopeNodeID(project, traceName),
-				Properties: p.collectScope(ctx, project, traceName, from, to),
+				ID:         metricsNodeID(project, traceName),
+				Properties: p.collectMetrics(ctx, project, traceName, from, now),
 			})
-			relations = append(relations, relationsFor(clusterID, project, traceName)...)
 		}
 
-		// Relations may only reach nodes the same snapshot declares, so each
-		// bound app is claimed bare. Claims are per-plugin, so carrying no
-		// properties leaves the owning plugin's untouched.
-		for _, app := range project.Observes {
+		for _, entry := range project.Observes {
+			observedID := observedNodeID(clusterID, entry)
+			// NodeClaim for the relation below. The catalog requires both ends
+			// of a relation to be in the same response's Nodes.
 			nodes = append(nodes, pluginapi.NodeClaim{
-				ID: appNodeID(clusterID, app),
+				ID: observedID,
+			})
+			relations = append(relations, pluginapi.RelationClaim{
+				Kind: pluginapi.RelationKindObservedBy,
+				From: observedID,
+				To:   metricsNodeID(project, entry.TraceName),
 			})
 		}
 	}
 
+	// An observed node is claimed once per observes entry, and several entries
+	// may name the same node.
 	return pluginapi.CollectResponse{Nodes: dedupeNodes(nodes), Relations: relations}, nil
 }
 
-// collectScope reads one scope's metrics, degrading to the last good values
-// rather than failing the whole run. See the package comment.
-func (p *Plugin) collectScope(
+// collectMetrics returns the properties of one metrics node. If Langfuse
+// cannot be read, it returns the last good metrics marked stale instead of
+// failing. See the package comment.
+func (p *Plugin) collectMetrics(
 	ctx context.Context,
 	project projectConfig,
 	traceName string,
@@ -194,7 +217,7 @@ func (p *Plugin) collectScope(
 ) pluginapi.PropertyMap {
 	observations, err := p.client.fetchObservations(ctx, project, traceName, from, to)
 	if err != nil {
-		err = fmt.Errorf("reading metrics for project %q scope %q: %w", project.ID, traceName, err)
+		err = fmt.Errorf("reading metrics for project %q trace name %q: %w", project.ID, traceName, err)
 		p.logf("WARN: %v", err)
 		return p.lastGood.degrade(project, traceName, err, to)
 	}
@@ -203,40 +226,31 @@ func (p *Plugin) collectScope(
 	if project.ScoreName != "" {
 		scores, err = p.client.fetchScores(ctx, project, traceName, from, to)
 		if err != nil {
-			// Cost and latency already landed; marking the scope stale
+			// Cost and latency were read; marking the metrics node stale
 			// would discard them. Leave the score unset instead.
-			p.logf("WARN: reading score %q for project %q scope %q: %v", project.ScoreName, project.ID, traceName, err)
+			p.logf("WARN: reading score %q for project %q trace name %q: %v", project.ScoreName, project.ID, traceName, err)
 			scores = scoreMetrics{}
 		}
 	}
 
 	properties := measuredProperties(project, traceName, observations, scores, from, to)
-	p.lastGood.record(scopeNodeID(project, traceName).Path, properties)
+	p.lastGood.record(metricsNodeID(project, traceName).Path, properties)
 	return properties
 }
 
-// dedupeNodes keeps the last claim for each node id. Bare app claims are
-// emitted once per binding, and several projects may observe the same app.
+// dedupeNodes sorts nodes by id and keeps one claim per id: the one with the
+// most properties. It reorders and reuses nodes' backing array.
 func dedupeNodes(nodes []pluginapi.NodeClaim) []pluginapi.NodeClaim {
-	unique := make(map[pluginapi.NodeID]pluginapi.NodeClaim, len(nodes))
-	order := make([]pluginapi.NodeID, 0, len(nodes))
-
-	for _, node := range nodes {
-		if _, seen := unique[node.ID]; !seen {
-			order = append(order, node.ID)
-		}
-		// A measured claim must win over a bare app claim for the same id.
-		if existing, seen := unique[node.ID]; seen && len(existing.Properties) > len(node.Properties) {
-			continue
-		}
-		unique[node.ID] = node
-	}
-
-	result := make([]pluginapi.NodeClaim, 0, len(unique))
-	for _, id := range order {
-		result = append(result, unique[id])
-	}
-	return result
+	slices.SortFunc(nodes, func(a, b pluginapi.NodeClaim) int {
+		return cmp.Or(
+			cmp.Compare(a.ID.Kind, b.ID.Kind),
+			cmp.Compare(a.ID.Path, b.ID.Path),
+			cmp.Compare(len(b.Properties), len(a.Properties)),
+		)
+	})
+	return slices.CompactFunc(nodes, func(a, b pluginapi.NodeClaim) bool {
+		return a.ID == b.ID
+	})
 }
 
 func (p *Plugin) logf(format string, v ...any) {
