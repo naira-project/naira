@@ -10,7 +10,7 @@ Instead of spinning up a local `kind` cluster on the GitHub Actions runner, CI p
 
 ```mermaid
 flowchart LR
-  trigger["PR or manual dispatch"] --> check{"Same-repo PR<br/>& not Dependabot<br/>& no skip-e2e?"}
+  trigger["Pull request"] --> check{"Same-repo PR<br/>& not Dependabot<br/>& no skip-e2e?"}
   check -- "No (fork / Dependabot)" --> skip["skip-notice<br/>(prints notice, no secrets)"]
   check -- "Yes" --> auth["1. authorize<br/>Verify open same-repo PR<br/>& capture head SHA"]
   auth --> gate{{"Manual approval<br/>(env: e2e)"}}
@@ -23,7 +23,7 @@ flowchart LR
 - **Pull requests (automatic):** Runs on PRs that change `catalog/**`, `plugins/**`, `e2e/**`, `go.mod`, `go.sum`, `mise.toml`, or `.github/workflows/e2e.yml`.
 - **Opting out:** Add the `skip-e2e` label to a PR to skip the workflow.
 - **Forks and Dependabot:** Fork PRs and `dependabot[bot]` PRs do not receive secrets. `authorize`, `provision`, and `e2e` are skipped, and `skip-notice` posts a notice explaining why.
-- **Manual dispatch:** A maintainer can trigger a run manually via **Actions -> E2E -> Run workflow** with a `pr-number` (this also works for Dependabot PRs, as long as the branch is in this repo).
+- **No manual dispatch:** A dispatched run would execute PR code in the default branch context, where it could poison the default branch's Actions cache.
 - **Concurrency:** Runs are grouped per PR (`E2E-<pr-number>`) with `cancel-in-progress: true`, so pushing a new commit cancels the previous run for that PR without affecting other PRs.
 - **One approval per run:** Only `provision` requires manual approval (via the `e2e` GitHub environment). Once approved, `e2e` runs automatically in the `e2e-run` environment without a second approval.
 

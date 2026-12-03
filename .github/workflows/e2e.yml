@@ -6,8 +6,10 @@
 # runs its assertions against it. Threat model and ownership: ADR-012 in
 # https://github.com/naira-project/architecture/tree/main/adr
 #
-# Runs on PRs that touch what the scenario builds, unless labeled `skip-e2e`,
-# and on manual dispatch. Only branches of this repo run. One approval, on
+# Runs on PRs that touch what the scenario builds, unless labeled `skip-e2e`.
+# Only branches of this repo run. No manual dispatch: a dispatched run executes
+# PR code in the default branch context, where it could poison the default
+# branch's Actions cache. One approval, on
 # provision via the `e2e` deployment environment, gates the whole run: e2e
 # follows on its own in `e2e-run`, which has no reviewers. So approving starts
 # the PR code too.
@@ -34,18 +36,13 @@ on:
       - go.sum
       - mise.toml
       - .github/workflows/e2e.yml
-  workflow_dispatch:
-    inputs:
-      pr-number:
-        description: "PR number to test against"
-        required: true
 
 permissions:
   contents: read
 
 concurrency:
   # Per PR, so runs for different PRs don't cancel each other.
-  group: ${{ github.workflow }}-${{ inputs.pr-number || github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 env:
@@ -63,12 +60,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     if: >-
-      ${{ github.event_name == 'pull_request' &&
-      !contains(github.event.pull_request.labels.*.name, 'skip-e2e') &&
+      ${{ !contains(github.event.pull_request.labels.*.name, 'skip-e2e') &&
       (github.event.pull_request.head.repo.full_name != github.repository ||
       github.event.pull_request.user.login == 'dependabot[bot]') }}
     steps:
-      - run: echo "::notice::Fork and Dependabot PRs get no secrets. A maintainer can run E2E for a Dependabot PR with workflow_dispatch."
+      - run: echo "::notice::Fork and Dependabot PRs get no secrets."
 
   authorize:
     name: Authorize
@@ -79,22 +75,21 @@ jobs:
     # Fork and Dependabot PRs skip here, before provision could request the
     # deployment environment. Their runs get no secrets.
     if: >-
-      ${{ github.event_name == 'workflow_dispatch' ||
-      (!contains(github.event.pull_request.labels.*.name, 'skip-e2e') &&
+      ${{ !contains(github.event.pull_request.labels.*.name, 'skip-e2e') &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]') }}
+      github.event.pull_request.user.login != 'dependabot[bot]' }}
     outputs:
       pr-number: ${{ steps.check.outputs.pr-number }}
       head-sha: ${{ steps.check.outputs.head-sha }}
     steps:
-      # Checked through the API for dispatches too, which carry no PR payload.
-      # Inline on purpose: this is the gate, so it must not run PR-controlled
-      # code.
+      # Checked through the API, not the event payload, to get the current
+      # state and head. Inline on purpose: this is the gate, so it must not run
+      # PR-controlled code.
       - name: Check PR is open and from this repo
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -381,8 +376,8 @@ jobs:
             exit 1
           fi
 
-      # TAG is the merge commit, not github.sha (main's SHA on dispatch), so
-      # images on cached EKS nodes are never shared between PRs.
+      # TAG is the merge commit HEAD^2 was checked against, so images on
+      # cached EKS nodes are never shared between PRs.
       - name: Compute image tag
         run: echo "TAG=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
