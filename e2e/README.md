@@ -3,7 +3,10 @@
 `e2e/components/` holds every piece any E2E scenario might deploy: `catalog`
 (always deployed, with a configurable set of plugin sidecars), `keycloak`
 (always deployed, for auth), and opt-in standalone components — `litellm`,
-`mlflow`, `llamacpp`, `openmetadata`, `postgres`, `ui`, `portal`, `chatbot1`.
+`mlflow`, `llamacpp`, `openmetadata`, `postgres`, `ui`, `portal`, `chatbot1`,
+`handbook-sites`. `handbook-sites` is not a manifest: the script renders the handbook
+gateway and the handbooks from the naira chart with `handbook-sites-values.yaml`, so the
+scenario runs what the chart ships.
 
 Each scenario is a directory directly under `e2e/` (e.g.
 [`litellm_chatbot_to_catalog_api/`](litellm_chatbot_to_catalog_api/README.md))
@@ -11,8 +14,8 @@ containing:
 
 - `components.env` — which of the shared components/plugins this scenario
   actually deploys (`COMPONENTS=...`, `PLUGINS=...`)
-- `seed/` — a Job image that seeds/triggers whatever this scenario's assert
-  step needs before it queries the catalog
+- `seed/` (optional) — a Job image that seeds/triggers whatever this scenario's
+  assert step needs before it queries the catalog
 - `assert/` — the Go tests that verify the scenario, tagged `e2e`
 - its own `README.md` with scenario-specific run instructions
 
@@ -34,6 +37,6 @@ pushes them instead (`linux/amd64`, `E2E_IMAGE` required, registry login is
 the caller's job). `--context <name>` deploys into any kube context instead of
 `kind-<cluster-name>`, e.g. a vCluster.
 
-Adding a new scenario means adding a new directory with those four things —
+Adding a new scenario means adding a new directory with those things —
 nothing in `e2e/components/` or the scripts needs to change unless the new
 scenario needs a component that doesn't exist in the pool yet.
