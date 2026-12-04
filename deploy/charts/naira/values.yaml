@@ -313,6 +313,8 @@ portal:
     allowPrivilegeEscalation: false
     seccompProfile: {type: RuntimeDefault}
   startupProbe: {periodSeconds: 2, failureThreshold: 30}
+  # Local HTTP only; see naira-openmfp-portal/README.md#session-cookies.
+  allowInsecureLocalhostCookies: false
 
 # PostgreSQL: the cloudpirates/postgres subchart. For an external server set
 # enabled=false and database.host.
