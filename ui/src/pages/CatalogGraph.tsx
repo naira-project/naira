@@ -19,6 +19,7 @@ import '@xyflow/react/dist/style.css';
 
 import InferenceEndpointDetails from '../components/details/InferenceEndpointDetails';
 import PropertiesPanel from '../components/PropertiesPanel';
+import RelationDetails from '../components/RelationDetails';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
@@ -216,6 +217,7 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
   const navigate = useNavigate();
   const [depth, setDepth] = useState(DEFAULT_DEPTH);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const { graph, loading, error } = useCatalogGraph(rootNode, depth);
 
   // The state of nodes/edges is controlled by React Flow, allowing the
@@ -237,7 +239,22 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
   useEffect(() => {
     setFlowNodes(layoutNodes(graph.nodes, handleFocusNode));
     setFlowEdges(graph.edges.map(toFlowEdge));
+    setSelectedEdgeId(null);
   }, [graph, setFlowNodes, setFlowEdges, handleFocusNode]);
+
+  useEffect(() => {
+    setFlowEdges((edges) =>
+      edges.map((edge) => {
+        const selected = edge.id === selectedEdgeId;
+        return {
+          ...edge,
+          selected,
+          style: { ...edge.style, strokeWidth: selected ? 3.5 : 2 },
+          zIndex: selected ? 10 : 0,
+        };
+      }),
+    );
+  }, [selectedEdgeId, setFlowEdges]);
 
   // Auto-fit view after each layout change (e.g., depth change).
   useEffect(() => {
@@ -250,12 +267,20 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
 
   const selectedNode =
     graph.nodes.find((node) => graphNodeId(node) === selectedNodeId) ?? graph.nodes[0] ?? null;
+  const selectedEdge = graph.edges.find((edge) => edge.id === selectedEdgeId) ?? null;
   const incomingCount = graph.edges.filter((edge) => edge.direction === 'incoming').length;
   const outgoingCount = graph.edges.filter((edge) => edge.direction === 'outgoing').length;
 
   const handleNodeClick = (_: React.MouseEvent, node: Node) => {
     setSelectedNodeId(node.id);
+    setSelectedEdgeId(null);
   };
+
+  const handleEdgeClick = (_: React.MouseEvent, edge: Edge) => {
+    setSelectedEdgeId(edge.id);
+  };
+
+  const handlePaneClick = () => setSelectedEdgeId(null);
 
   return (
     <div className="flex flex-col gap-3">
@@ -331,6 +356,8 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
               }}
               fitView
               onNodeClick={handleNodeClick}
+              onEdgeClick={handleEdgeClick}
+              onPaneClick={handlePaneClick}
               nodesDraggable
               nodesConnectable={false}
               elementsSelectable
@@ -358,15 +385,19 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
         <div className="space-y-4">
           <Card className="rounded-[20px] border-gray-200">
             <CardContent>
-              <h2 className="text-base font-semibold text-foreground">Node Details</h2>
+              <h2 className="text-base font-semibold text-foreground">
+                {selectedEdge ? 'Relation Details' : 'Node Details'}
+              </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Selected node in the current rooted graph slice.
+                {selectedEdge
+                  ? 'Source information for the selected relation.'
+                  : 'Selected node in the current rooted graph slice.'}
               </p>
               <hr className="my-4 border-t border-white/10" />
 
-              {!selectedNode && <p className="text-sm text-muted-foreground">No node selected.</p>}
-
-              {selectedNode && (
+              {selectedEdge ? (
+                <RelationDetails edge={selectedEdge} nodes={graph.nodes} />
+              ) : selectedNode ? (
                 <div className="space-y-4">
                   <div>
                     <h3 className="text-xl font-bold text-foreground">{selectedNode.label}</h3>
@@ -397,13 +428,14 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
                     </p>
                   </div>
 
-                  {/* Render abstracted properties section */}
                   <PropertiesPanel
                     props={selectedNode.properties ?? {}}
                     title="Properties"
                     layout="stacked"
                   />
                 </div>
+              ) : (
+                <p className="text-sm text-muted-foreground">No node selected.</p>
               )}
             </CardContent>
           </Card>

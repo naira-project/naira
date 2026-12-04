@@ -43,6 +43,7 @@ export interface RelationResource {
   kind: string;
   fromNode: string;
   toNode: string;
+  pluginClaims: PluginClaim[];
 }
 
 interface ListRelationsResponse {

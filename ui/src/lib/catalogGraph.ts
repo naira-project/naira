@@ -4,6 +4,7 @@ import {
   fetchRelations,
   type NodeResource,
   nodeProps,
+  type PluginClaim,
   type RelationResource,
 } from './catalogApi';
 import { displayName } from './kindUtils';
@@ -29,6 +30,7 @@ export interface CatalogGraphEdge {
   fromNode: string;
   toNode: string;
   direction: 'incoming' | 'outgoing';
+  pluginClaims: PluginClaim[];
 }
 
 export interface CatalogGraphResponse {
@@ -80,6 +82,7 @@ function buildEdgeFromRelation(
     fromNode: relation.fromNode,
     toNode: relation.toNode,
     direction,
+    pluginClaims: relation.pluginClaims ?? [],
   };
 }
 
