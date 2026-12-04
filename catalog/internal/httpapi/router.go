@@ -40,13 +40,15 @@ func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plug
 			w.WriteHeader(http.StatusNoContent)
 		})
 
-		r.Get("/plugins", newListPluginsHandler(plugins, logger))
-		r.Get("/plugins/{plugin}", newGetPluginHandler(plugins))
-		r.Post("/plugins:run", newRunAllPluginsHandler(runner))
-		r.Post("/plugins/{plugin}:run", newRunPluginHandler(runner))
+		if runner != nil {
+			r.Get("/plugins", newListPluginsHandler(plugins, logger))
+			r.Get("/plugins/{plugin}", newGetPluginHandler(plugins))
+			r.Post("/plugins:run", newRunAllPluginsHandler(runner))
+			r.Post("/plugins/{plugin}:run", newRunPluginHandler(runner))
 
-		r.Get("/operations", newListOperationsHandler(runner, logger))
-		r.Get("/operations/{operationId}", newGetOperationHandler(runner))
+			r.Get("/operations", newListOperationsHandler(runner, logger))
+			r.Get("/operations/{operationId}", newGetOperationHandler(runner))
+		}
 
 		r.Get("/nodes", newListNodesHandler(catalogReader, logger))
 		r.Get("/nodes/{kind}/*", newGetNodeHandler(catalogReader))

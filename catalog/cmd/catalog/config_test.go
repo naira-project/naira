@@ -10,6 +10,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestLoadConfigSkipsPluginConfigWhenSnapshotIsSet(t *testing.T) {
+	snapshotPath := filepath.Join(t.TempDir(), "snapshot.json")
+	t.Setenv("CATALOG_SNAPSHOT_FILE", snapshotPath)
+	t.Setenv("PLUGIN_CONFIG_FILE", filepath.Join(t.TempDir(), "missing-plugins.yaml"))
+
+	config, err := loadConfig()
+	require.NoError(t, err)
+	assert.Equal(t, snapshotPath, config.SnapshotFile)
+	assert.Empty(t, config.Plugins)
+}
+
 func TestLoadPluginConfig(t *testing.T) {
 	tests := []struct {
 		name             string

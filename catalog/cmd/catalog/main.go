@@ -29,24 +29,44 @@ func main() {
 		logger.Fatalf("invalid configuration: %v", err)
 	}
 
-	registeredPlugins, cleanup, err := pluginmanager.Register(config.Plugins, config.PluginConnectionTimeout, logger)
-	if err != nil {
-		logger.Fatalf("failed to register plugins: %v", err)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	var (
+		reader    catalog.Reader
+		runner    interface{ Wait() }
+		runAPI    pluginrun.PluginRunner
+		scheduler *scheduling.Scheduler
+		cleanup   = func() {}
+	)
+
+	if config.SnapshotFile != "" {
+		reader, err = catalog.ReadSnapshot(config.SnapshotFile)
+		if err != nil {
+			logger.Fatalf("failed to load catalog snapshot: %v", err)
+		}
+		logger.Printf("loaded read-only catalog snapshot from %s", config.SnapshotFile)
+	} else {
+		registeredPlugins, pluginCleanup, registerErr := pluginmanager.Register(config.Plugins, config.PluginConnectionTimeout, logger)
+		if registerErr != nil {
+			logger.Fatalf("failed to register plugins: %v", registerErr)
+		}
+		cleanup = pluginCleanup
+		store := catalog.NewMemoryStore()
+		pluginRunner := pluginrun.NewRunner(ctx, store, operations.NewMemoryStore(), registeredPlugins, config.PluginTimeout, logger)
+		runner = pluginRunner
+		runAPI = pluginRunner
+		scheduler, err = scheduling.NewConfiguredScheduler(config.Plugins, pluginRunner.RunPluginAsync, logger)
+		if err != nil {
+			logger.Fatalf("failed to configure scheduler: %v", err)
+		}
+		reader = store
 	}
 	defer cleanup()
 
 	keycloakClient := gocloak.NewClient(config.KeycloakBaseURL)
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
-	store := catalog.NewMemoryStore()
-	runner := pluginrun.NewRunner(ctx, store, operations.NewMemoryStore(), registeredPlugins, config.PluginTimeout, logger)
-	scheduler, err := scheduling.NewConfiguredScheduler(config.Plugins, runner.RunPluginAsync, logger)
-	if err != nil {
-		logger.Fatalf("failed to configure scheduler: %v", err)
-	}
-
-	router, err := httpapi.NewRouter(store, runner, config.Plugins, logger, keycloak.Config{
+	router, err := httpapi.NewRouter(reader, runAPI, config.Plugins, logger, keycloak.Config{
 		Client: keycloakClient,
 		Realm:  config.KeycloakRealm,
 		Issuer: config.KeycloakIssuer,
@@ -81,7 +101,7 @@ func main() {
 func shutdown(
 	server *http.Server,
 	scheduler *scheduling.Scheduler,
-	runner *pluginrun.Runner,
+	runner interface{ Wait() },
 	timeout time.Duration,
 	logger *log.Logger,
 ) {
@@ -96,14 +116,17 @@ func shutdown(
 		}
 	})
 
-	wg.Go(func() {
-		if err := scheduler.Stop(shutdownCtx); err != nil {
-			logger.Printf("error stopping scheduler: %v", err)
-		}
-	})
+	if scheduler != nil {
+		wg.Go(func() {
+			if err := scheduler.Stop(shutdownCtx); err != nil {
+				logger.Printf("error stopping scheduler: %v", err)
+			}
+		})
+	}
 
 	wg.Wait()
 
-	// Wait for any in-flight plugin runs to finish before exiting.
-	runner.Wait()
+	if runner != nil {
+		runner.Wait()
+	}
 }

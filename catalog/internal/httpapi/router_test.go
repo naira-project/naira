@@ -94,6 +94,33 @@ var (
 	}
 )
 
+func TestRouterOmitsPluginAndOperationEndpointsWithoutRunner(t *testing.T) {
+	reader := &mocks.CatalogReaderMock{
+		ListNodesFunc:     func(context.Context) ([]catalog.Node, error) { return []catalog.Node{}, nil },
+		ListRelationsFunc: func(context.Context) ([]catalog.Relation, error) { return []catalog.Relation{}, nil },
+		ListKindsFunc:     func(context.Context) ([]string, error) { return []string{}, nil },
+	}
+	router, err := NewRouter(reader, nil, nil, discardLogger, testKeycloak)
+	require.NoError(t, err)
+
+	for _, test := range []struct {
+		method string
+		path   string
+	}{
+		{method: http.MethodGet, path: "/v1/plugins"},
+		{method: http.MethodGet, path: "/v1/operations"},
+		{method: http.MethodPost, path: "/v1/plugins:run"},
+	} {
+		rec := doRequest(t, router, test.method, test.path)
+		assert.Equalf(t, http.StatusNotFound, rec.Code, "unexpected route for %s %s", test.method, test.path)
+	}
+
+	for _, path := range []string{"/v1/nodes", "/v1/relations", "/v1/kinds"} {
+		rec := doRequest(t, router, http.MethodGet, path)
+		assert.Equalf(t, http.StatusOK, rec.Code, "missing read-only route %s", path)
+	}
+}
+
 func TestRouterServesCurrentEndpoints(t *testing.T) {
 	reader := &mocks.CatalogReaderMock{
 		ListNodesFunc: func(context.Context) ([]catalog.Node, error) {

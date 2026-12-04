@@ -13,6 +13,7 @@ import (
 
 type config struct {
 	Port                    int
+	SnapshotFile            string
 	ReadHeadersTimeout      time.Duration
 	ShutdownTimeout         time.Duration
 	Plugins                 catalog.PluginConfigsByName
@@ -25,6 +26,7 @@ type config struct {
 
 type envConfig struct {
 	Port                    int           `env:"PORT" default:"8090"`
+	SnapshotFile            string        `env:"CATALOG_SNAPSHOT_FILE"`
 	ReadHeadersTimeout      time.Duration `env:"READ_HEADERS_TIMEOUT" default:"5s"`
 	ShutdownTimeout         time.Duration `env:"SHUTDOWN_TIMEOUT" default:"5s"`
 	PluginConfigFile        string        `env:"PLUGIN_CONFIG_FILE" default:"/etc/catalog/plugins.yaml"`
@@ -50,13 +52,18 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("load environment configuration: %w", err)
 	}
 
-	plugins, err := loadAndValidatePluginConfig(raw.PluginConfigFile)
-	if err != nil {
-		return config{}, fmt.Errorf("load plugin configuration: %w", err)
+	var plugins catalog.PluginConfigsByName
+	if raw.SnapshotFile == "" {
+		var err error
+		plugins, err = loadAndValidatePluginConfig(raw.PluginConfigFile)
+		if err != nil {
+			return config{}, fmt.Errorf("load plugin configuration: %w", err)
+		}
 	}
 
 	return config{
 		Port:                    raw.Port,
+		SnapshotFile:            raw.SnapshotFile,
 		ReadHeadersTimeout:      raw.ReadHeadersTimeout,
 		ShutdownTimeout:         raw.ShutdownTimeout,
 		Plugins:                 plugins,

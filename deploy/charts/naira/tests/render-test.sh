@@ -75,6 +75,14 @@ check "catalog keycloak URL from dependencies" \
   "http://keycloak.naira-deps.svc.cluster.local:8080" \
   "$(render \
     | yq "$CATALOG | .containers[0].env[] | select(.name == \"KEYCLOAK_BASE_URL\") | .value")"
+check "catalog snapshot mount is opt-in" \
+  "" \
+  "$(render | yq "$CATALOG | .containers[0].env[] | select(.name == \"CATALOG_SNAPSHOT_FILE\") | .value")"
+check "catalog snapshot ConfigMap mount and env" \
+  "/etc/catalog/snapshot.json catalog-demo-snapshot snapshot.json" \
+  "$(render --set catalog.snapshot.configMap=catalog-demo-snapshot \
+    | yq "$CATALOG | ([.containers[0].volumeMounts[] | select(.name == \"catalog-snapshot\") | .mountPath, .subPath] | join(\" \")) + \" \" + ([.volumes[] | select(.name == \"catalog-snapshot\") | .configMap.name] | join(\" \")) + \" \" + ([.containers[0].env[] | select(.name == \"CATALOG_SNAPSHOT_FILE\") | .value] | join(\" \"))")"
+  )"
 check "catalog Service fixed name and port" \
   "catalog 8090" \
   "$(render \

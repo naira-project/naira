@@ -4,6 +4,9 @@ image:
   # Tilt builds the images and loads them into kind under their plain names.
   registry: ""
 catalog:
+  snapshot:
+    configMap: catalog-demo-snapshot
+    key: snapshot.json
   secret:
     create: true
     data:

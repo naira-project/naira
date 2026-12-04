@@ -174,6 +174,15 @@ for repo in images:
 # --- Resources ----------------------------------------------------------------
 # Namespace, Secrets, ConfigMaps, ServiceAccount, RBAC and NetworkPolicies go
 # into one resource that the workloads wait for, instead of "uncategorized".
+SNAPSHOT_FILE = 'catalog/data/demo-snapshot.json'
+SNAPSHOT_NAME = 'catalog-demo-snapshot'
+local_resource(
+    SNAPSHOT_NAME,
+    cmd='kubectl create configmap %s --namespace=%s --from-file=snapshot.json=%s --dry-run=client -o yaml | kubectl apply -f -' % (SNAPSHOT_NAME, NAMESPACE, SNAPSHOT_FILE),
+    deps=[SNAPSHOT_FILE],
+    resource_deps=['naira-config'],
+    labels=['naira'],
+)
 config_objects = [] if has_pg else ['%s:namespace' % NAMESPACE]
 for o in objs:
     if o['kind'] in ('Deployment', 'StatefulSet', 'Job', 'Service') or (has_pg and pg_object(o)):
@@ -186,6 +195,6 @@ for o in objs:
 k8s_resource(new_name='naira-config', objects=config_objects,
              resource_deps=['test-dependencies'], labels=['naira'])
 
-k8s_resource('catalog', resource_deps=['naira-config'], port_forwards=['8090:8090'], labels=['naira'])
+k8s_resource('catalog', resource_deps=['naira-config', SNAPSHOT_NAME], port_forwards=['8090:8090'], labels=['naira'])
 k8s_resource('portal', resource_deps=['naira-config'], port_forwards=['3000:3000'], labels=['naira'])
 k8s_resource('ui', resource_deps=['naira-config'], port_forwards=['3001:80'], labels=['naira'])

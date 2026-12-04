@@ -29,6 +29,11 @@ catalog:
   replicas: 1
   image: {repository: naira-catalog, tag: ""}
   port: 8090
+  # Optional JSON graph snapshot for local read-only development. The referenced
+  # ConfigMap must contain the file under the configured key.
+  snapshot:
+    configMap: ""
+    key: snapshot.json
 
   # Pod placement and security, same keys on ui and portal. Empty values render
   # nothing.

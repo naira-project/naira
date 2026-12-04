@@ -1,0 +1,4254 @@
+{
+  "version": 1,
+  "exportedAt": "2026-12-04T08:56:29.396856Z",
+  "source": "https://demo-ui.tail19f43f.ts.net/v1",
+  "nodes": [
+    {
+      "name": "nodes/GitRepository.fluxcd/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/test-dependencies",
+      "kind": "GitRepository.fluxcd",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/test-dependencies",
+      "pluginClaims": [
+        {
+          "plugin": "fluxcd",
+          "props": {
+            "url": "https://github.com/naira-project/test-dependencies"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/HelmChart.fluxcd/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/mcp-mock",
+      "kind": "HelmChart.fluxcd",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/mcp-mock",
+      "pluginClaims": [
+        {
+          "plugin": "fluxcd",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/application/litellm/naira-demo-apps/doc-summarizer",
+      "kind": "application",
+      "path": "litellm/naira-demo-apps/doc-summarizer",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "litellm_virtual_key": "",
+            "namespace": "naira-demo-apps",
+            "team": "knowledge"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/application/litellm/naira-demo-apps/knowledge-api",
+      "kind": "application",
+      "path": "litellm/naira-demo-apps/knowledge-api",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "litellm_virtual_key": "",
+            "namespace": "naira-demo-apps",
+            "team": "knowledge"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/application/litellm/naira-demo-apps/support-chatbot",
+      "kind": "application",
+      "path": "litellm/naira-demo-apps/support-chatbot",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "litellm_virtual_key": "",
+            "namespace": "naira-demo-apps",
+            "team": "customer-experience"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/dataset/openmetadata/14c272c9-3873-4617-be59-f57eef7edd44",
+      "kind": "dataset",
+      "path": "openmetadata/14c272c9-3873-4617-be59-f57eef7edd44",
+      "pluginClaims": [
+        {
+          "plugin": "openmetadata",
+          "props": {
+            "columns": "[{\"name\":\"event_id\",\"dataType\":\"VARCHAR\",\"dataTypeDisplay\":\"varchar\"},{\"name\":\"user_id\",\"dataType\":\"BIGINT\",\"dataTypeDisplay\":\"bigint\"},{\"name\":\"event_type\",\"dataType\":\"VARCHAR\",\"dataTypeDisplay\":\"varchar\"},{\"name\":\"payload\",\"dataType\":\"JSON\",\"dataTypeDisplay\":\"json\"}]",
+            "description": "Raw product analytics events.",
+            "fully_qualified_name": "naira_sample.analytics.public.events",
+            "service_type": "CustomDatabase",
+            "source": "openmetadata",
+            "source_url": "http://openmetadata.idp-system.svc.cluster.local:8585/table/naira_sample.analytics.public.events"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/dataset/openmetadata/18919a42-b201-49cc-8be8-d51d294f2255",
+      "kind": "dataset",
+      "path": "openmetadata/18919a42-b201-49cc-8be8-d51d294f2255",
+      "pluginClaims": [
+        {
+          "plugin": "openmetadata",
+          "props": {
+            "columns": "[{\"name\":\"user_id\",\"dataType\":\"BIGINT\",\"dataTypeDisplay\":\"bigint\"},{\"name\":\"customer_email\",\"dataType\":\"VARCHAR\",\"dataTypeDisplay\":\"varchar\"},{\"name\":\"event_count\",\"dataType\":\"BIGINT\",\"dataTypeDisplay\":\"bigint\"},{\"name\":\"last_event_at\",\"dataType\":\"TIMESTAMP\",\"dataTypeDisplay\":\"timestamp\"}]",
+            "description": "Per-user activity rollup derived from events and customers.",
+            "fully_qualified_name": "naira_sample.analytics.public.user_activity",
+            "service_type": "CustomDatabase",
+            "source": "openmetadata",
+            "source_url": "http://openmetadata.idp-system.svc.cluster.local:8585/table/naira_sample.analytics.public.user_activity"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/dataset/openmetadata/23feaf41-886f-4742-9a4f-d43cbfbc4c14",
+      "kind": "dataset",
+      "path": "openmetadata/23feaf41-886f-4742-9a4f-d43cbfbc4c14",
+      "pluginClaims": [
+        {
+          "plugin": "openmetadata",
+          "props": {
+            "columns": "[{\"name\":\"id\",\"dataType\":\"BIGINT\",\"dataTypeDisplay\":\"bigint\",\"description\":\"Surrogate key.\"},{\"name\":\"email\",\"dataType\":\"VARCHAR\",\"dataTypeDisplay\":\"varchar\"},{\"name\":\"created_at\",\"dataType\":\"TIMESTAMP\",\"dataTypeDisplay\":\"timestamp\"}]",
+            "description": "Customer master records.",
+            "fully_qualified_name": "naira_sample.analytics.public.customers",
+            "service_type": "CustomDatabase",
+            "source": "openmetadata",
+            "source_url": "http://openmetadata.idp-system.svc.cluster.local:8585/table/naira_sample.analytics.public.customers"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/dataset/openmetadata/697813e4-9816-4930-ad47-a141e24a0006",
+      "kind": "dataset",
+      "path": "openmetadata/697813e4-9816-4930-ad47-a141e24a0006",
+      "pluginClaims": [
+        {
+          "plugin": "openmetadata",
+          "props": {
+            "columns": "[{\"name\":\"id\",\"dataType\":\"BIGINT\",\"dataTypeDisplay\":\"bigint\"},{\"name\":\"customer_id\",\"dataType\":\"BIGINT\",\"dataTypeDisplay\":\"bigint\",\"description\":\"FK to customers.id.\"},{\"name\":\"amount\",\"dataType\":\"DECIMAL\",\"dataTypeDisplay\":\"decimal\"},{\"name\":\"status\",\"dataType\":\"VARCHAR\",\"dataTypeDisplay\":\"varchar\"}]",
+            "description": "Placed orders, one row per order.",
+            "fully_qualified_name": "naira_sample.analytics.public.orders",
+            "service_type": "CustomDatabase",
+            "source": "openmetadata",
+            "source_url": "http://openmetadata.idp-system.svc.cluster.local:8585/table/naira_sample.analytics.public.orders"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/dataset/openmetadata/b0209217-46db-4b40-9e82-a54c4e4b714c",
+      "kind": "dataset",
+      "path": "openmetadata/b0209217-46db-4b40-9e82-a54c4e4b714c",
+      "pluginClaims": [
+        {
+          "plugin": "openmetadata",
+          "props": {
+            "columns": "[{\"name\":\"customer_id\",\"dataType\":\"BIGINT\",\"dataTypeDisplay\":\"bigint\",\"description\":\"FK to customers.id.\"},{\"name\":\"customer_email\",\"dataType\":\"VARCHAR\",\"dataTypeDisplay\":\"varchar\"},{\"name\":\"order_count\",\"dataType\":\"BIGINT\",\"dataTypeDisplay\":\"bigint\"},{\"name\":\"total_amount\",\"dataType\":\"DECIMAL\",\"dataTypeDisplay\":\"decimal\"}]",
+            "description": "Per-customer order rollup derived from customers and orders.",
+            "fully_qualified_name": "naira_sample.analytics.public.customer_orders",
+            "service_type": "CustomDatabase",
+            "source": "openmetadata",
+            "source_url": "http://openmetadata.idp-system.svc.cluster.local:8585/table/naira_sample.analytics.public.customer_orders"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/helm-controller",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/helm-controller",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/kustomize-controller",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/kustomize-controller",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/notification-controller",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/notification-controller",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/source-controller",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/source-controller",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        },
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        },
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/escalation-agent",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/escalation-agent",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        },
+        {
+          "plugin": "langfuse",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/handbook-demo-howto",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/handbook-demo-howto",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        },
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/handbook-gateway",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/handbook-gateway",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-s3-all-in-one",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-s3-all-in-one",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-valkey",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-valkey",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-web",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-web",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-worker",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-worker",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/mlflow",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/mlflow",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-alloy",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-alloy",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-grafana",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-grafana",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-kube-prome-operator",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-kube-prome-operator",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-kube-state-metrics",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-kube-state-metrics",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-yace",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-yace",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/openmetadata",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/openmetadata",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/portal",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/portal",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        },
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/triage-agent",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/triage-agent",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        },
+        {
+          "plugin": "langfuse",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/ui",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/ui",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        },
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/mcp/mcp-mock",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/mcp/mcp-mock",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        },
+        {
+          "plugin": "fluxcd",
+          "props": {}
+        },
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/doc-summarizer",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/doc-summarizer",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        },
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/knowledge-api",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/knowledge-api",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/support-chatbot",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/support-chatbot",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        },
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-deps/keycloak",
+      "kind": "deployment",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-deps/keycloak",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/git_repository/github.com/naira-project/naira",
+      "kind": "git_repository",
+      "path": "github.com/naira-project/naira",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {
+            "homepage": "https://naira-project.github.io/",
+            "language": "Go",
+            "url": "https://github.com/naira-project/naira"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/git_repository/github.com/naira-project/test-dependencies",
+      "kind": "git_repository",
+      "path": "github.com/naira-project/test-dependencies",
+      "pluginClaims": [
+        {
+          "plugin": "fluxcd",
+          "props": {
+            "url": "https://github.com/naira-project/test-dependencies"
+          }
+        },
+        {
+          "plugin": "github",
+          "props": {
+            "language": "Shell",
+            "url": "https://github.com/naira-project/test-dependencies"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/inference_endpoint/litellm/claude-5.5-haiku/4d2275fd8c4486f232e091a2d89eb78c3031225de607b7aeb7cf7e8a38eafcb9",
+      "kind": "inference_endpoint",
+      "path": "litellm/claude-5.5-haiku/4d2275fd8c4486f232e091a2d89eb78c3031225de607b7aeb7cf7e8a38eafcb9",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "endpoint_type": "external",
+            "id": "4d2275fd8c4486f232e091a2d89eb78c3031225de607b7aeb7cf7e8a38eafcb9",
+            "input_cost_per_million_tokens": "0.1000",
+            "invocations_total": "77",
+            "lifecycle_status": "active",
+            "mode": "chat",
+            "model": "anthropic/claude-haiku-5-5",
+            "model_name": "claude-5.5-haiku",
+            "output_cost_per_million_tokens": "0.5000",
+            "owned_by": "openai",
+            "provider": "anthropic",
+            "status": "unknown"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/langfuse_project/naira-demo/escalation-agent",
+      "kind": "langfuse_project",
+      "path": "naira-demo/escalation-agent",
+      "pluginClaims": [
+        {
+          "plugin": "langfuse",
+          "props": {
+            "avg_latency": "1969.9921722113502",
+            "collected_at": "2026-12-04T08:30:00Z",
+            "host": "http://langfuse-web.idp-system.svc.cluster.local:3000",
+            "latency_unit": "ms",
+            "observation_count": "511",
+            "project_id": "naira-demo",
+            "scope": "escalation-agent",
+            "score_count": "107",
+            "score_mean": "0.514018691588785",
+            "score_name": "user_feedback",
+            "total_cost_usd": "1.329758749954",
+            "traces_url": "https://demo-langfuse.tail19f43f.ts.net/project/naira-demo/traces",
+            "window": "24h0m0s",
+            "window_end": "2026-12-04T08:30:00Z",
+            "window_start": "2026-12-03T08:30:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/langfuse_project/naira-demo/triage-agent",
+      "kind": "langfuse_project",
+      "path": "naira-demo/triage-agent",
+      "pluginClaims": [
+        {
+          "plugin": "langfuse",
+          "props": {
+            "avg_latency": "1888.4870848708488",
+            "collected_at": "2026-12-04T08:30:00Z",
+            "host": "http://langfuse-web.idp-system.svc.cluster.local:3000",
+            "latency_unit": "ms",
+            "observation_count": "271",
+            "project_id": "naira-demo",
+            "scope": "triage-agent",
+            "score_count": "56",
+            "score_mean": "0.5714285714285714",
+            "score_name": "user_feedback",
+            "total_cost_usd": "0.767591749978",
+            "traces_url": "https://demo-langfuse.tail19f43f.ts.net/project/naira-demo/traces",
+            "window": "24h0m0s",
+            "window_end": "2026-12-04T08:30:00Z",
+            "window_start": "2026-12-03T08:30:00Z"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/mcp_server/mcp/knowledge-base",
+      "kind": "mcp_server",
+      "path": "mcp/knowledge-base",
+      "pluginClaims": [
+        {
+          "plugin": "mcp-servers",
+          "props": {
+            "auth_type": "none",
+            "capability_completions": "false",
+            "capability_logging": "true",
+            "capability_prompts": "true",
+            "capability_resources": "true",
+            "capability_tools": "true",
+            "endpoint": "http://mcp-mock.mcp.svc.cluster.local:8080/mcp",
+            "instructions": "Mock server for Naira local development. Search internal documents, file tickets, and summarize text. No call reaches a real system.",
+            "protocol_version": "2025-11-25",
+            "reachable": "true",
+            "server_name": "mock-knowledge-base",
+            "server_title": "Mock Knowledge Base",
+            "server_version": "0.3.1",
+            "website_url": "https://example.internal/docs/mock-knowledge-base"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/mcp_tool/mcp/knowledge-base/create_ticket",
+      "kind": "mcp_tool",
+      "path": "mcp/knowledge-base/create_ticket",
+      "pluginClaims": [
+        {
+          "plugin": "mcp-servers",
+          "props": {
+            "description": "File a ticket in the issue tracker.",
+            "destructive_hint": "false",
+            "idempotent_hint": "false",
+            "input_schema": "{\"properties\":{\"body\":{\"type\":\"string\"},\"priority\":{\"enum\":[\"low\",\"normal\",\"high\"],\"type\":\"string\"},\"title\":{\"type\":\"string\"}},\"required\":[\"title\"],\"type\":\"object\"}",
+            "open_world_hint": "true",
+            "readonly_hint": "false",
+            "title": "Create Ticket"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/mcp_tool/mcp/knowledge-base/delete_records",
+      "kind": "mcp_tool",
+      "path": "mcp/knowledge-base/delete_records",
+      "pluginClaims": [
+        {
+          "plugin": "mcp-servers",
+          "props": {
+            "description": "Permanently delete records from the document store.",
+            "destructive_hint": "true",
+            "idempotent_hint": "false",
+            "input_schema": "{\"properties\":{\"confirm\":{\"type\":\"boolean\"},\"record_ids\":{\"items\":{\"type\":\"string\"},\"type\":\"array\"}},\"required\":[\"record_ids\",\"confirm\"],\"type\":\"object\"}",
+            "open_world_hint": "false",
+            "readonly_hint": "false",
+            "title": "Delete Records"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/mcp_tool/mcp/knowledge-base/search_documents",
+      "kind": "mcp_tool",
+      "path": "mcp/knowledge-base/search_documents",
+      "pluginClaims": [
+        {
+          "plugin": "mcp-servers",
+          "props": {
+            "annotation_title": "Search",
+            "description": "Full-text search over the internal document store. Returns ranked excerpts.",
+            "destructive_hint": "false",
+            "idempotent_hint": "true",
+            "input_schema": "{\"properties\":{\"include_archived\":{\"default\":false,\"type\":\"boolean\"},\"limit\":{\"default\":10,\"description\":\"Maximum results.\",\"type\":\"integer\"},\"query\":{\"description\":\"Search expression.\",\"type\":\"string\"}},\"required\":[\"query\"],\"type\":\"object\"}",
+            "open_world_hint": "false",
+            "output_schema": "{\"properties\":{\"matches\":{\"items\":{\"type\":\"string\"},\"type\":\"array\"}},\"type\":\"object\"}",
+            "readonly_hint": "true",
+            "title": "Search Documents"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/mcp_tool/mcp/knowledge-base/summarize_text",
+      "kind": "mcp_tool",
+      "path": "mcp/knowledge-base/summarize_text",
+      "pluginClaims": [
+        {
+          "plugin": "mcp-servers",
+          "props": {
+            "description": "Summarize a block of text.",
+            "input_schema": "{\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"type\":\"object\"}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/amazon.ergo-1.0",
+      "kind": "model",
+      "path": "bedrock/amazon.ergo-1.0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Amazon"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/amazon.nova-2-lite-v1:0",
+      "kind": "model",
+      "path": "bedrock/amazon.nova-2-lite-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Amazon"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/amazon.nova-lite-v1:0",
+      "kind": "model",
+      "path": "bedrock/amazon.nova-lite-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Amazon"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/amazon.nova-micro-v1:0",
+      "kind": "model",
+      "path": "bedrock/amazon.nova-micro-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Amazon"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/amazon.nova-pro-v1:0",
+      "kind": "model",
+      "path": "bedrock/amazon.nova-pro-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Amazon"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/amazon.rerank-v1:0",
+      "kind": "model",
+      "path": "bedrock/amazon.rerank-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Amazon"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/amazon.titan-embed-image-v1",
+      "kind": "model",
+      "path": "bedrock/amazon.titan-embed-image-v1",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Amazon"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/amazon.titan-embed-image-v1:0",
+      "kind": "model",
+      "path": "bedrock/amazon.titan-embed-image-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Amazon"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/amazon.titan-embed-text-v1",
+      "kind": "model",
+      "path": "bedrock/amazon.titan-embed-text-v1",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Amazon"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/amazon.titan-embed-text-v1:2:8k",
+      "kind": "model",
+      "path": "bedrock/amazon.titan-embed-text-v1:2:8k",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Amazon"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/amazon.titan-embed-text-v2:0",
+      "kind": "model",
+      "path": "bedrock/amazon.titan-embed-text-v2:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Amazon"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-fable-5",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-fable-5",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-fable-5-1",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-fable-5-1",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-fable-5-2",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-fable-5-2",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-haiku-4-5-20251001-v1:0",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-haiku-4-5-20251001-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-haiku-5-5",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-haiku-5-5",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-opus-4-5-20251101-v1:0",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-opus-4-5-20251101-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-opus-4-6-v1",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-opus-4-6-v1",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-opus-4-7",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-opus-4-7",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-opus-4-8",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-opus-4-8",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-opus-5",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-opus-5",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-opus-5-5",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-opus-5-5",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-sonnet-4-6",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-sonnet-4-6",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-sonnet-5",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-sonnet-5",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/anthropic.claude-sonnet-5-5",
+      "kind": "model",
+      "path": "bedrock/anthropic.claude-sonnet-5-5",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Anthropic"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/cohere.embed-english-v3",
+      "kind": "model",
+      "path": "bedrock/cohere.embed-english-v3",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Cohere"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/cohere.embed-multilingual-v3",
+      "kind": "model",
+      "path": "bedrock/cohere.embed-multilingual-v3",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Cohere"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/cohere.embed-v4:0",
+      "kind": "model",
+      "path": "bedrock/cohere.embed-v4:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Cohere"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/cohere.rerank-v3-5:0",
+      "kind": "model",
+      "path": "bedrock/cohere.rerank-v3-5:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Cohere"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/minimax.minimax-m2.1",
+      "kind": "model",
+      "path": "bedrock/minimax.minimax-m2.1",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "MiniMax"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/minimax.minimax-m2.5",
+      "kind": "model",
+      "path": "bedrock/minimax.minimax-m2.5",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "MiniMax"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/mistral.devstral-2-123b",
+      "kind": "model",
+      "path": "bedrock/mistral.devstral-2-123b",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Mistral AI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/mistral.pixtral-large-2502-v1:0",
+      "kind": "model",
+      "path": "bedrock/mistral.pixtral-large-2502-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Mistral AI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/moonshotai.kimi-k3",
+      "kind": "model",
+      "path": "bedrock/moonshotai.kimi-k3",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Moonshot AI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/moonshotai.kimi-k3.1",
+      "kind": "model",
+      "path": "bedrock/moonshotai.kimi-k3.1",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Moonshot AI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/nvidia.nemotron-super-3-120b",
+      "kind": "model",
+      "path": "bedrock/nvidia.nemotron-super-3-120b",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "NVIDIA"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-5.4",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-5.4",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-5.5",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-5.5",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-5.6-luna",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-5.6-luna",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-5.6-sol",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-5.6-sol",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-5.6-terra",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-5.6-terra",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-6-astra",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-6-astra",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-6-luna",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-6-luna",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-6-sol",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-6-sol",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-6.1-sol",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-6.1-sol",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-6.1-terra",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-6.1-terra",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-6.2-astra",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-6.2-astra",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-6.2-sol",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-6.2-sol",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-oss-120b-1:0",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-oss-120b-1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/openai.gpt-oss-20b-1:0",
+      "kind": "model",
+      "path": "bedrock/openai.gpt-oss-20b-1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "OpenAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/qwen.qwen3-235b-a22b-2507-v1:0",
+      "kind": "model",
+      "path": "bedrock/qwen.qwen3-235b-a22b-2507-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Qwen"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/qwen.qwen3-32b-v1:0",
+      "kind": "model",
+      "path": "bedrock/qwen.qwen3-32b-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Qwen"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/qwen.qwen3-coder-30b-a3b-v1:0",
+      "kind": "model",
+      "path": "bedrock/qwen.qwen3-coder-30b-a3b-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Qwen"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/twelvelabs.pegasus-1-2-v1:0",
+      "kind": "model",
+      "path": "bedrock/twelvelabs.pegasus-1-2-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "TwelveLabs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/twelvelabs.pegasus-1-5-v1:0",
+      "kind": "model",
+      "path": "bedrock/twelvelabs.pegasus-1-5-v1:0",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "TwelveLabs"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/xai.grok-4.6",
+      "kind": "model",
+      "path": "bedrock/xai.grok-4.6",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "xAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/xai.grok-4.7",
+      "kind": "model",
+      "path": "bedrock/xai.grok-4.7",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "xAI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/zai.glm-4.7-flash",
+      "kind": "model",
+      "path": "bedrock/zai.glm-4.7-flash",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Z.AI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/bedrock/zai.glm-5.3",
+      "kind": "model",
+      "path": "bedrock/zai.glm-5.3",
+      "pluginClaims": [
+        {
+          "plugin": "bedrock",
+          "props": {
+            "provider_name": "Z.AI"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/auto-router-heuristic",
+      "kind": "model",
+      "path": "liquidreply/auto-router-heuristic",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/auto-router-llm",
+      "kind": "model",
+      "path": "liquidreply/auto-router-llm",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/claude-4.5-haiku",
+      "kind": "model",
+      "path": "liquidreply/claude-4.5-haiku",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/claude-5-opus",
+      "kind": "model",
+      "path": "liquidreply/claude-5-opus",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/claude-5-sonnet",
+      "kind": "model",
+      "path": "liquidreply/claude-5-sonnet",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/claude-5.5-haiku",
+      "kind": "model",
+      "path": "liquidreply/claude-5.5-haiku",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/claude-5.5-opus",
+      "kind": "model",
+      "path": "liquidreply/claude-5.5-opus",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/claude-5.5-sonnet",
+      "kind": "model",
+      "path": "liquidreply/claude-5.5-sonnet",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/claude-haiku-4-5",
+      "kind": "model",
+      "path": "liquidreply/claude-haiku-4-5",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/deepseek-v4-flash-0731",
+      "kind": "model",
+      "path": "liquidreply/deepseek-v4-flash-0731",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/deepseek-v4.1-flash-1017",
+      "kind": "model",
+      "path": "liquidreply/deepseek-v4.1-flash-1017",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gemini-3.1-flash-image",
+      "kind": "model",
+      "path": "liquidreply/gemini-3.1-flash-image",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gemini-3.1-pro",
+      "kind": "model",
+      "path": "liquidreply/gemini-3.1-pro",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gemini-3.8-flash",
+      "kind": "model",
+      "path": "liquidreply/gemini-3.8-flash",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gemini-4-argon",
+      "kind": "model",
+      "path": "liquidreply/gemini-4-argon",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gemini-4-carbon",
+      "kind": "model",
+      "path": "liquidreply/gemini-4-carbon",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gemini-4-hydrogen",
+      "kind": "model",
+      "path": "liquidreply/gemini-4-hydrogen",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gemini-4-neon",
+      "kind": "model",
+      "path": "liquidreply/gemini-4-neon",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gemini-omni-flash",
+      "kind": "model",
+      "path": "liquidreply/gemini-omni-flash",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/glm-5.3",
+      "kind": "model",
+      "path": "liquidreply/glm-5.3",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/glm-5.3-flash",
+      "kind": "model",
+      "path": "liquidreply/glm-5.3-flash",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gpt-5.6-terra",
+      "kind": "model",
+      "path": "liquidreply/gpt-5.6-terra",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gpt-6-astra",
+      "kind": "model",
+      "path": "liquidreply/gpt-6-astra",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gpt-6-luna",
+      "kind": "model",
+      "path": "liquidreply/gpt-6-luna",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gpt-6.1-sol",
+      "kind": "model",
+      "path": "liquidreply/gpt-6.1-sol",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gpt-6.1-terra",
+      "kind": "model",
+      "path": "liquidreply/gpt-6.1-terra",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gpt-6.2-astra",
+      "kind": "model",
+      "path": "liquidreply/gpt-6.2-astra",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gpt-6.2-sol",
+      "kind": "model",
+      "path": "liquidreply/gpt-6.2-sol",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gpt-image-2.5-flare",
+      "kind": "model",
+      "path": "liquidreply/gpt-image-2.5-flare",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/gpt-image-2.5-sunburst",
+      "kind": "model",
+      "path": "liquidreply/gpt-image-2.5-sunburst",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/mistral-large-3",
+      "kind": "model",
+      "path": "liquidreply/mistral-large-3",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/mistral-large-4",
+      "kind": "model",
+      "path": "liquidreply/mistral-large-4",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/mistral-medium-3.5",
+      "kind": "model",
+      "path": "liquidreply/mistral-medium-3.5",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/mistral-small-4",
+      "kind": "model",
+      "path": "liquidreply/mistral-small-4",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/text-embedding-3-large",
+      "kind": "model",
+      "path": "liquidreply/text-embedding-3-large",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/text-embedding-3-small",
+      "kind": "model",
+      "path": "liquidreply/text-embedding-3-small",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/liquidreply/veo-3.1-generate-preview",
+      "kind": "model",
+      "path": "liquidreply/veo-3.1-generate-preview",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/auto-router-heuristic",
+      "kind": "model",
+      "path": "litellm/auto-router-heuristic",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/auto-router-llm",
+      "kind": "model",
+      "path": "litellm/auto-router-llm",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/claude-4.5-haiku",
+      "kind": "model",
+      "path": "litellm/claude-4.5-haiku",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/claude-5-opus",
+      "kind": "model",
+      "path": "litellm/claude-5-opus",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/claude-5-sonnet",
+      "kind": "model",
+      "path": "litellm/claude-5-sonnet",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/claude-5.5-haiku",
+      "kind": "model",
+      "path": "litellm/claude-5.5-haiku",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/claude-5.5-opus",
+      "kind": "model",
+      "path": "litellm/claude-5.5-opus",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/claude-5.5-sonnet",
+      "kind": "model",
+      "path": "litellm/claude-5.5-sonnet",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/claude-haiku-4-5",
+      "kind": "model",
+      "path": "litellm/claude-haiku-4-5",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/deepseek-v4-flash-0731",
+      "kind": "model",
+      "path": "litellm/deepseek-v4-flash-0731",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/deepseek-v4.1-flash-1017",
+      "kind": "model",
+      "path": "litellm/deepseek-v4.1-flash-1017",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gemini-3.1-flash-image",
+      "kind": "model",
+      "path": "litellm/gemini-3.1-flash-image",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gemini-3.1-pro",
+      "kind": "model",
+      "path": "litellm/gemini-3.1-pro",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gemini-3.8-flash",
+      "kind": "model",
+      "path": "litellm/gemini-3.8-flash",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gemini-4-argon",
+      "kind": "model",
+      "path": "litellm/gemini-4-argon",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gemini-4-carbon",
+      "kind": "model",
+      "path": "litellm/gemini-4-carbon",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gemini-4-hydrogen",
+      "kind": "model",
+      "path": "litellm/gemini-4-hydrogen",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gemini-4-neon",
+      "kind": "model",
+      "path": "litellm/gemini-4-neon",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gemini-omni-flash",
+      "kind": "model",
+      "path": "litellm/gemini-omni-flash",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/glm-5.3",
+      "kind": "model",
+      "path": "litellm/glm-5.3",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/glm-5.3-flash",
+      "kind": "model",
+      "path": "litellm/glm-5.3-flash",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gpt-5.6-terra",
+      "kind": "model",
+      "path": "litellm/gpt-5.6-terra",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gpt-6-astra",
+      "kind": "model",
+      "path": "litellm/gpt-6-astra",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gpt-6-luna",
+      "kind": "model",
+      "path": "litellm/gpt-6-luna",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gpt-6.1-sol",
+      "kind": "model",
+      "path": "litellm/gpt-6.1-sol",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gpt-6.1-terra",
+      "kind": "model",
+      "path": "litellm/gpt-6.1-terra",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gpt-6.2-astra",
+      "kind": "model",
+      "path": "litellm/gpt-6.2-astra",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gpt-6.2-sol",
+      "kind": "model",
+      "path": "litellm/gpt-6.2-sol",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gpt-image-2.5-flare",
+      "kind": "model",
+      "path": "litellm/gpt-image-2.5-flare",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/gpt-image-2.5-sunburst",
+      "kind": "model",
+      "path": "litellm/gpt-image-2.5-sunburst",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/mistral-large-3",
+      "kind": "model",
+      "path": "litellm/mistral-large-3",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/mistral-large-4",
+      "kind": "model",
+      "path": "litellm/mistral-large-4",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/mistral-medium-3.5",
+      "kind": "model",
+      "path": "litellm/mistral-medium-3.5",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/mistral-small-4",
+      "kind": "model",
+      "path": "litellm/mistral-small-4",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/text-embedding-3-large",
+      "kind": "model",
+      "path": "litellm/text-embedding-3-large",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/text-embedding-3-small",
+      "kind": "model",
+      "path": "litellm/text-embedding-3-small",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/litellm/veo-3.1-generate-preview",
+      "kind": "model",
+      "path": "litellm/veo-3.1-generate-preview",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {
+            "owned_by": "openai"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/model/mlflow/demo-model",
+      "kind": "model",
+      "path": "mlflow/demo-model",
+      "pluginClaims": [
+        {
+          "plugin": "mlflow",
+          "props": {
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/owner/github.com/@naira-project/dev",
+      "kind": "owner",
+      "path": "github.com/@naira-project/dev",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/owner/github.com/@naira-project/maintainer",
+      "kind": "owner",
+      "path": "github.com/@naira-project/maintainer",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/default/kubernetes",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/default/kubernetes",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/notification-controller",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/notification-controller",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/source-controller",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/source-controller",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/webhook-receiver",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/webhook-receiver",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/clickhouse",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/clickhouse",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/handbook-demo-howto",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/handbook-demo-howto",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/handbook-gateway",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/handbook-gateway",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-s3-all-in-one",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-s3-all-in-one",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-valkey",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-valkey",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-web",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-web",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/loki",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/loki",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/loki-headless",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/loki-headless",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/loki-memberlist",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/loki-memberlist",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/mlflow",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/mlflow",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-alloy",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-alloy",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-grafana",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-grafana",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-kube-prome-operator",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-kube-prome-operator",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-kube-prome-prometheus",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-kube-prome-prometheus",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-kube-state-metrics",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-kube-state-metrics",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-yace",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/naira-demo-deps-yace",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/openmetadata",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/openmetadata",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/opensearch",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/opensearch",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/opensearch-headless",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/opensearch-headless",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/portal",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/portal",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/postgres",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/postgres",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/postgres-headless",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/postgres-headless",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/prometheus-operated",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/prometheus-operated",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/ui",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/ui",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/kube-system/kube-dns",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/kube-system/kube-dns",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/kube-system/naira-demo-deps-kube-prome-kubelet",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/kube-system/naira-demo-deps-kube-prome-kubelet",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/mcp/mcp-mock",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/mcp/mcp-mock",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/knowledge-api",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/knowledge-api",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/support-chatbot",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/support-chatbot",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-deps/keycloak",
+      "kind": "service",
+      "path": "bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-deps/keycloak",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar/naira-demo",
+      "kind": "tech_radar",
+      "path": "naira-demo",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "edition": "2026-11",
+            "entry_count": "18",
+            "moved_count": "3",
+            "owner": "ai-platform-board",
+            "quadrants": "[{\"id\":\"models\",\"name\":\"Models\"},{\"id\":\"agentic\",\"name\":\"Agentic Patterns\"},{\"id\":\"knowledge\",\"name\":\"Knowledge Techniques\"},{\"id\":\"platform\",\"name\":\"Platform \\u0026 Tooling\"}]",
+            "rings": "[{\"id\":\"adopt\",\"name\":\"Adopt\",\"description\":\"Proven; default choice for new work.\"},{\"id\":\"trial\",\"name\":\"Trial\",\"description\":\"Worth pursuing on projects that can absorb risk.\"},{\"id\":\"assess\",\"name\":\"Assess\",\"description\":\"Explore to understand impact.\"},{\"id\":\"hold\",\"name\":\"Hold\",\"description\":\"Do not start new work with this.\"}]",
+            "schema_version": "1",
+            "title": "Naira AI Tech Radar"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/amazon-bedrock",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/amazon-bedrock",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"kinds\":[\"inference_endpoint\"],\"plugins\":[\"bedrock\"]}]",
+            "index": "16",
+            "moved": "none",
+            "owner": "cloud-platform",
+            "quadrant": "platform",
+            "radar": "naira-demo",
+            "rationale": "Managed models inside our AWS account, with IAM instead of API keys.",
+            "ring": "trial",
+            "title": "Amazon Bedrock"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/artifact-attestations",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/artifact-attestations",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"kinds\":[\"git_repository\"],\"plugins\":[\"github\"]}]",
+            "index": "17",
+            "moved": "none",
+            "owner": "platform-team",
+            "quadrant": "platform",
+            "radar": "naira-demo",
+            "rationale": "Proves which repository built a running image; naira links deployments to repos only when verified.",
+            "ring": "adopt",
+            "title": "Build provenance attestations"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/claude-haiku",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/claude-haiku",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"match\":\"claude-5.5-haiku\",\"kinds\":[\"model\",\"inference_endpoint\"],\"plugins\":[\"litellm\"]}]",
+            "index": "2",
+            "moved": "none",
+            "owner": "ml-platform",
+            "quadrant": "models",
+            "radar": "naira-demo",
+            "rationale": "Fast, cheap model for classification, routing and summaries.",
+            "ring": "adopt",
+            "title": "Claude Haiku"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/claude-opus",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/claude-opus",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"match\":\"claude-5.5-opus\",\"kinds\":[\"model\",\"inference_endpoint\"],\"plugins\":[\"litellm\"]}]",
+            "index": "1",
+            "moved": "in",
+            "owner": "ml-platform",
+            "quadrant": "models",
+            "radar": "naira-demo",
+            "rationale": "Highest quality for hard reasoning; use where the cost is justified and route the rest to Sonnet.",
+            "ring": "trial",
+            "title": "Claude Opus"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/claude-sonnet",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/claude-sonnet",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"match\":\"claude-5.5-sonnet\",\"kinds\":[\"model\",\"inference_endpoint\"],\"plugins\":[\"litellm\"]},{\"match\":\"claude-sonnet\",\"kinds\":[\"model\",\"inference_endpoint\"],\"plugins\":[\"bedrock\"]}]",
+            "index": "0",
+            "moved": "none",
+            "owner": "ml-platform",
+            "quadrant": "models",
+            "radar": "naira-demo",
+            "rationale": "Default general-purpose model behind the LiteLLM gateway; best quality per cost for coding and agentic work.",
+            "ring": "adopt",
+            "title": "Claude Sonnet"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/deepseek",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/deepseek",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"match\":\"deepseek\",\"kinds\":[\"model\"],\"plugins\":[\"litellm\"]}]",
+            "index": "8",
+            "moved": "none",
+            "owner": "ai-board",
+            "quadrant": "models",
+            "radar": "naira-demo",
+            "rationale": "Pending legal and security review; do not start new work.",
+            "ring": "hold",
+            "title": "DeepSeek"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/gemini-pro",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/gemini-pro",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"match\":\"gemini-3.1-pro\",\"kinds\":[\"model\",\"inference_endpoint\"],\"plugins\":[\"litellm\"]}]",
+            "index": "3",
+            "moved": "none",
+            "owner": "ml-platform",
+            "quadrant": "models",
+            "radar": "naira-demo",
+            "rationale": "Long-context alternative; evaluate for document-heavy use cases.",
+            "ring": "trial",
+            "title": "Gemini Pro"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/gpt-oss",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/gpt-oss",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"match\":\"gpt-oss\",\"kinds\":[\"model\",\"inference_endpoint\"],\"plugins\":[\"bedrock\"]}]",
+            "index": "5",
+            "moved": "in",
+            "owner": "ml-platform",
+            "quadrant": "models",
+            "radar": "naira-demo",
+            "rationale": "Open-weight model served on demand from Bedrock in eu-central-1; candidate for in-account inference.",
+            "ring": "assess",
+            "title": "gpt-oss (Bedrock)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/hybrid-retrieval",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/hybrid-retrieval",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "index": "12",
+            "moved": "none",
+            "owner": "ai-platform",
+            "quadrant": "knowledge",
+            "radar": "naira-demo",
+            "rationale": "Keyword plus vector search beats either alone on our document sets.",
+            "ring": "adopt",
+            "title": "Hybrid retrieval"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/litellm-gateway",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/litellm-gateway",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"kinds\":[\"model\"],\"plugins\":[\"litellm\"]}]",
+            "index": "15",
+            "moved": "none",
+            "owner": "ai-platform",
+            "quadrant": "platform",
+            "radar": "naira-demo",
+            "rationale": "One API, one key per app, central budgets and usage tracking for every model provider.",
+            "ring": "adopt",
+            "title": "LiteLLM gateway"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/llm-auto-routing",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/llm-auto-routing",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"match\":\"auto-router\",\"kinds\":[\"model\"],\"plugins\":[\"litellm\"]}]",
+            "index": "11",
+            "moved": "none",
+            "owner": "ai-platform",
+            "quadrant": "agentic",
+            "radar": "naira-demo",
+            "rationale": "Let the gateway pick the model per request; measure quality and cost before relying on it.",
+            "ring": "assess",
+            "title": "LLM-based model routing"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/mcp-tools",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/mcp-tools",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"kinds\":[\"mcp_server\",\"mcp_tool\"],\"plugins\":[\"mcp-servers\"]}]",
+            "index": "9",
+            "moved": "in",
+            "owner": "ai-platform",
+            "quadrant": "agentic",
+            "radar": "naira-demo",
+            "rationale": "Standard way to give agents tools; register servers so they show up in the catalog.",
+            "ring": "trial",
+            "title": "MCP tool servers"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/mistral-large",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/mistral-large",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"match\":\"mistral-large\",\"kinds\":[\"model\",\"inference_endpoint\"],\"plugins\":[\"litellm\"]}]",
+            "index": "4",
+            "moved": "none",
+            "owner": "ml-platform",
+            "quadrant": "models",
+            "radar": "naira-demo",
+            "rationale": "EU-hosted option for data-residency-sensitive workloads.",
+            "ring": "assess",
+            "title": "Mistral Large"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/naive-rag",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/naive-rag",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "index": "13",
+            "moved": "none",
+            "owner": "ai-board",
+            "quadrant": "knowledge",
+            "radar": "naira-demo",
+            "rationale": "Superseded by hybrid retrieval with reranking.",
+            "ring": "hold",
+            "title": "Naive RAG"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/openai-embeddings",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/openai-embeddings",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"match\":\"text-embedding-3\",\"kinds\":[\"model\"],\"plugins\":[\"litellm\"]}]",
+            "index": "7",
+            "moved": "none",
+            "owner": "ml-platform",
+            "quadrant": "models",
+            "radar": "naira-demo",
+            "rationale": "Default embedding model behind the LiteLLM gateway.",
+            "ring": "adopt",
+            "title": "OpenAI text-embedding-3"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/react-agents",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/react-agents",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "index": "10",
+            "moved": "none",
+            "owner": "ai-platform",
+            "quadrant": "agentic",
+            "radar": "naira-demo",
+            "rationale": "Well-understood reasoning-and-acting loop; the default for tool-using assistants.",
+            "ring": "adopt",
+            "title": "ReAct agents"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/reranking",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/reranking",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"match\":\"rerank\",\"kinds\":[\"model\"],\"plugins\":[\"bedrock\"]}]",
+            "index": "14",
+            "moved": "none",
+            "owner": "ai-platform",
+            "quadrant": "knowledge",
+            "radar": "naira-demo",
+            "rationale": "Cheap precision gain on top of retrieval; Bedrock offers managed rerankers.",
+            "ring": "trial",
+            "title": "Reranking"
+          }
+        }
+      ]
+    },
+    {
+      "name": "nodes/tech_radar_entry/naira-demo/titan-embeddings",
+      "kind": "tech_radar_entry",
+      "path": "naira-demo/titan-embeddings",
+      "pluginClaims": [
+        {
+          "plugin": "tech-radar",
+          "props": {
+            "catalog_refs": "[{\"match\":\"titan-embed-text-v2\",\"kinds\":[\"model\",\"inference_endpoint\"],\"plugins\":[\"bedrock\"]}]",
+            "index": "6",
+            "moved": "none",
+            "owner": "ml-platform",
+            "quadrant": "models",
+            "radar": "naira-demo",
+            "rationale": "In-account embeddings for retrieval; no data leaves the AWS account.",
+            "ring": "trial",
+            "title": "Titan Text Embeddings v2"
+          }
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "name": "relations/built_from/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fgit_repository%2Fgithub.com%2Fnaira-project%2Fnaira",
+      "kind": "built_from",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/git_repository/github.com/naira-project/naira",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/built_from/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fhandbook-demo-howto|nodes%2Fgit_repository%2Fgithub.com%2Fnaira-project%2Fnaira",
+      "kind": "built_from",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/handbook-demo-howto",
+      "toNode": "nodes/git_repository/github.com/naira-project/naira",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/built_from/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fportal|nodes%2Fgit_repository%2Fgithub.com%2Fnaira-project%2Fnaira",
+      "kind": "built_from",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/portal",
+      "toNode": "nodes/git_repository/github.com/naira-project/naira",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/built_from/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fui|nodes%2Fgit_repository%2Fgithub.com%2Fnaira-project%2Fnaira",
+      "kind": "built_from",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/ui",
+      "toNode": "nodes/git_repository/github.com/naira-project/naira",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/built_from/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fmcp%2Fmcp-mock|nodes%2Fgit_repository%2Fgithub.com%2Fnaira-project%2Ftest-dependencies",
+      "kind": "built_from",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/mcp/mcp-mock",
+      "toNode": "nodes/git_repository/github.com/naira-project/test-dependencies",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fmlflow",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/mlflow",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "PATH_PREFIX"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fopenmetadata",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/openmetadata",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "PATH_PREFIX"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fmcp%2Fmcp-mock",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/mcp/mcp-mock",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "MCP_ENDPOINTS"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fnaira-deps%2Fkeycloak",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-deps/keycloak",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "KEYCLOAK_BASE_URL"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-s3-all-in-one|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-s3-all-in-one",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-s3-all-in-one",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-s3-all-in-one",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "WEED_CLUSTER_SW_MASTER"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-web|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fclickhouse",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-web",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/clickhouse",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "CLICKHOUSE_MIGRATION_URL"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-web|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-s3-all-in-one",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-web",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-s3-all-in-one",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-web|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-valkey",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-web",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-valkey",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "REDIS_CONNECTION_STRING"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-web|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fpostgres",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-web",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/postgres",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "DATABASE_HOST"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-worker|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fclickhouse",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-worker",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/clickhouse",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "CLICKHOUSE_MIGRATION_URL"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-worker|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-s3-all-in-one",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-worker",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-s3-all-in-one",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-worker|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-valkey",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-worker",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-valkey",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "REDIS_CONNECTION_STRING"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Flangfuse-worker|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fpostgres",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/langfuse-worker",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/postgres",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "DATABASE_HOST"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fportal|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fportal",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/portal",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/portal",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "OIDC_CLIENT_ID_KEYCLOAK"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fportal|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fui",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/portal",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/ui",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "NAIRA_UI_BASE_URL"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fportal|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fnaira-deps%2Fkeycloak",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/portal",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-deps/keycloak",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "TOKEN_URL_KEYCLOAK"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fui|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/ui",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "CATALOG_UPSTREAM"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fui|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fprometheus-operated",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/ui",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/prometheus-operated",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "PROMETHEUS_UPSTREAM"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fnaira-demo-apps%2Fdoc-summarizer|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fnaira-demo-apps%2Fknowledge-api",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/doc-summarizer",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/knowledge-api",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "KNOWLEDGE_API_URL"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fnaira-demo-apps%2Fsupport-chatbot|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fnaira-demo-apps%2Fknowledge-api",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/support-chatbot",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/knowledge-api",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "KNOWLEDGE_API_URL"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/calls/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fnaira-deps%2Fkeycloak|nodes%2Fservice%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fnaira-deps%2Fkeycloak",
+      "kind": "calls",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-deps/keycloak",
+      "toNode": "nodes/service/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-deps/keycloak",
+      "pluginClaims": [
+        {
+          "plugin": "depl-calls-svc",
+          "props": {
+            "env": "KC_HOSTNAME"
+          }
+        }
+      ]
+    },
+    {
+      "name": "relations/deployed_from/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fmcp%2Fmcp-mock|nodes%2Fgit_repository%2Fgithub.com%2Fnaira-project%2Ftest-dependencies",
+      "kind": "deployed_from",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/mcp/mcp-mock",
+      "toNode": "nodes/git_repository/github.com/naira-project/test-dependencies",
+      "pluginClaims": [
+        {
+          "plugin": "fluxcd",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/derived_from/nodes%2Fdataset%2Fopenmetadata%2F18919a42-b201-49cc-8be8-d51d294f2255|nodes%2Fdataset%2Fopenmetadata%2F14c272c9-3873-4617-be59-f57eef7edd44",
+      "kind": "derived_from",
+      "fromNode": "nodes/dataset/openmetadata/18919a42-b201-49cc-8be8-d51d294f2255",
+      "toNode": "nodes/dataset/openmetadata/14c272c9-3873-4617-be59-f57eef7edd44",
+      "pluginClaims": [
+        {
+          "plugin": "openmetadata",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/derived_from/nodes%2Fdataset%2Fopenmetadata%2F18919a42-b201-49cc-8be8-d51d294f2255|nodes%2Fdataset%2Fopenmetadata%2F23feaf41-886f-4742-9a4f-d43cbfbc4c14",
+      "kind": "derived_from",
+      "fromNode": "nodes/dataset/openmetadata/18919a42-b201-49cc-8be8-d51d294f2255",
+      "toNode": "nodes/dataset/openmetadata/23feaf41-886f-4742-9a4f-d43cbfbc4c14",
+      "pluginClaims": [
+        {
+          "plugin": "openmetadata",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/derived_from/nodes%2Fdataset%2Fopenmetadata%2Fb0209217-46db-4b40-9e82-a54c4e4b714c|nodes%2Fdataset%2Fopenmetadata%2F23feaf41-886f-4742-9a4f-d43cbfbc4c14",
+      "kind": "derived_from",
+      "fromNode": "nodes/dataset/openmetadata/b0209217-46db-4b40-9e82-a54c4e4b714c",
+      "toNode": "nodes/dataset/openmetadata/23feaf41-886f-4742-9a4f-d43cbfbc4c14",
+      "pluginClaims": [
+        {
+          "plugin": "openmetadata",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/derived_from/nodes%2Fdataset%2Fopenmetadata%2Fb0209217-46db-4b40-9e82-a54c4e4b714c|nodes%2Fdataset%2Fopenmetadata%2F697813e4-9816-4930-ad47-a141e24a0006",
+      "kind": "derived_from",
+      "fromNode": "nodes/dataset/openmetadata/b0209217-46db-4b40-9e82-a54c4e4b714c",
+      "toNode": "nodes/dataset/openmetadata/697813e4-9816-4930-ad47-a141e24a0006",
+      "pluginClaims": [
+        {
+          "plugin": "openmetadata",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/describes/nodes%2FHelmChart.fluxcd%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fflux-system%2Fmcp-mock|nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fmcp%2Fmcp-mock",
+      "kind": "describes",
+      "fromNode": "nodes/HelmChart.fluxcd/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/mcp-mock",
+      "toNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/mcp/mcp-mock",
+      "pluginClaims": [
+        {
+          "plugin": "fluxcd",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/exposes/nodes%2Fmcp_server%2Fmcp%2Fknowledge-base|nodes%2Fmcp_tool%2Fmcp%2Fknowledge-base%2Fcreate_ticket",
+      "kind": "exposes",
+      "fromNode": "nodes/mcp_server/mcp/knowledge-base",
+      "toNode": "nodes/mcp_tool/mcp/knowledge-base/create_ticket",
+      "pluginClaims": [
+        {
+          "plugin": "mcp-servers",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/exposes/nodes%2Fmcp_server%2Fmcp%2Fknowledge-base|nodes%2Fmcp_tool%2Fmcp%2Fknowledge-base%2Fdelete_records",
+      "kind": "exposes",
+      "fromNode": "nodes/mcp_server/mcp/knowledge-base",
+      "toNode": "nodes/mcp_tool/mcp/knowledge-base/delete_records",
+      "pluginClaims": [
+        {
+          "plugin": "mcp-servers",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/exposes/nodes%2Fmcp_server%2Fmcp%2Fknowledge-base|nodes%2Fmcp_tool%2Fmcp%2Fknowledge-base%2Fsearch_documents",
+      "kind": "exposes",
+      "fromNode": "nodes/mcp_server/mcp/knowledge-base",
+      "toNode": "nodes/mcp_tool/mcp/knowledge-base/search_documents",
+      "pluginClaims": [
+        {
+          "plugin": "mcp-servers",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/exposes/nodes%2Fmcp_server%2Fmcp%2Fknowledge-base|nodes%2Fmcp_tool%2Fmcp%2Fknowledge-base%2Fsummarize_text",
+      "kind": "exposes",
+      "fromNode": "nodes/mcp_server/mcp/knowledge-base",
+      "toNode": "nodes/mcp_tool/mcp/knowledge-base/summarize_text",
+      "pluginClaims": [
+        {
+          "plugin": "mcp-servers",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/observed_by/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fescalation-agent|nodes%2Flangfuse_project%2Fnaira-demo%2Fescalation-agent",
+      "kind": "observed_by",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/escalation-agent",
+      "toNode": "nodes/langfuse_project/naira-demo/escalation-agent",
+      "pluginClaims": [
+        {
+          "plugin": "langfuse",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/observed_by/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Ftriage-agent|nodes%2Flangfuse_project%2Fnaira-demo%2Ftriage-agent",
+      "kind": "observed_by",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/triage-agent",
+      "toNode": "nodes/langfuse_project/naira-demo/triage-agent",
+      "pluginClaims": [
+        {
+          "plugin": "langfuse",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/owned_by/nodes%2Fgit_repository%2Fgithub.com%2Fnaira-project%2Fnaira|nodes%2Fowner%2Fgithub.com%2F@naira-project%2Fdev",
+      "kind": "owned_by",
+      "fromNode": "nodes/git_repository/github.com/naira-project/naira",
+      "toNode": "nodes/owner/github.com/@naira-project/dev",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/owned_by/nodes%2Fgit_repository%2Fgithub.com%2Fnaira-project%2Fnaira|nodes%2Fowner%2Fgithub.com%2F@naira-project%2Fmaintainer",
+      "kind": "owned_by",
+      "fromNode": "nodes/git_repository/github.com/naira-project/naira",
+      "toNode": "nodes/owner/github.com/@naira-project/maintainer",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/owned_by/nodes%2Fgit_repository%2Fgithub.com%2Fnaira-project%2Ftest-dependencies|nodes%2Fowner%2Fgithub.com%2F@naira-project%2Fdev",
+      "kind": "owned_by",
+      "fromNode": "nodes/git_repository/github.com/naira-project/test-dependencies",
+      "toNode": "nodes/owner/github.com/@naira-project/dev",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/owned_by/nodes%2Fgit_repository%2Fgithub.com%2Fnaira-project%2Ftest-dependencies|nodes%2Fowner%2Fgithub.com%2F@naira-project%2Fmaintainer",
+      "kind": "owned_by",
+      "fromNode": "nodes/git_repository/github.com/naira-project/test-dependencies",
+      "toNode": "nodes/owner/github.com/@naira-project/maintainer",
+      "pluginClaims": [
+        {
+          "plugin": "github",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/references/nodes%2FGitRepository.fluxcd%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fflux-system%2Ftest-dependencies|nodes%2Fgit_repository%2Fgithub.com%2Fnaira-project%2Ftest-dependencies",
+      "kind": "references",
+      "fromNode": "nodes/GitRepository.fluxcd/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/test-dependencies",
+      "toNode": "nodes/git_repository/github.com/naira-project/test-dependencies",
+      "pluginClaims": [
+        {
+          "plugin": "fluxcd",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/serves_model/nodes%2Finference_endpoint%2Flitellm%2Fclaude-5.5-haiku%2F4d2275fd8c4486f232e091a2d89eb78c3031225de607b7aeb7cf7e8a38eafcb9|nodes%2Fmodel%2Flitellm%2Fclaude-5.5-haiku",
+      "kind": "serves_model",
+      "fromNode": "nodes/inference_endpoint/litellm/claude-5.5-haiku/4d2275fd8c4486f232e091a2d89eb78c3031225de607b7aeb7cf7e8a38eafcb9",
+      "toNode": "nodes/model/litellm/claude-5.5-haiku",
+      "pluginClaims": [
+        {
+          "plugin": "litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/sourced_from/nodes%2FHelmChart.fluxcd%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fflux-system%2Fmcp-mock|nodes%2FGitRepository.fluxcd%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fflux-system%2Ftest-dependencies",
+      "kind": "sourced_from",
+      "fromNode": "nodes/HelmChart.fluxcd/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/mcp-mock",
+      "toNode": "nodes/GitRepository.fluxcd/bce2472c-fc0e-4c29-a8e8-3077b085c677/flux-system/test-dependencies",
+      "pluginClaims": [
+        {
+          "plugin": "fluxcd",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fauto-router-heuristic",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/auto-router-heuristic",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fauto-router-llm",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/auto-router-llm",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fclaude-4.5-haiku",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/claude-4.5-haiku",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fclaude-5-opus",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/claude-5-opus",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fclaude-5-sonnet",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/claude-5-sonnet",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fclaude-5.5-haiku",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/claude-5.5-haiku",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fclaude-5.5-opus",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/claude-5.5-opus",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fclaude-5.5-sonnet",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/claude-5.5-sonnet",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fclaude-haiku-4-5",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/claude-haiku-4-5",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fdeepseek-v4-flash-0731",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/deepseek-v4-flash-0731",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fdeepseek-v4.1-flash-1017",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/deepseek-v4.1-flash-1017",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgemini-3.1-flash-image",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gemini-3.1-flash-image",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgemini-3.1-pro",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gemini-3.1-pro",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgemini-3.8-flash",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gemini-3.8-flash",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgemini-4-argon",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gemini-4-argon",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgemini-4-carbon",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gemini-4-carbon",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgemini-4-hydrogen",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gemini-4-hydrogen",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgemini-4-neon",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gemini-4-neon",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgemini-omni-flash",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gemini-omni-flash",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fglm-5.3",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/glm-5.3",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fglm-5.3-flash",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/glm-5.3-flash",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgpt-5.6-terra",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gpt-5.6-terra",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgpt-6-astra",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gpt-6-astra",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgpt-6-luna",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gpt-6-luna",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgpt-6.1-sol",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gpt-6.1-sol",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgpt-6.1-terra",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gpt-6.1-terra",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgpt-6.2-astra",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gpt-6.2-astra",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgpt-6.2-sol",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gpt-6.2-sol",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgpt-image-2.5-flare",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gpt-image-2.5-flare",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fgpt-image-2.5-sunburst",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/gpt-image-2.5-sunburst",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fmistral-large-3",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/mistral-large-3",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fmistral-large-4",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/mistral-large-4",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fmistral-medium-3.5",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/mistral-medium-3.5",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fmistral-small-4",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/mistral-small-4",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Ftext-embedding-3-large",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/text-embedding-3-large",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Ftext-embedding-3-small",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/text-embedding-3-small",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fidp-system%2Fcatalog|nodes%2Fmodel%2Fliquidreply%2Fveo-3.1-generate-preview",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/idp-system/catalog",
+      "toNode": "nodes/model/liquidreply/veo-3.1-generate-preview",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fnaira-demo-apps%2Fdoc-summarizer|nodes%2Fmodel%2Fliquidreply%2Fclaude-5.5-haiku",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/doc-summarizer",
+      "toNode": "nodes/model/liquidreply/claude-5.5-haiku",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    },
+    {
+      "name": "relations/uses_model/nodes%2Fdeployment%2Fbce2472c-fc0e-4c29-a8e8-3077b085c677%2Fnaira-demo-apps%2Fsupport-chatbot|nodes%2Fmodel%2Fliquidreply%2Fclaude-5.5-haiku",
+      "kind": "uses_model",
+      "fromNode": "nodes/deployment/bce2472c-fc0e-4c29-a8e8-3077b085c677/naira-demo-apps/support-chatbot",
+      "toNode": "nodes/model/liquidreply/claude-5.5-haiku",
+      "pluginClaims": [
+        {
+          "plugin": "depl-uses-litellm",
+          "props": {}
+        }
+      ]
+    }
+  ]
+}

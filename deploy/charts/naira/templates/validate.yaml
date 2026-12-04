@@ -15,6 +15,14 @@ silently does nothing.
 {{- if and .Values.portal.oidc.secret.create (not .Values.portal.oidc.secret.value) }}
 {{- fail "portal.oidc.secret.create is true but portal.oidc.secret.value is empty" }}
 {{- end }}
+{{- with .Values.catalog.snapshot.configMap }}
+{{- if not $.Values.catalog.snapshot.key }}
+{{- fail "catalog.snapshot.key must not be empty when catalog.snapshot.configMap is set" }}
+{{- end }}
+{{- if gt (len (printf "catalog-snapshot-%s" $.Release.Name)) 63 }}
+{{- fail "catalog.snapshot.configMap: generated ConfigMap name exceeds 63 characters" }}
+{{- end }}
+{{- end }}
 {{- $ports := dict (toString .Values.catalog.port) "catalog" }}
 {{- range $name, $p := .Values.catalog.plugins }}
 {{- if $p.enabled }}

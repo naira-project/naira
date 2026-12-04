@@ -62,9 +62,19 @@ spec:
           {{- end }}
           volumeMounts:
             - {name: plugin-config, mountPath: /etc/catalog/plugins.yaml, subPath: plugins.yaml, readOnly: true}
+            {{- with .Values.catalog.snapshot.configMap }}
+            - name: catalog-snapshot
+              mountPath: /etc/catalog/snapshot.json
+              subPath: {{ $.Values.catalog.snapshot.key | quote }}
+              readOnly: true
+            {{- end }}
           env:
             - name: PORT
               value: {{ .Values.catalog.port | quote }}
+            {{- with .Values.catalog.snapshot.configMap }}
+            - name: CATALOG_SNAPSHOT_FILE
+              value: /etc/catalog/snapshot.json
+            {{- end }}
             - name: KEYCLOAK_BASE_URL
               value: {{ .Values.keycloak.baseUrl | quote }}
             - name: KEYCLOAK_REALM
@@ -89,6 +99,14 @@ spec:
       volumes:
         - name: plugin-config
           configMap: {name: catalog-plugin-config}
+        {{- with .Values.catalog.snapshot.configMap }}
+        - name: catalog-snapshot
+          configMap:
+            name: {{ . | quote }}
+            items:
+              - key: {{ $.Values.catalog.snapshot.key | quote }}
+                path: snapshot.json
+        {{- end }}
         {{- range $name, $p := .Values.catalog.plugins }}
         {{- if and $p.enabled $p.config }}
         - name: plugin-{{ $name }}-config
