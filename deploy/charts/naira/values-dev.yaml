@@ -103,6 +103,7 @@ catalog:
         REGIONS: "eu-central-1"    
 
 portal:
+  allowInsecureLocalhostCookies: true
   oidc:
     secret:
       create: true

@@ -314,6 +314,14 @@ UI_DEPLOY='select(.kind == "Deployment" and .metadata.name == "ui")'
 PORTAL='select(.kind == "Deployment" and .metadata.name == "portal") | .spec.template.spec.containers[0]'
 ui_env() { yq "$UI | .env[] | select(.name == \"$1\") | .value"; }
 
+check "portal cookies secure by default" \
+  "false" \
+  "$(render | yq "$PORTAL | .env[] | select(.name == \"ALLOW_INSECURE_LOCALHOST_COOKIES\") | .value")"
+check "portal local HTTP opt-in" \
+  "true" \
+  "$(render --set portal.allowInsecureLocalhostCookies=true \
+    | yq "$PORTAL | .env[] | select(.name == \"ALLOW_INSECURE_LOCALHOST_COOKIES\") | .value")"
+
 check "ui catalog upstream follows the release namespace" \
   "http://catalog.naira.svc.cluster.local:8090" \
   "$(render | ui_env CATALOG_UPSTREAM)"
@@ -481,6 +489,10 @@ RENDER=render_raw must_fail "bedrock on without a catalog Secret source" \
 
 # ── Dev values (kind) ────────────────────────────────────────────────────────
 DEV=(-f "$CHART/values-dev.yaml")
+
+check "dev: portal local HTTP cookies" \
+  "true" \
+  "$(render_raw "${DEV[@]}" | yq "$PORTAL | .env[] | select(.name == \"ALLOW_INSECURE_LOCALHOST_COOKIES\") | .value")"
 
 check "dev: local image names" \
   "naira-catalog:${APP_VERSION}" \
