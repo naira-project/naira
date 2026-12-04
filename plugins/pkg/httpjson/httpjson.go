@@ -67,6 +67,7 @@ type options struct {
 	headers         http.Header
 	acceptStatus    func(code int) bool
 	maxResponseBody int64
+	useNumber       bool
 }
 
 // Option can tweak the configuration of a [Do] call. See the With* functions
@@ -113,6 +114,14 @@ func WithAcceptStatus(accept func(code int) bool) Option {
 func WithMaxResponseBytes(n int64) Option {
 	return optionFunc(func(o *options) {
 		o.maxResponseBody = n
+	})
+}
+
+// WithUseNumber decodes JSON numbers in the response into interface{} values
+// as [json.Number] rather than float64. See [json.Decoder.UseNumber].
+func WithUseNumber() Option {
+	return optionFunc(func(o *options) {
+		o.useNumber = true
 	})
 }
 
@@ -187,7 +196,11 @@ func Do(ctx context.Context, client *http.Client, method, url string, payload, o
 		respBody = io.LimitReader(resp.Body, o.maxResponseBody)
 	}
 
-	if err := json.NewDecoder(respBody).Decode(out); err != nil {
+	decoder := json.NewDecoder(respBody)
+	if o.useNumber {
+		decoder.UseNumber()
+	}
+	if err := decoder.Decode(out); err != nil {
 		return fmt.Errorf("decoding response: %w", err)
 	}
 

@@ -1,0 +1,261 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var (
+	testFrom = time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
+	testTo   = time.Date(2026, 9, 24, 12, 0, 0, 0, time.UTC)
+)
+
+// capturingServer serves a fixed body and records the decoded query of every
+// request it receives.
+func capturingServer(t *testing.T, body string) (*httptest.Server, *[]metricsQuery) {
+	t.Helper()
+
+	var seen []metricsQuery
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var q metricsQuery
+		require.NoError(t, json.Unmarshal([]byte(r.URL.Query().Get("query")), &q))
+		seen = append(seen, q)
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+
+	return server, &seen
+}
+
+func testProject(host string) projectConfig {
+	return projectConfig{
+		ID:         "demo",
+		APIBaseURL: host,
+		UIBaseURL:  host,
+		ProjectID:  "cm0demo",
+		PublicKey:  "pk-lf-demo",
+		SecretKey:  "sk-lf-demo",
+		ScoreName:  "user_feedback",
+		window:     24 * time.Hour,
+	}
+}
+
+func TestFetchObservationsQuery(t *testing.T) {
+	tests := []struct {
+		name        string
+		traceName   string
+		wantFilters []filterSpec
+	}{
+		{
+			name:        "without trace name, no filters",
+			traceName:   "",
+			wantFilters: []filterSpec{},
+		},
+		{
+			name:      "with trace name, filters by it",
+			traceName: "triage-agent",
+			wantFilters: []filterSpec{{
+				Column:   "traceName",
+				Operator: "=",
+				Value:    "triage-agent",
+				Type:     "string",
+			}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server, queries := capturingServer(t, `{"data":[]}`)
+
+			_, err := newClient(time.Second).fetchObservations(t.Context(), testProject(server.URL), tt.traceName, testFrom, testTo)
+			require.NoError(t, err)
+
+			assert.Equal(t, []metricsQuery{{
+				View: "observations",
+				Metrics: []metricSpec{
+					{Measure: "totalCost", Aggregation: "sum"},
+					{Measure: "latency", Aggregation: "avg"},
+					{Measure: "count", Aggregation: "count"},
+				},
+				Dimensions:    []dimensionSpec{},
+				Filters:       tt.wantFilters,
+				FromTimestamp: "2026-09-23T12:00:00Z",
+				ToTimestamp:   "2026-09-24T12:00:00Z",
+			}}, *queries)
+		})
+	}
+}
+
+func TestFetchObservationsMetrics(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want observationMetrics
+	}{
+		{
+			name: "all values",
+			body: `{"data":[{"sum_totalCost":1.2345,"avg_latency":842.5,"count_count":15204}]}`,
+			want: observationMetrics{
+				TotalCost:  "1.2345",
+				AvgLatency: "842.5",
+				Count:      "15204",
+			},
+		},
+		{
+			name: "no rows gives empty values, not zero",
+			body: `{"data":[]}`,
+			want: observationMetrics{},
+		},
+		{
+			name: "null and missing keys give empty values",
+			body: `{"data":[{"sum_totalCost":null}]}`,
+			want: observationMetrics{},
+		},
+		{
+			name: "large count and small cost keep full precision",
+			body: `{"data":[{"sum_totalCost":0.000000123456789,"count_count":9007199254740993}]}`,
+			want: observationMetrics{
+				TotalCost: "0.000000123456789",
+				Count:     "9007199254740993",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server, _ := capturingServer(t, tt.body)
+
+			metrics, err := newClient(time.Second).fetchObservations(t.Context(), testProject(server.URL), "", testFrom, testTo)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, metrics)
+		})
+	}
+}
+
+func TestFetchScoresFiltersByScoreName(t *testing.T) {
+	server, queries := capturingServer(t, `{"data":[{"avg_value":0.82,"count_count":311}]}`)
+
+	metrics, err := newClient(time.Second).fetchScores(t.Context(), testProject(server.URL), "triage-agent", testFrom, testTo)
+	require.NoError(t, err)
+
+	assert.Equal(t, "user_feedback", metrics.Name)
+	assert.Equal(t, "0.82", metrics.Mean)
+	assert.Equal(t, "311", metrics.Count)
+
+	require.Len(t, *queries, 1)
+	query := (*queries)[0]
+	assert.Equal(t, "scores-numeric", query.View)
+	assert.Len(t, query.Filters, 2, "score queries with a trace name filter by it and by score name")
+	assert.Contains(t, query.Filters, filterSpec{
+		Column:   "name",
+		Operator: "=",
+		Value:    "user_feedback",
+		Type:     "string",
+	})
+}
+
+// The secret must travel in the Authorization header, never the URL, so it
+// stays out of access logs and proxy traces.
+func TestQueryAuthenticatesWithBasicAuthOnly(t *testing.T) {
+	var (
+		gotUser, gotPass string
+		gotOK            bool
+		gotRawQuery      string
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotUser, gotPass, gotOK = r.BasicAuth()
+		gotRawQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	t.Cleanup(server.Close)
+
+	_, err := newClient(time.Second).fetchObservations(t.Context(), testProject(server.URL), "", testFrom, testTo)
+	require.NoError(t, err)
+
+	assert.True(t, gotOK)
+	assert.Equal(t, "pk-lf-demo", gotUser)
+	assert.Equal(t, "sk-lf-demo", gotPass)
+	assert.NotContains(t, gotRawQuery, "sk-lf-demo")
+}
+
+func TestQueryReportsErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		wantErr string
+	}{
+		{
+			name:    "non-2xx status",
+			status:  http.StatusUnauthorized,
+			wantErr: "401",
+		},
+		{
+			name:    "malformed body",
+			status:  http.StatusOK,
+			body:    `{"data":`,
+			wantErr: "decoding response",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			t.Cleanup(server.Close)
+
+			_, err := newClient(time.Second).fetchObservations(t.Context(), testProject(server.URL), "", testFrom, testTo)
+			assert.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestTracesURL(t *testing.T) {
+	tests := []struct {
+		name      string
+		uiBaseURL string
+		want      string
+	}{
+		{
+			name:      "joins base URL and project",
+			uiBaseURL: "https://langfuse.example.com",
+			want:      "https://langfuse.example.com/project/cm0demo/traces",
+		},
+		{
+			name:      "keeps base path",
+			uiBaseURL: "https://example.com/langfuse",
+			want:      "https://example.com/langfuse/project/cm0demo/traces",
+		},
+		{
+			name:      "keeps base path with trailing slash",
+			uiBaseURL: "https://example.com/langfuse/",
+			want:      "https://example.com/langfuse/project/cm0demo/traces",
+		},
+		{
+			name:      "falls back to the bare route on an unparseable base URL",
+			uiBaseURL: "://nonsense",
+			want:      "/project/cm0demo/traces",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tracesURL(testProject(tt.uiBaseURL)))
+		})
+	}
+}
+
+func TestResultKeyMatchesAPINaming(t *testing.T) {
+	assert.Equal(t, "sum_totalCost", specTotalCost.resultKey())
+	assert.Equal(t, "avg_value", specScoreMean.resultKey())
+}
