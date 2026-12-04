@@ -88,6 +88,7 @@ flags() {
 }
 flags NO_PLUGINS
 flags LITELLM_ONLY litellm
+CATALOG_SECRET=(--set catalog.secret.existingSecret=catalog-secrets)
 
 # yq selectors for the objects the checks look at.
 CATALOG='select(.kind == "Deployment" and .metadata.name == "catalog") | .spec.template.spec'
@@ -159,59 +160,59 @@ flags OPENMETADATA_ONLY openmetadata
 
 check "sidecars are native sidecars" \
   "Always" \
-  "$(render "${LITELLM_ONLY[@]}" | yq ea "[$CATALOG | .initContainers[].restartPolicy] | unique | join(\",\")")"
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" | yq ea "[$CATALOG | .initContainers[].restartPolicy] | unique | join(\",\")")"
 check "sidecars are sorted by plugin name" \
   "plugin-litellm,plugin-mlflow" \
-  "$(render "${LITELLM_MLFLOW[@]}" | yq ea "[$CATALOG | .initContainers[].name] | join(\",\")")"
+  "$(render "${LITELLM_MLFLOW[@]}" "${CATALOG_SECRET[@]}" | yq ea "[$CATALOG | .initContainers[].name] | join(\",\")")"
 check "plugin image" \
   "ghcr.io/naira-project/naira-plugin-litellm:${APP_VERSION}" \
-  "$(render "${LITELLM_ONLY[@]}" | yq "$LITELLM_SIDECAR | .image")"
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" | yq "$LITELLM_SIDECAR | .image")"
 check "plugin PORT" \
   "50051" \
-  "$(render "${LITELLM_ONLY[@]}" | yq "$LITELLM_ENV | select(.name == \"PORT\") | .value")"
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" | yq "$LITELLM_ENV | select(.name == \"PORT\") | .value")"
 check "plugin PATH_PREFIX" \
   "litellm" \
-  "$(render "${LITELLM_ONLY[@]}" | yq "$LITELLM_ENV | select(.name == \"PATH_PREFIX\") | .value")"
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" | yq "$LITELLM_ENV | select(.name == \"PATH_PREFIX\") | .value")"
 check "plugin env default" \
   "http://litellm.naira-deps.svc.cluster.local:4000" \
-  "$(render "${LITELLM_ONLY[@]}" | yq "$LITELLM_ENV | select(.name == \"LITELLM_BASE_URL\") | .value")"
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" | yq "$LITELLM_ENV | select(.name == \"LITELLM_BASE_URL\") | .value")"
 check "plugin env override" \
   "http://litellm.run1.svc.cluster.local:4000" \
-  "$(render "${LITELLM_ONLY[@]}" \
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" \
       --set catalog.plugins.litellm.env.LITELLM_BASE_URL=http://litellm.run1.svc.cluster.local:4000 \
     | yq "$LITELLM_ENV | select(.name == \"LITELLM_BASE_URL\") | .value")"
 check "plugin secret env defaults to catalog-secrets" \
   "catalog-secrets/LITELLM_API_KEY" \
-  "$(render "${LITELLM_ONLY[@]}" \
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" \
     | yq "$LITELLM_ENV | select(.name == \"LITELLM_API_KEY\")
           | .valueFrom.secretKeyRef | .name + \"/\" + .key")"
 check "plugin resources default" \
   "128Mi" \
-  "$(render "${LITELLM_ONLY[@]}" | yq "$LITELLM_SIDECAR | .resources.limits.memory")"
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" | yq "$LITELLM_SIDECAR | .resources.limits.memory")"
 check "plugin resources override merges" \
   "256Mi 200m 50m" \
-  "$(render "${LITELLM_ONLY[@]}" --set catalog.plugins.litellm.resources.limits.memory=256Mi \
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" --set catalog.plugins.litellm.resources.limits.memory=256Mi \
     | yq "$LITELLM_SIDECAR | .resources
           | .limits.memory + \" \" + .limits.cpu + \" \" + .requests.cpu")"
 check "plugins.yaml entry" \
   "localhost:50051 0 0 * * *" \
-  "$(render "${LITELLM_ONLY[@]}" | yq "$PLUGINS_YAML" | yq '.plugins.litellm | .address + " " + .schedule')"
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" | yq "$PLUGINS_YAML" | yq '.plugins.litellm | .address + " " + .schedule')"
 check "plugins.yaml omits schedule when unset" \
   "null" \
-  "$(render "${OPENMETADATA_ONLY[@]}" | yq "$PLUGINS_YAML" | yq '.plugins.openmetadata.schedule')"
+  "$(render "${OPENMETADATA_ONLY[@]}" "${CATALOG_SECRET[@]}" | yq "$PLUGINS_YAML" | yq '.plugins.openmetadata.schedule')"
 check "disabled plugin: no sidecar" \
   "" \
-  "$(render "${LITELLM_ONLY[@]}" --set catalog.plugins.litellm.enabled=false | yq "$LITELLM_SIDECAR | .name")"
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" --set catalog.plugins.litellm.enabled=false | yq "$LITELLM_SIDECAR | .name")"
 check "disabled plugin: not in plugins.yaml" \
   "false" \
-  "$(render "${LITELLM_ONLY[@]}" --set catalog.plugins.litellm.enabled=false \
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" --set catalog.plugins.litellm.enabled=false \
     | yq "$PLUGINS_YAML" | yq '.plugins | has("litellm")')"
 check "plugins.yaml mounted" \
   "/etc/catalog/plugins.yaml" \
   "$(render \
     | yq "$CATALOG | .containers[0].volumeMounts[] | select(.name == \"plugin-config\") | .mountPath")"
 
-WITH_LITELLM=$(render "${LITELLM_ONLY[@]}" | yq "$CHECKSUM")
+WITH_LITELLM=$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" | yq "$CHECKSUM")
 WITHOUT_LITELLM=$(render "${NO_PLUGINS[@]}" | yq "$CHECKSUM")
 if [ "$WITH_LITELLM" != "$WITHOUT_LITELLM" ]; then checksum_changed=different; else checksum_changed=same; fi
 check "checksum changes with plugins" "different" "$checksum_changed"
@@ -299,7 +300,7 @@ check "catalog Secret when create=true" \
     | yq 'select(.kind == "Secret" and .metadata.name == "catalog-secrets") | .stringData.LITELLM_API_KEY')"
 check "existingSecret reaches plugin env" \
   "ext" \
-  "$(render "${LITELLM_ONLY[@]}" --set catalog.secret.existingSecret=ext \
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" --set catalog.secret.existingSecret=ext \
     | yq "$LITELLM_ENV | select(.name == \"LITELLM_API_KEY\") | .valueFrom.secretKeyRef.name")"
 check "portal Secret when create=true" \
   "s3" \
@@ -391,7 +392,7 @@ must_fail "plugin port equal to the catalog port" \
   "${MLFLOW_ONLY[@]}" --set catalog.plugins.mlflow.port=8090
 check "disabled plugin may share a port" \
   "ok" \
-  "$(render "${LITELLM_ONLY[@]}" --set catalog.plugins.mlflow.port=50051 >/dev/null && echo ok)"
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" --set catalog.plugins.mlflow.port=50051 >/dev/null && echo ok)"
 must_fail "catalog secret: existing and create" \
   "catalog.secret: set existingSecret or create, not both" \
   --set catalog.secret.existingSecret=x --set catalog.secret.create=true
@@ -445,15 +446,15 @@ GITHUB_SIDECAR="$CATALOG | .initContainers[] | select(.name == \"plugin-github\"
 
 check "github token from the catalog Secret" \
   "catalog-secrets/GITHUB_TOKEN" \
-  "$(render "${GITHUB[@]}" \
+  "$(render "${GITHUB[@]}" "${CATALOG_SECRET[@]}" \
     | yq "$GITHUB_SIDECAR | .env[] | select(.name == \"GITHUB_TOKEN\")
           | .valueFrom.secretKeyRef | .name + \"/\" + .key")"
 check "github registered in plugins.yaml" \
   "localhost:50059" \
-  "$(render "${GITHUB[@]}" | yq "$PLUGINS_YAML" | yq '.plugins.github.address')"
+  "$(render "${GITHUB[@]}" "${CATALOG_SECRET[@]}" | yq "$PLUGINS_YAML" | yq '.plugins.github.address')"
 check "github RBAC when enabled" \
   "t-plugin-github" \
-  "$(render "${GITHUB[@]}" \
+  "$(render "${GITHUB[@]}" "${CATALOG_SECRET[@]}" \
     | yq 'select(.kind == "ClusterRole" and .metadata.name == "t-plugin-github") | .metadata.name')"
 RENDER=render_raw must_fail "github on without a catalog Secret source" \
   "catalog.plugins.github reads GITHUB_TOKEN from the catalog Secret" \
@@ -464,15 +465,15 @@ BEDROCK_SIDECAR="$CATALOG | .initContainers[] | select(.name == \"plugin-bedrock
 
 check "bedrock AWS credentials from the catalog Secret" \
   "catalog-secrets/BEDROCK_AWS_ACCESS_KEY_ID catalog-secrets/BEDROCK_AWS_SECRET_ACCESS_KEY" \
-  "$(render "${BEDROCK[@]}" \
+  "$(render "${BEDROCK[@]}" "${CATALOG_SECRET[@]}" \
     | yq "$BEDROCK_SIDECAR | .env[] | select(.name == \"AWS_ACCESS_KEY_ID\" or .name == \"AWS_SECRET_ACCESS_KEY\")
           | .valueFrom.secretKeyRef | .name + \"/\" + .key" | paste -sd' ' -)"
 check "bedrock registered in plugins.yaml" \
   "localhost:50060" \
-  "$(render "${BEDROCK[@]}" | yq "$PLUGINS_YAML" | yq '.plugins.bedrock.address')"
+  "$(render "${BEDROCK[@]}" "${CATALOG_SECRET[@]}" | yq "$PLUGINS_YAML" | yq '.plugins.bedrock.address')"
 check "bedrock needs no RBAC" \
   "" \
-  "$(render "${BEDROCK[@]}" \
+  "$(render "${BEDROCK[@]}" "${CATALOG_SECRET[@]}" \
     | yq 'select(.kind == "ClusterRole" and .metadata.name == "t-plugin-bedrock") | .metadata.name')"
 RENDER=render_raw must_fail "bedrock on without a catalog Secret source" \
   "catalog.plugins.bedrock reads AWS_ACCESS_KEY_ID from the catalog Secret" \
@@ -527,12 +528,12 @@ check "catalog runs as the distroless uid" \
           | (.runAsUser | tostring) + \" \" + (.runAsNonRoot | tostring)")"
 check "sidecar security context defaults" \
   "false ALL RuntimeDefault" \
-  "$(render "${LITELLM_ONLY[@]}" \
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" \
     | yq "$LITELLM_SIDECAR | .securityContext
           | (.allowPrivilegeEscalation | tostring) + \" \" + .capabilities.drop[0] + \" \" + .seccompProfile.type")"
 check "plugin securityContext merges over defaults" \
   "true true" \
-  "$(render "${LITELLM_ONLY[@]}" --set catalog.plugins.litellm.securityContext.readOnlyRootFilesystem=true \
+  "$(render "${LITELLM_ONLY[@]}" "${CATALOG_SECRET[@]}" --set catalog.plugins.litellm.securityContext.readOnlyRootFilesystem=true \
     | yq "$LITELLM_SIDECAR | .securityContext
           | (.readOnlyRootFilesystem | tostring) + \" \" + (.runAsNonRoot | tostring)")"
 check "catalog startup probe" \
