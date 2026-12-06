@@ -34,6 +34,8 @@
 .fd-shellbar.fd-shellbar {
   padding: 4px 20px;
   border-radius: 8px 8px 0 0;
+  box-shadow: none;
+  border-bottom: 1px solid #f5f7fa;
 }
 
 /* Sign-in / profile icon in the top bar. */
