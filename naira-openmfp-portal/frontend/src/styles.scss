@@ -64,6 +64,11 @@
   }
 }
 
+/* The fold toggle at the bottom of the sidebar replaces the burger menu. */
+.fd-shellbar .lui-burger {
+  display: none;
+}
+
 .fd-navigation__container--top {
   padding-inline: 0;
 }
