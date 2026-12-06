@@ -8,6 +8,12 @@
   --luigi__left-sidenav--width: clamp(220px, 18vw, 320px);
 }
 
+/* Luigi's layout is absolutely positioned without offsets, so the browser's
+   default body margin would shift it away from the window edges. */
+body {
+  margin: 0;
+}
+
 /* Leave the collapsed (snapped) sidebar to Luigi's own sizing. */
 .fd-tool-layout__navigation-container:not(:has(.fd-navigation--snapped)) {
   width: var(--luigi__left-sidenav--width);
