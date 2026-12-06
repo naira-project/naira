@@ -4,6 +4,7 @@
 @import '@fontsource/inter/800.css';
 
 :root {
+  --sapToolHeader_Border_Radius: 0;
   --luigi__left-sidenav--width: clamp(220px, 18vw, 320px);
 }
 
@@ -33,7 +34,7 @@
 /*Doubled class beats Luigi's .fd-shellbar and responsive-padding rules. */
 .fd-shellbar.fd-shellbar {
   padding: 4px 20px;
-  border-radius: 8px 8px 0 0;
+  border-radius: 0;
   box-shadow: none;
   border-bottom: 1px solid #f5f7fa;
 }
