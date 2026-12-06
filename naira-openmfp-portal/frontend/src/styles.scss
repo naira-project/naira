@@ -17,6 +17,19 @@
   display: none;
 }
 
+/* Header and sidebar are flush with the window and each other: drop the
+   tool layout's outer padding and the row gap below the header. The column
+   gap between sidebar and content stays. */
+.btp-layout .fd-tool-layout.fd-tool-layout {
+  padding: 0;
+  row-gap: 0;
+}
+
+/* Only the content keeps the 10px gap under the header. */
+.fd-tool-layout .lui-main-content .iframeContainer.iframeContainer {
+  top: 10px;
+}
+
 /*Doubled class beats Luigi's .fd-shellbar and responsive-padding rules. */
 .fd-shellbar.fd-shellbar {
   padding: 4px 20px;
