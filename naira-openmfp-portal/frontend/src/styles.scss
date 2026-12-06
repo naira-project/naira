@@ -293,6 +293,34 @@
   }
 }
 
+/* Replace Luigi's font-glyph fold toggle with the Naira double chevron.
+   The icon points left to fold and is flipped when collapsed. */
+.fd-navigation .lui-side-nav__footer--icon::before {
+  content: none;
+}
+
+.fd-navigation i.lui-side-nav__footer--icon,
+.fd-navigation .lui-semi-btn .lui-side-nav__footer--icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: url('/assets/icons/fold.svg') center / contain no-repeat;
+}
+
+.fd-navigation i.lui-side-nav__footer--icon {
+  margin: 8px 20px;
+}
+
+.fd-navigation--snapped .lui-side-nav__footer--icon {
+  transform: scaleX(-1);
+}
+
+.fd-navigation .lui-side-nav__footer .lui-semi-btn {
+  width: auto;
+  padding-inline: 20px;
+}
+
 .fd-navigation.fd-navigation--vertical:not(.fd-navigation--snapped) {
   width: var(--luigi__left-sidenav--width);
   background: #fff;
