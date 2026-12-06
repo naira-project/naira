@@ -100,6 +100,12 @@
   --fdNavigation_Item_Spacing: 0;
 }
 
+/* A list item is a flex column gapped by the inherited spacing, which put 10px
+   between a group title and its entries. */
+.fd-navigation__list > .fd-navigation__list-item {
+  --fdNavigation_Item_Spacing: 0;
+}
+
 .fd-navigation:not(.fd-navigation--snapped)
   .fd-navigation__list-item.lui-nav-entry:has(
     .fd-navigation__link[data-testid='coming-soon_morecomingsoon']
