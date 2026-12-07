@@ -6,6 +6,8 @@
 :root {
   --sapToolHeader_Border_Radius: 0;
   --luigi__left-sidenav--width: clamp(220px, 18vw, 320px);
+  --naira-nav-row-height: 44px;
+  --naira-nav-divider-width: 1px;
 }
 
 /* Luigi's layout is absolutely positioned without offsets, so the browser's
@@ -32,12 +34,13 @@ body {
   row-gap: 0;
 }
 
-/* Only the content keeps the 10px gap under the header. */
+/* Doubled classes (here and on .fd-shellbar) raise specificity to beat
+   Luigi's own rules without !important.
+   Only the content keeps the 10px gap under the header. */
 .fd-tool-layout .lui-main-content .iframeContainer.iframeContainer {
   top: 10px;
 }
 
-/*Doubled class beats Luigi's .fd-shellbar and responsive-padding rules. */
 .fd-shellbar.fd-shellbar {
   padding: 4px 20px;
   border-radius: 0;
@@ -143,7 +146,7 @@ body {
 
   .fd-navigation__container--top
     > .fd-navigation__list
-    > .lui-nav-entry:nth-child(2) {
+    > .lui-nav-entry:has(.fd-navigation__link[data-testid='plugins_plugins']) {
     border-top: 0;
   }
 }
@@ -153,10 +156,8 @@ body {
 .fd-navigation__item--group {
   display: flex;
   width: 100%;
-  /* Figma exports 151.167px right padding; it is the frame's fill width. */
   box-sizing: border-box;
-  /* 44px row plus the 1px divider. */
-  height: 45px;
+  height: calc(var(--naira-nav-row-height) + var(--naira-nav-divider-width));
   min-height: 0;
   flex-shrink: 0;
   padding: 10px 10px 10px 20px;
@@ -191,15 +192,15 @@ body {
 .fd-navigation__item--group,
 .fd-navigation__container--top
   > .fd-navigation__list
-  > .lui-nav-entry:nth-child(2) {
-  border-top: 1px solid rgba(195, 191, 191, 0.22);
+  > .lui-nav-entry:has(.fd-navigation__link[data-testid='plugins_plugins']) {
+  border-top: var(--naira-nav-divider-width) solid rgba(195, 191, 191, 0.22);
 }
 
 .fd-navigation__list-item.lui-nav-entry {
   display: flex;
   flex-direction: row;
   width: 100%;
-  height: 44px;
+  height: var(--naira-nav-row-height);
   /* The list is height: 100% and would squeeze rows when the sidebar is short. */
   flex-shrink: 0;
   padding: 0;
@@ -308,12 +309,12 @@ body {
   outline: none;
 }
 
-/* Plugins carries the divider above it: 44px row plus the 1px border. */
+/* Plugins carries the divider above it, so it adds the border to the row. */
 .fd-navigation:not(.fd-navigation--snapped)
   .fd-navigation__container--top
   > .fd-navigation__list
-  > .lui-nav-entry:nth-child(2) {
-  height: 45px;
+  > .lui-nav-entry:has(.fd-navigation__link[data-testid='plugins_plugins']) {
+  height: calc(var(--naira-nav-row-height) + var(--naira-nav-divider-width));
 }
 
 /* Collapsed sidebar: icons only, centered, compact rows. */

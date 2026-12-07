@@ -30,6 +30,8 @@ export function mountFoldToggle(): void {
     }
   };
 
+  // Luigi may replace the container itself, so the observer has to watch from
+  // the body. ensureMounted is a cheap query and compare.
   new MutationObserver(ensureMounted).observe(document.body, { childList: true, subtree: true });
   ensureMounted();
 }
