@@ -53,8 +53,9 @@ catalog:
   # NetworkPolicy ingress rules) for other callers. Egress is not restricted.
   networkPolicy: {enabled: false, extraIngress: []}
 
-  # Secret `catalog-secrets` (or existingSecret) holding LITELLM_API_KEY and
-  # OPENMETADATA_ADMIN_PASSWORD. Supplied by the operator; create is for kind.
+  # Secret `catalog-secrets` (or existingSecret). Needed only when an enabled
+  # plugin reads keys from it (e.g. LITELLM_API_KEY, OPENMETADATA_ADMIN_PASSWORD,
+  # GITHUB_TOKEN, BEDROCK_AWS_*). Supplied by the operator; create is for kind.
   secret:
     existingSecret: ""
     create: false
@@ -99,7 +100,8 @@ catalog:
   #   config      {mountPath, existingConfigMap | data}: files mounted as a directory
   plugins:
     litellm:
-      enabled: true
+      # Off by default: requires a catalog Secret containing LITELLM_API_KEY.
+      enabled: false
       image: {repository: naira-plugin-litellm, tag: ""}
       port: 50051
       schedule: "0 0 * * *"
@@ -173,7 +175,8 @@ catalog:
             verbs: ["get", "list"]
 
     openmetadata:
-      enabled: true
+      # Off by default: requires a catalog Secret containing OPENMETADATA_ADMIN_PASSWORD.
+      enabled: false
       image: {repository: naira-plugin-openmetadata, tag: ""}
       port: 50056
       pathPrefix: openmetadata
@@ -222,7 +225,9 @@ catalog:
     bedrock:
       # Off by default: AWS credentials are required. Add them to the catalog
       # Secret (keys BEDROCK_AWS_ACCESS_KEY_ID and
-      # BEDROCK_AWS_SECRET_ACCESS_KEY) before enabling.
+      # BEDROCK_AWS_SECRET_ACCESS_KEY) before enabling. The IAM user needs
+      # bedrock:ListFoundationModels, cloudwatch:ListMetrics and
+      # cloudwatch:GetMetricData.
       enabled: false
       image: {repository: naira-plugin-bedrock, tag: ""}
       port: 50060
@@ -311,6 +316,8 @@ portal:
     allowPrivilegeEscalation: false
     seccompProfile: {type: RuntimeDefault}
   startupProbe: {periodSeconds: 2, failureThreshold: 30}
+  # Local HTTP only; see naira-openmfp-portal/README.md#session-cookies.
+  allowInsecureLocalhostCookies: false
 
 # PostgreSQL: the cloudpirates/postgres subchart. For an external server set
 # enabled=false and database.host.
