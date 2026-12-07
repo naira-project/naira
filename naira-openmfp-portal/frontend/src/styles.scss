@@ -95,28 +95,33 @@ body {
   padding-inline: 0;
 }
 
+.fd-navigation:not(.fd-navigation--snapped) .fd-navigation__container--top {
+  padding-top: 10px;
+}
+
 .fd-navigation__list {
-  --fdNavigation_Item_Spacing: 10px;
+  /* Figma rows (10px padding + 24px line) are stacked without gaps. */
+  --fdNavigation_Item_Spacing: 0;
   /* Fundamental Styles clamps the icon box (min/max width and height) to this. */
   --fdNavigation_Link_Icon_Size: 24px;
 }
 
-/* Items inside a group sit flush. */
-.fd-navigation__list .fd-navigation__list {
+/* A list item is a flex column gapped by the inherited spacing. */
+.fd-navigation__list > .fd-navigation__list-item {
   --fdNavigation_Item_Spacing: 0;
 }
 
-/* A list item is a flex column gapped by the inherited spacing, which put 10px
-   between a group title and its entries. */
-.fd-navigation__list > .fd-navigation__list-item {
-  --fdNavigation_Item_Spacing: 0;
+/* Luigi ends the list with a spacer. Keep a minimum gap above the fold
+   footer even when the sidebar is taller than the window and scrolls. */
+.fd-navigation__list > .lui-spacer {
+  min-height: 48px;
 }
 
 .fd-navigation:not(.fd-navigation--snapped)
   .fd-navigation__list-item.lui-nav-entry:has(
     .fd-navigation__link[data-testid='coming-soon_morecomingsoon']
   ) {
-  margin-top: 10px;
+  margin-top: 0;
 }
 
 /* Collapsed: groups are hidden, so drop the 10px separator they leave behind
@@ -149,10 +154,20 @@ body {
   display: flex;
   width: 100%;
   /* Figma exports 151.167px right padding; it is the frame's fill width. */
-  padding: 13px 10px 13px 20.833px;
+  box-sizing: border-box;
+  /* 44px row plus the 1px divider. */
+  height: 45px;
+  min-height: 0;
+  flex-shrink: 0;
+  padding: 10px 10px 10px 20px;
   align-items: center;
 
   .fd-navigation__link {
+    /* Fundamental's link min-height (line height token) would inflate the
+       title; the row is 10px padding + one 24px line. */
+    height: 24px;
+    min-height: 0;
+    padding-block: 0;
     padding-inline: 0;
     pointer-events: none;
     cursor: default;
@@ -184,7 +199,9 @@ body {
   display: flex;
   flex-direction: row;
   width: 100%;
-  height: 36px;
+  height: 44px;
+  /* The list is height: 100% and would squeeze rows when the sidebar is short. */
+  flex-shrink: 0;
   padding: 0;
   align-items: center;
   gap: 10px;
@@ -291,7 +308,19 @@ body {
   outline: none;
 }
 
-/* Collapsed sidebar: icons only, centered. */
+/* Plugins carries the divider above it: 44px row plus the 1px border. */
+.fd-navigation:not(.fd-navigation--snapped)
+  .fd-navigation__container--top
+  > .fd-navigation__list
+  > .lui-nav-entry:nth-child(2) {
+  height: 45px;
+}
+
+/* Collapsed sidebar: icons only, centered, compact rows. */
+.fd-navigation--snapped .fd-navigation__list-item.lui-nav-entry {
+  height: 36px;
+}
+
 .fd-navigation--snapped .fd-navigation__list-item.lui-nav-entry .fd-navigation__link {
   padding-inline: 0;
   justify-content: center;
@@ -338,15 +367,15 @@ body {
   box-sizing: border-box;
   flex: none;
   width: 100%;
-  height: 38px;
-  padding-top: 10px;
+  height: 51px;
   background: #fff;
+  border-top: 1px solid var(--Inactive-Gray, #f5f7fa);
   border-right: 1px solid var(--Inactive-Gray, #f5f7fa);
 }
 
 .naira-fold-toggle {
   position: absolute;
-  top: 0.5px;
+  top: 13.5px;
   right: 10px;
   width: 24px;
   height: 24px;
@@ -354,6 +383,11 @@ body {
   border: 0;
   background: url('/assets/icons/fold.svg') center / contain no-repeat;
   cursor: pointer;
+}
+
+.naira-fold-toggle:hover,
+.naira-fold-toggle:focus-visible {
+  background-image: url('/assets/icons/fold-hover.svg');
 }
 
 body.semiCollapsed .naira-fold-toggle {
