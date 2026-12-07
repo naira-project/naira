@@ -361,8 +361,12 @@ body.semiCollapsed .naira-fold-toggle {
   transform: scaleX(-1);
 }
 
+/* Luigi's own min-width (16rem) is wider than the sidebar container and would
+   paint the nav over the content, so the nav is tied to its container. */
 .fd-navigation.fd-navigation--vertical:not(.fd-navigation--snapped) {
-  width: var(--luigi__left-sidenav--width);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   background: #fff;
   box-shadow: var(--sds-size-depth-0, 0) var(--sds-size-depth-025, 2px)
     var(--sds-size-depth-100, 8px) var(--sds-size-depth-0, 0)
