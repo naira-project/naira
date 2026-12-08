@@ -2,8 +2,8 @@ import endpointsIcon from '../assets/widget-endpoints-icon.svg';
 import mcpIcon from '../assets/widget-mcp-icon.svg';
 import modelsIcon from '../assets/widget-models-icon.svg';
 import softwareIcon from '../assets/widget-software-icon.svg';
-import trendUpWide from '../assets/widget-trend-up-wide.svg';
 import trendUp from '../assets/widget-trend-up.svg';
+import trendUpWide from '../assets/widget-trend-up-wide.svg';
 
 /**
  * Catalog viewpoints — each maps a URL path segment (matching the portal's

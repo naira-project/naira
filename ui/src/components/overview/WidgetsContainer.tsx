@@ -51,9 +51,7 @@ export function WidgetsContainer() {
               <div className="flex h-4 w-full items-center gap-2.5 text-xs leading-6">
                 <div className="flex h-full shrink-0 items-center">
                   <img src={widget.trendIcon} alt="" className="max-w-none" />
-                  <span className="text-center font-semibold text-herbal-green">
-                    {stats.trend}
-                  </span>
+                  <span className="text-center font-semibold text-herbal-green">{stats.trend}</span>
                 </div>
                 <span className="min-w-px flex-1 font-medium text-l-gray">vs. last 7 days</span>
               </div>
