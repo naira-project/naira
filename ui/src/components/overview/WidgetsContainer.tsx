@@ -1,7 +1,7 @@
-import { Link } from 'react-router';
 import arrowRight from '../../assets/widget-arrow-right.svg';
-import { CATALOG_VIEWPOINTS, type CatalogViewpoint } from '../../config/viewpoints';
 import { Card } from '../ui/card';
+import { CATALOG_VIEWPOINTS, type CatalogViewpoint } from '../../config/viewpoints';
+import { Link } from 'react-router';
 
 interface WidgetStats {
   count: number;
