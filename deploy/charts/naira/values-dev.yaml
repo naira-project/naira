@@ -97,6 +97,8 @@ catalog:
                 owner: ai-board
                 rationale: >
                   Superseded by hybrid retrieval; migrate existing pipelines.
+    openai-api-models:
+      enabled: true
     bedrock:
       enabled: false
       env:

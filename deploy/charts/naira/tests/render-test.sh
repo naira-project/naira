@@ -497,13 +497,19 @@ check "dev: portal local HTTP cookies" \
 check "dev: local image names" \
   "naira-catalog:${APP_VERSION}" \
   "$(render_raw "${DEV[@]}" | yq "$CATALOG | .containers[0].image")"
-check "dev: sidecars (LiteLLM and tech-radar on, OpenMetadata off)" \
-  "plugin-depl-calls-svc,plugin-depl-uses-litellm,plugin-fluxcd,plugin-litellm,plugin-mcp-servers,plugin-mlflow,plugin-tech-radar" \
+check "dev: sidecars (LiteLLM, OpenAI API models and tech-radar on, OpenMetadata off)" \
+  "plugin-depl-calls-svc,plugin-depl-uses-litellm,plugin-fluxcd,plugin-litellm,plugin-mcp-servers,plugin-mlflow,plugin-openai-api-models,plugin-tech-radar" \
   "$(render_raw "${DEV[@]}" | yq ea "[$CATALOG | .initContainers[].name] | join(\",\")")"
 check "dev: catalog Secret matches test-dependencies master key" \
   "sk-local-litellm" \
   "$(render_raw "${DEV[@]}" \
     | yq 'select(.kind == "Secret" and .metadata.name == "catalog-secrets") | .stringData.LITELLM_API_KEY')"
+check "dev: OpenAI API models uses LiteLLM endpoint" \
+  "http://litellm.naira-deps.svc.cluster.local:4000" \
+  "$(render_raw "${DEV[@]}" | yq 'select(.kind == "Deployment" and .metadata.name == "catalog") | .spec.template.spec.initContainers[] | select(.name == "plugin-openai-api-models") | .env[] | select(.name == "OPENAI_API_MODELS_BASE_URL") | .value')"
+check "dev: OpenAI API models uses catalog LiteLLM Secret" \
+  "catalog-secrets/LITELLM_API_KEY" \
+  "$(render_raw "${DEV[@]}" | yq 'select(.kind == "Deployment" and .metadata.name == "catalog") | .spec.template.spec.initContainers[] | select(.name == "plugin-openai-api-models") | .env[] | select(.name == "OPENAI_API_MODELS_API_KEY") | .valueFrom.secretKeyRef | .name + "/" + .key')"
 check "dev: portal Secret" \
   "naira-local-dev-secret" \
   "$(render_raw "${DEV[@]}" \
