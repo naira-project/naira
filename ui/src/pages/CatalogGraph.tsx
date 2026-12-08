@@ -29,6 +29,7 @@ import {
   type CatalogGraphRoot,
   useCatalogGraph,
 } from '../hooks/useCatalogGraph';
+import { sortGraphColumnNodes } from '../lib/catalogGraphLayout';
 
 // TODO: how to make in a way that is not hardcoded?
 const typePalette: Record<string, { fill: string; stroke: string }> = {
@@ -147,12 +148,7 @@ function layoutNodes(nodes: CatalogGraphNode[], onFocus: (node: CatalogGraphNode
   Array.from(grouped.entries())
     .sort(([leftDepth], [rightDepth]) => leftDepth - rightDepth)
     .forEach(([depth, groupNodes]) => {
-      const orderedNodes = [...groupNodes].sort((left, right) => {
-        if (left.kind === right.kind) {
-          return left.path.localeCompare(right.path);
-        }
-        return left.kind.localeCompare(right.kind);
-      });
+      const orderedNodes = sortGraphColumnNodes(groupNodes);
 
       // Centring the column keeps neighbours roughly level with each other
       const columnOffset = ((orderedNodes.length - 1) * ROW_SPACING) / 2;
