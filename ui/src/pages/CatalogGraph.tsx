@@ -32,11 +32,16 @@ import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import {
-  type CatalogGraphEdge,
   type CatalogGraphNode,
   type CatalogGraphRoot,
   useCatalogGraph,
 } from '../hooks/useCatalogGraph';
+import {
+  buildDisplayEdges,
+  buildGraphGroups,
+  type DisplayEdge,
+  type GraphGroup,
+} from '../lib/catalogGraphGroups';
 
 // TODO: how to make in a way that is not hardcoded?
 const typePalette: Record<string, { fill: string; stroke: string }> = {
@@ -57,134 +62,10 @@ const COLUMN_SPACING = 300;
 /** Vertical distance between two nodes of the same depth column. */
 const ROW_SPACING = 150;
 
-type GraphGroup = {
-  id: string;
-  kind: string;
-  direction: 'incoming' | 'outgoing';
-  fixedNode: string;
-  memberKind: string;
-  members: CatalogGraphNode[];
-  relations: CatalogGraphEdge[];
-  depth: number;
-};
-
-type DisplayEdge = {
-  id: string;
-  edge: CatalogGraphEdge;
-  fromNode: string;
-  toNode: string;
-  label: string;
-};
+type Point = { x: number; y: number };
 
 function graphNodeId(node: CatalogGraphNode) {
   return node.name;
-}
-
-function buildGraphGroups(nodes: CatalogGraphNode[], edges: CatalogGraphEdge[]): GraphGroup[] {
-  const nodeById = new Map(nodes.map((node) => [graphNodeId(node), node]));
-  const candidates = new Map<string, CatalogGraphEdge[]>();
-
-  for (const edge of edges) {
-    const fixedNode = edge.direction === 'outgoing' ? edge.fromNode : edge.toNode;
-    const memberId = edge.direction === 'outgoing' ? edge.toNode : edge.fromNode;
-    const member = nodeById.get(memberId);
-    if (!member || member.isRoot) continue;
-
-    const key = JSON.stringify([edge.direction, fixedNode, edge.kind, member.kind]);
-    candidates.set(key, [...(candidates.get(key) ?? []), edge]);
-  }
-
-  const groups = Array.from(candidates.entries())
-    .map(([key, relations]) => {
-      const first = relations[0];
-      const fixedNode = first.direction === 'outgoing' ? first.fromNode : first.toNode;
-      const members = relations
-        .map((edge) => nodeById.get(edge.direction === 'outgoing' ? edge.toNode : edge.fromNode))
-        .filter((node): node is CatalogGraphNode => node !== undefined)
-        .sort((left, right) => left.label.localeCompare(right.label));
-
-      return {
-        id: `group:${encodeURIComponent(key)}`,
-        kind: first.kind,
-        direction: first.direction,
-        fixedNode,
-        memberKind: members[0]?.kind ?? '',
-        members,
-        relations,
-        depth: members[0]?.depth ?? 0,
-      };
-    })
-    .filter((group) => group.members.length >= 5)
-    .sort(
-      (left, right) =>
-        right.members.length - left.members.length ||
-        left.kind.localeCompare(right.kind) ||
-        left.fixedNode.localeCompare(right.fixedNode),
-    );
-
-  const claimedMembers = new Set<string>();
-  const nonOverlappingGroups: GraphGroup[] = [];
-  for (const group of groups) {
-    if (group.members.some((member) => claimedMembers.has(member.name))) continue;
-    for (const member of group.members) claimedMembers.add(member.name);
-    nonOverlappingGroups.push(group);
-  }
-  return nonOverlappingGroups;
-}
-
-function buildDisplayEdges(
-  edges: CatalogGraphEdge[],
-  groups: GraphGroup[],
-  expandedGroupIds: Set<string>,
-): DisplayEdge[] {
-  const collapsedGroups = groups.filter((group) => !expandedGroupIds.has(group.id));
-  const memberToGroup = new Map<string, GraphGroup>();
-  const relationToGroup = new Map<string, GraphGroup>();
-
-  for (const group of collapsedGroups) {
-    for (const member of group.members) memberToGroup.set(member.name, group);
-    for (const relation of group.relations) relationToGroup.set(relation.id, group);
-  }
-
-  const displayEdges: DisplayEdge[] = [];
-  const emittedGroups = new Set<string>();
-  const remappedEdges = new Map<string, DisplayEdge>();
-
-  for (const edge of edges) {
-    const group = relationToGroup.get(edge.id);
-    if (group) {
-      if (!emittedGroups.has(group.id)) {
-        emittedGroups.add(group.id);
-        const representative = group.relations[0];
-        displayEdges.push({
-          id: group.id,
-          edge: representative,
-          fromNode: group.direction === 'outgoing' ? group.fixedNode : group.id,
-          toNode: group.direction === 'outgoing' ? group.id : group.fixedNode,
-          label: `${group.kind} · ${group.members.length}`,
-        });
-      }
-      continue;
-    }
-
-    if (memberToGroup.has(edge.fromNode) && memberToGroup.has(edge.toNode)) continue;
-
-    const fromNode = memberToGroup.get(edge.fromNode)?.id ?? edge.fromNode;
-    const toNode = memberToGroup.get(edge.toNode)?.id ?? edge.toNode;
-    if (fromNode === toNode) continue;
-
-    const remapped = { id: edge.id, edge, fromNode, toNode, label: edge.kind };
-    const key = JSON.stringify([fromNode, toNode, edge.kind, edge.direction]);
-    const existing = remappedEdges.get(key);
-    if (existing) {
-      existing.label = `${edge.kind} · 2+`;
-    } else {
-      remappedEdges.set(key, remapped);
-      displayEdges.push(remapped);
-    }
-  }
-
-  return displayEdges;
 }
 
 /** Extra, kind-specific content rendered below the label of a graph node. */
@@ -194,7 +75,7 @@ const kindDetails: Record<string, React.ComponentType<{ node: CatalogGraphNode }
 
 function toFlowNode(
   node: CatalogGraphNode,
-  position: { x: number; y: number },
+  position: Point,
   onFocus: (node: CatalogGraphNode) => void,
 ): Node {
   const palette = typePalette[node.kind] ?? { fill: '#ffffff', stroke: '#94a3b8' };
@@ -263,12 +144,14 @@ function toFlowNode(
   };
 }
 
+/** A collapsed group: one node standing in for all of its members. */
 function toFlowGroupNode(
   group: GraphGroup,
-  position: { x: number; y: number },
+  position: Point,
   onToggle: (groupId: string) => void,
 ): Node {
   const color = typePalette[group.memberKind]?.stroke ?? '#64748b';
+
   const label = (
     <button
       type="button"
@@ -285,7 +168,7 @@ function toFlowGroupNode(
         {group.kind}
       </span>
       <span className="mt-1 block font-semibold text-sm text-[#17324d]">
-        {group.members.length} {group.memberKind}s
+        {group.members.length} × {group.memberKind}
       </span>
       <span className="block text-xs font-normal text-muted-foreground">Click to expand</span>
     </button>
@@ -293,11 +176,11 @@ function toFlowGroupNode(
 
   return {
     id: group.id,
-    type: 'default',
     position,
-    data: { label, isGroup: true, groupId: group.id, depth: group.depth },
-    draggable: true,
-    selectable: true,
+    // Same handles as regular nodes, otherwise edges would attach top/bottom.
+    sourcePosition: Position.Right,
+    targetPosition: Position.Left,
+    data: { label },
     style: {
       width: 220,
       borderRadius: 10,
@@ -310,6 +193,13 @@ function toFlowGroupNode(
   };
 }
 
+type LayoutItem = {
+  depth: number;
+  kind: string;
+  sortKey: string;
+  toFlowNode: (position: Point) => Node;
+};
+
 function layoutNodes(
   nodes: CatalogGraphNode[],
   groups: GraphGroup[],
@@ -321,77 +211,64 @@ function layoutNodes(
   const hiddenMembers = new Set(
     collapsedGroups.flatMap((group) => group.members.map((member) => member.name)),
   );
-  type LayoutItem = { node?: CatalogGraphNode; group?: GraphGroup; depth: number };
-  const grouped = new Map<number, LayoutItem[]>();
-  const visibleItems: LayoutItem[] = [
+
+  const items: LayoutItem[] = [
     ...nodes
       .filter((node) => !hiddenMembers.has(node.name))
-      .map((node) => ({ node, depth: node.depth })),
-    ...collapsedGroups.map((group) => ({ group, depth: group.depth })),
+      .map(
+        (node): LayoutItem => ({
+          depth: node.depth,
+          kind: node.kind,
+          sortKey: node.path,
+          toFlowNode: (position) => toFlowNode(node, position, onFocus),
+        }),
+      ),
+    ...collapsedGroups.map(
+      (group): LayoutItem => ({
+        depth: group.depth,
+        kind: group.memberKind,
+        sortKey: group.id,
+        toFlowNode: (position) => toFlowGroupNode(group, position, onToggleGroup),
+      }),
+    ),
   ];
-  const sortedDepths = Array.from(new Set(visibleItems.map((item) => item.depth))).sort(
-    (left, right) => left - right,
-  );
-  const depthOffsets = new Map(sortedDepths.map((depth, index) => [depth, index]));
 
-  for (const item of visibleItems) {
-    const current = grouped.get(item.depth) ?? [];
-    current.push(item);
-    grouped.set(item.depth, current);
+  const columns = new Map<number, LayoutItem[]>();
+  for (const item of items) {
+    const column = columns.get(item.depth);
+    if (column) column.push(item);
+    else columns.set(item.depth, [item]);
   }
 
-  const positioned: Node[] = [];
-
-  Array.from(grouped.entries())
+  return Array.from(columns.entries())
     .sort(([leftDepth], [rightDepth]) => leftDepth - rightDepth)
-    .forEach(([depth, items]) => {
-      const orderedItems = [...items].sort((left, right) => {
-        const leftLabel =
-          left.node?.label ?? `${left.group?.members.length} ${left.group?.memberKind}`;
-        const rightLabel =
-          right.node?.label ?? `${right.group?.members.length} ${right.group?.memberKind}`;
-        return leftLabel.localeCompare(rightLabel);
-      });
-
+    .flatMap(([, column], columnIndex) => {
+      const ordered = column.sort(
+        (left, right) =>
+          left.kind.localeCompare(right.kind) || left.sortKey.localeCompare(right.sortKey),
+      );
       // Centring the column keeps neighbours roughly level with each other
-      const columnOffset = ((orderedItems.length - 1) * ROW_SPACING) / 2;
+      const columnOffset = ((ordered.length - 1) * ROW_SPACING) / 2;
 
-      orderedItems.forEach((item, index) => {
-        positioned.push(
-          item.node
-            ? toFlowNode(
-                item.node,
-                {
-                  x: (depthOffsets.get(depth) ?? 0) * COLUMN_SPACING,
-                  y: index * ROW_SPACING - columnOffset,
-                },
-                onFocus,
-              )
-            : toFlowGroupNode(
-                item.group as GraphGroup,
-                {
-                  x: (depthOffsets.get(depth) ?? 0) * COLUMN_SPACING,
-                  y: index * ROW_SPACING - columnOffset,
-                },
-                onToggleGroup,
-              ),
-        );
-      });
+      return ordered.map((item, row) =>
+        item.toFlowNode({
+          x: columnIndex * COLUMN_SPACING,
+          y: row * ROW_SPACING - columnOffset,
+        }),
+      );
     });
-
-  return positioned;
 }
 
-function toFlowEdge(displayEdge: DisplayEdge): Edge {
-  const { edge } = displayEdge;
-  const color = edge.direction === 'incoming' ? '#7b4bb3' : '#3b6a8a';
-  const labelColor = edge.direction === 'incoming' ? '#5e3789' : '#24455f';
+function toFlowEdge(edge: DisplayEdge): Edge {
+  const incoming = edge.direction === 'incoming';
+  const color = incoming ? '#7b4bb3' : '#3b6a8a';
+  const labelColor = incoming ? '#5e3789' : '#24455f';
 
   return {
-    id: displayEdge.id,
-    source: displayEdge.fromNode,
-    target: displayEdge.toNode,
-    label: displayEdge.label,
+    id: edge.id,
+    source: edge.fromNode,
+    target: edge.toNode,
+    label: edge.label,
     animated: false,
     markerEnd: {
       type: MarkerType.ArrowClosed,
@@ -432,6 +309,7 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
     () => buildDisplayEdges(graph.edges, groups, expandedGroupIds),
     [graph.edges, groups, expandedGroupIds],
   );
+  const anyGroupExpanded = groups.some((group) => expandedGroupIds.has(group.id));
 
   // The state of nodes/edges is controlled by React Flow, allowing the
   // user to drag them. The layout is recalculated from scratch on every
@@ -452,11 +330,14 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
   const handleToggleGroup = useCallback((groupId: string) => {
     setExpandedGroupIds((current) => {
       const next = new Set(current);
-      if (next.has(groupId)) next.delete(groupId);
-      else next.add(groupId);
+      if (!next.delete(groupId)) next.add(groupId);
       return next;
     });
   }, []);
+
+  const handleToggleAllGroups = () => {
+    setExpandedGroupIds(anyGroupExpanded ? new Set() : new Set(groups.map((group) => group.id)));
+  };
 
   useEffect(() => {
     setFlowNodes(
@@ -464,7 +345,7 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
     );
     setFlowEdges(displayEdges.map(toFlowEdge));
   }, [
-    graph,
+    graph.nodes,
     groups,
     expandedGroupIds,
     displayEdges,
@@ -513,6 +394,13 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
           />
         </div>
 
+        {groups.length > 0 && (
+          <Button type="button" variant="outline" size="xs" onClick={handleToggleAllGroups}>
+            {anyGroupExpanded ? <ChevronDown /> : <ChevronRight />}
+            {anyGroupExpanded ? 'Collapse groups' : 'Expand groups'}
+          </Button>
+        )}
+
         <div className="flex-1 min-w-4" />
 
         {toolbarAddon}
@@ -554,29 +442,6 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
               <div className="absolute inset-0 z-20 flex items-center justify-center bg-card/90">
                 <p className="text-sm font-medium text-red-500">{error}</p>
               </div>
-            )}
-
-            {groups.length > 0 && (
-              <fieldset className="flex flex-wrap items-center gap-1.5">
-                <legend className="sr-only">Graph groups</legend>
-                {groups.map((group) => {
-                  const expanded = expandedGroupIds.has(group.id);
-                  return (
-                    <Button
-                      key={group.id}
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      aria-expanded={expanded}
-                      onClick={() => handleToggleGroup(group.id)}
-                      title={`${expanded ? 'Collapse' : 'Expand'} ${group.members.length} ${group.memberKind}s`}
-                    >
-                      {expanded ? <ChevronDown /> : <ChevronRight />}
-                      {expanded ? 'Collapse' : 'Expand'} {group.members.length} {group.memberKind}s
-                    </Button>
-                  );
-                })}
-              </fieldset>
             )}
 
             <ReactFlow

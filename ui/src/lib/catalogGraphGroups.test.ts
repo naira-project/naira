@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import type { CatalogGraphEdge, CatalogGraphNode } from './catalogGraph';
+import { buildDisplayEdges, buildGraphGroups, MIN_GROUP_SIZE } from './catalogGraphGroups';
+
+function node(name: string, kind = 'model', depth = 1, isRoot = false): CatalogGraphNode {
+  return { id: name, name, kind, path: name, label: name, depth, isRoot };
+}
+
+function edge(from: string, to: string, kind = 'uses'): CatalogGraphEdge {
+  return { id: `outgoing:${from}>${to}`, kind, fromNode: from, toNode: to, direction: 'outgoing' };
+}
+
+function fanOut(parent: string, prefix: string, count: number, kind = 'model', depth = 1) {
+  const members = Array.from({ length: count }, (_, i) => node(`${prefix}${i}`, kind, depth));
+  return { members, edges: members.map((member) => edge(parent, member.name)) };
+}
+
+const root = node('root', 'service', 0, true);
+
+describe('buildGraphGroups', () => {
+  it('groups a fan-out of at least MIN_GROUP_SIZE nodes', () => {
+    const { members, edges } = fanOut('root', 'm', MIN_GROUP_SIZE);
+    const groups = buildGraphGroups([root, ...members], edges);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({ anchor: 'root', kind: 'uses', memberKind: 'model', depth: 1 });
+    expect(groups[0].members).toHaveLength(MIN_GROUP_SIZE);
+  });
+
+  it('leaves smaller fan-outs alone', () => {
+    const { members, edges } = fanOut('root', 'm', MIN_GROUP_SIZE - 1);
+    expect(buildGraphGroups([root, ...members], edges)).toEqual([]);
+  });
+
+  it('never puts a node into two groups; the bigger group wins', () => {
+    const big = fanOut('root', 'm', 6);
+    const other = node('other', 'service');
+    const overlapping = big.members.slice(0, MIN_GROUP_SIZE).map((m) => edge('other', m.name, 'owns'));
+
+    const groups = buildGraphGroups([root, other, ...big.members], [...big.edges, ...overlapping]);
+
+    expect(groups.map((group) => group.kind)).toEqual(['uses']);
+  });
+});
+
+describe('buildDisplayEdges', () => {
+  const { members, edges } = fanOut('root', 'm', 6);
+  const nodes = [root, ...members];
+  const groups = buildGraphGroups(nodes, edges);
+
+  it('collapses a group into one counted edge', () => {
+    const display = buildDisplayEdges(edges, groups, new Set());
+
+    expect(display).toHaveLength(1);
+    expect(display[0]).toMatchObject({ fromNode: 'root', toNode: groups[0].id, label: 'uses · 6' });
+  });
+
+  it('shows every edge once the group is expanded', () => {
+    const display = buildDisplayEdges(edges, groups, new Set([groups[0].id]));
+
+    expect(display).toHaveLength(6);
+    expect(display.every((item) => item.label === 'uses')).toBe(true);
+  });
+
+  it('attaches a nested group to the group that hides its anchor', () => {
+    const parents = fanOut('root', 'a', 5);
+    const children = fanOut('a0', 'b', 5, 'dataset', 2);
+    const allEdges = [...parents.edges, ...children.edges];
+    const nestedGroups = buildGraphGroups([root, ...parents.members, ...children.members], allEdges);
+    const parentGroup = nestedGroups.find((group) => group.memberKind === 'model');
+    const childGroup = nestedGroups.find((group) => group.memberKind === 'dataset');
+
+    const display = buildDisplayEdges(allEdges, nestedGroups, new Set());
+
+    expect(display.find((item) => item.toNode === childGroup?.id)?.fromNode).toBe(parentGroup?.id);
+  });
+});
