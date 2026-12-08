@@ -2,7 +2,7 @@ export function WelcomeBannerIllustration() {
   return (
     <div
       aria-hidden="true"
-      className="w-[258px] self-stretch bg-[url('/welcome-banner.png')] bg-cover bg-center bg-no-repeat"
+      className="w-[47.1%] shrink-0 self-stretch bg-[url('/welcome-banner.png')] bg-contain bg-center bg-no-repeat"
     />
   );
 }
