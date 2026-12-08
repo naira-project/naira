@@ -1,7 +1,7 @@
-import arrowRight from '../../assets/widget-arrow-right.svg';
-import { Card } from '../ui/card';
-import { CATALOG_VIEWPOINTS, type CatalogViewpoint } from '../../config/viewpoints';
 import { Link } from 'react-router';
+import arrowRight from '../../assets/widget-arrow-right.svg';
+import { CATALOG_VIEWPOINTS, type CatalogViewpoint } from '../../config/viewpoints';
+import { Card } from '../ui/card';
 
 interface WidgetStats {
   count: number;
@@ -44,7 +44,7 @@ export function WidgetsContainer() {
                   {widget.title}
                 </h2>
                 <Link to={`/catalog/${path}`} aria-label={`Browse ${widget.title}`}>
-                  <img src={arrowRight} alt="" className="size-[22px] shrink-0 max-w-none" />
+                  <img src={arrowRight} alt="" className="size-[22px] max-w-none shrink-0" />
                 </Link>
               </div>
               <p className="w-full text-xl leading-4 font-semibold">{stats.count}</p>
