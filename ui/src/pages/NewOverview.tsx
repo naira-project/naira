@@ -5,11 +5,13 @@ import { WidgetsContainer } from '../components/overview/WidgetsContainer';
 
 export default function NewOverview() {
   return (
-    <div className="flex flex-col gap-4 p-4">
-      <section className="flex items-center gap-5 self-stretch rounded-[10px] bg-solitude">
+    <div className="p-4">
+      <section className="flex h-[198px] items-center gap-2.5 rounded-[10px] bg-solitude px-2.5 py-1">
         <WelcomeBannerIntro />
-        <WelcomeBannerIllustration />
-        <WelcomeBannerTagline />
+        <div className="flex min-w-0 flex-1 items-center self-stretch">
+          <WelcomeBannerIllustration />
+          <WelcomeBannerTagline />
+        </div>
       </section>
       <WidgetsContainer />
     </div>
