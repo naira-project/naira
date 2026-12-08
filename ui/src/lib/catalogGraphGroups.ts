@@ -7,12 +7,9 @@ export type GraphGroup = {
   id: string;
   /** Relation kind shared by every edge of the group. */
   kind: string;
-  direction: CatalogGraphEdge['direction'];
-  /** The node every member is connected to. */
-  anchor: string;
   memberKind: string;
   members: CatalogGraphNode[];
-  /** Column the group is drawn in: right next to its anchor. */
+  /** Same column as the members. */
   depth: number;
 };
 
@@ -25,9 +22,9 @@ export type DisplayEdge = {
 };
 
 /**
- * Finds big fan-outs (>= MIN_GROUP_SIZE nodes of the same kind attached to the
- * same node by the same relation kind and direction). A node belongs to at
- * most one group; the biggest group wins.
+ * Finds big fan-outs: >= MIN_GROUP_SIZE nodes of the same kind and depth
+ * attached to the same node by the same relation kind and direction.
+ * A node belongs to at most one group; bigger groups claim their members first.
  */
 export function buildGraphGroups(
   nodes: CatalogGraphNode[],
@@ -42,41 +39,35 @@ export function buildGraphGroups(
     const member = nodeByName.get(outgoing ? edge.toNode : edge.fromNode);
     if (!member || member.isRoot) continue;
 
-    const id = `group:${edge.direction}|${anchor}|${edge.kind}|${member.kind}`;
-    const group = buckets.get(id);
-    if (group) {
-      group.members.push(member);
-      continue;
+    const id = `group:${edge.direction}|${anchor}|${edge.kind}|${member.kind}|${member.depth}`;
+    let group = buckets.get(id);
+    if (!group) {
+      group = { id, kind: edge.kind, memberKind: member.kind, members: [], depth: member.depth };
+      buckets.set(id, group);
     }
-
-    const anchorDepth = nodeByName.get(anchor)?.depth ?? 0;
-    buckets.set(id, {
-      id,
-      kind: edge.kind,
-      direction: edge.direction,
-      anchor,
-      memberKind: member.kind,
-      members: [member],
-      depth: anchorDepth + (outgoing ? 1 : -1),
-    });
+    // Parallel relations of the same kind must not count a member twice.
+    if (!group.members.includes(member)) group.members.push(member);
   }
 
   const claimed = new Set<string>();
-  return Array.from(buckets.values())
-    .filter((group) => group.members.length >= MIN_GROUP_SIZE)
-    .sort((a, b) => b.members.length - a.members.length || a.id.localeCompare(b.id))
-    .filter((group) => {
-      if (group.members.some((member) => claimed.has(member.name))) return false;
-      for (const member of group.members) claimed.add(member.name);
-      return true;
-    });
+  const groups: GraphGroup[] = [];
+  const bySize = Array.from(buckets.values()).sort(
+    (a, b) => b.members.length - a.members.length || a.id.localeCompare(b.id),
+  );
+
+  for (const group of bySize) {
+    const members = group.members.filter((member) => !claimed.has(member.name));
+    if (members.length < MIN_GROUP_SIZE) continue;
+    for (const member of members) claimed.add(member.name);
+    groups.push({ ...group, members });
+  }
+  return groups;
 }
 
 /**
- * Edges to draw for the current expand/collapse state. Endpoints that are
- * hidden inside a collapsed group are re-pointed at the group node, and edges
- * that end up with the same endpoints, kind and direction are merged into one
- * edge labelled with their count.
+ * Edges to draw for the current expand/collapse state. Endpoints hidden inside
+ * a collapsed group are re-pointed at the group node, and edges that end up
+ * with the same endpoints, kind and direction are merged into one counted edge.
  */
 export function buildDisplayEdges(
   edges: CatalogGraphEdge[],
@@ -90,25 +81,23 @@ export function buildDisplayEdges(
   }
   const resolve = (name: string) => groupOfMember.get(name) ?? name;
 
-  const merged = new Map<string, DisplayEdge>();
-  const counts = new Map<string, number>();
-
+  const merged = new Map<string, { edge: DisplayEdge; count: number }>();
   for (const edge of edges) {
     const fromNode = resolve(edge.fromNode);
     const toNode = resolve(edge.toNode);
     if (fromNode === toNode) continue; // both ends hidden in the same group
 
     const key = JSON.stringify([fromNode, toNode, edge.kind, edge.direction]);
-    const count = (counts.get(key) ?? 0) + 1;
-    counts.set(key, count);
-    merged.set(key, {
-      id: merged.get(key)?.id ?? edge.id,
-      fromNode,
-      toNode,
-      direction: edge.direction,
-      label: count > 1 ? `${edge.kind} · ${count}` : edge.kind,
-    });
+    const entry = merged.get(key);
+    if (entry) {
+      entry.count += 1;
+    } else {
+      const displayEdge = { id: edge.id, fromNode, toNode, label: edge.kind, direction: edge.direction };
+      merged.set(key, { edge: displayEdge, count: 1 });
+    }
   }
 
-  return Array.from(merged.values());
+  return Array.from(merged.values(), ({ edge, count }) =>
+    count > 1 ? { ...edge, label: `${edge.label} · ${count}` } : edge,
+  );
 }

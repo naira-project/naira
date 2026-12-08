@@ -344,6 +344,10 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
       layoutNodes(graph.nodes, groups, expandedGroupIds, handleFocusNode, handleToggleGroup),
     );
     setFlowEdges(displayEdges.map(toFlowEdge));
+
+    // Let React Flow measure the new nodes before fitting.
+    const frame = requestAnimationFrame(() => instanceRef.current?.fitView({ maxZoom: 1 }));
+    return () => cancelAnimationFrame(frame);
   }, [
     graph.nodes,
     groups,
@@ -354,15 +358,6 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
     handleFocusNode,
     handleToggleGroup,
   ]);
-
-  // Auto-fit view after each layout change (e.g., depth change).
-  useEffect(() => {
-    requestAnimationFrame(() => {
-      instanceRef.current?.fitView({
-        maxZoom: 1, // Prevents from zooming in too much in default view
-      });
-    });
-  }, []);
 
   const selectedNode =
     graph.nodes.find((node) => graphNodeId(node) === selectedNodeId) ?? graph.nodes[0] ?? null;

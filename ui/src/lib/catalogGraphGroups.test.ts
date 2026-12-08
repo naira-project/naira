@@ -23,7 +23,7 @@ describe('buildGraphGroups', () => {
     const groups = buildGraphGroups([root, ...members], edges);
 
     expect(groups).toHaveLength(1);
-    expect(groups[0]).toMatchObject({ anchor: 'root', kind: 'uses', memberKind: 'model', depth: 1 });
+    expect(groups[0]).toMatchObject({ kind: 'uses', memberKind: 'model', depth: 1 });
     expect(groups[0].members).toHaveLength(MIN_GROUP_SIZE);
   });
 
@@ -40,6 +40,25 @@ describe('buildGraphGroups', () => {
     const groups = buildGraphGroups([root, other, ...big.members], [...big.edges, ...overlapping]);
 
     expect(groups.map((group) => group.kind)).toEqual(['uses']);
+  });
+
+  it('counts a member once when parallel relations point at it', () => {
+    const { members, edges } = fanOut('root', 'm', MIN_GROUP_SIZE - 1);
+    const parallel = { ...edge('root', 'm0'), id: 'outgoing:parallel' };
+    expect(buildGraphGroups([root, ...members], [...edges, parallel])).toEqual([]);
+  });
+
+  it('groups incoming fan-outs in the members’ own column', () => {
+    const members = Array.from({ length: MIN_GROUP_SIZE }, (_, i) => node(`c${i}`, 'application', -1));
+    const edges = members.map((m) => ({
+      ...edge(m.name, 'root'),
+      id: `incoming:${m.name}`,
+      direction: 'incoming' as const,
+    }));
+
+    const [group] = buildGraphGroups([root, ...members], edges);
+    expect(group).toMatchObject({ memberKind: 'application', depth: -1 });
+    expect(group.members).toHaveLength(MIN_GROUP_SIZE);
   });
 });
 
