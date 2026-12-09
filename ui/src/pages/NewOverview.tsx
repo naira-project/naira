@@ -1,17 +1,21 @@
 import { WelcomeBannerIllustration } from '../components/overview/WelcomeBannerIllustration';
 import { WelcomeBannerIntro } from '../components/overview/WelcomeBannerIntro';
 import { WelcomeBannerTagline } from '../components/overview/WelcomeBannerTagline';
+import { WidgetsContainer } from '../components/overview/WidgetsContainer';
 
 export default function NewOverview() {
   return (
-    <div className="p-4">
-      <section className="flex h-[198px] items-center gap-2.5 rounded-[10px] bg-solitude px-2.5 py-1">
+    <div className="flex flex-[1_0_0] flex-col items-center justify-center gap-2.5 self-stretch p-2.5">
+      <section className="flex h-[198px] items-center gap-2.5 self-stretch rounded-[10px] bg-solitude px-2.5 py-1">
         <WelcomeBannerIntro />
         <div className="flex min-w-0 flex-1 items-center self-stretch">
           <WelcomeBannerIllustration />
           <WelcomeBannerTagline />
         </div>
       </section>
+      <div className="flex flex-[1_0_0] flex-col items-start gap-2.5 self-stretch">
+        <WidgetsContainer />
+      </div>
     </div>
   );
 }
