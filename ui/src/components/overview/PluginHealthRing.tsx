@@ -11,12 +11,8 @@ const SEGMENTS = [
   'M8.94614 4.29134C12.496 1.67459 16.7503 0.185106 21.1572 0.0161511L21.3679 5.51211C18.0627 5.63883 14.872 6.75594 12.2096 8.7185L8.94614 4.29134Z',
 ];
 
-interface PluginHealthRingProps {
-  percent: number;
-}
-
 /** Ring of ten segments; every full ten percent fills one in green. */
-export function PluginHealthRing({ percent }: PluginHealthRingProps) {
+export function PluginHealthRing({ percent }: { percent: number }) {
   const filled = percent >= 100 ? SEGMENTS.length : Math.floor(percent / 10);
 
   return (

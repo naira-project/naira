@@ -69,7 +69,7 @@ export function PluginsContainer() {
           </Button>
         </div>
 
-        <ul className="flex h-[343px] w-full flex-col gap-2.5 overflow-y-auto">
+        <ul className="flex min-h-[343px] w-full flex-1 flex-col gap-2.5 overflow-y-auto">
           {plugins.length === 0 && !loading && (
             <li className="py-8 text-center text-sm text-l-gray">No plugins registered.</li>
           )}
@@ -104,7 +104,7 @@ export function PluginsContainer() {
           })}
         </ul>
 
-        <section className="flex w-full grow flex-col items-start justify-center gap-5 overflow-clip rounded-2xl border border-solitude bg-alice-blue px-1 py-2.5">
+        <section className="flex w-full shrink-0 flex-col items-start justify-center gap-5 overflow-clip rounded-2xl border border-solitude bg-alice-blue px-1 py-2.5">
           <div className="flex h-5 w-full items-center gap-2.5 px-1.5">
             <img src={healthIcon} alt="" className="size-[18px] max-w-none" />
             <h3 className="whitespace-nowrap text-lg font-bold">Plugin Health</h3>
