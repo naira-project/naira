@@ -18,8 +18,10 @@ interface PluginHealth {
   errors: number;
 }
 
-function computeHealth(plugins: PluginResource[], operations: OperationResource[]): PluginHealth {
-  const latestByPlugin = latestOperationPerPlugin(operations);
+function computeHealth(
+  plugins: PluginResource[],
+  latestByPlugin: Map<string, OperationResource>,
+): PluginHealth {
   let healthy = 0;
   let pending = 0;
   let errors = 0;
@@ -42,7 +44,7 @@ function computeHealth(plugins: PluginResource[], operations: OperationResource[
 export function PluginsContainer() {
   const { plugins, operations, loading, runningPlugins } = usePluginsStatus();
   const latestByPlugin = latestOperationPerPlugin(operations);
-  const health = computeHealth(plugins, operations);
+  const health = computeHealth(plugins, latestByPlugin);
 
   return (
     <Card className="flex w-[282px] shrink-0 flex-col items-start justify-between self-stretch overflow-clip border-alice-blue bg-white px-2 py-4 shadow-[0_4px_10px_0_rgba(171,190,209,0.2)]">
