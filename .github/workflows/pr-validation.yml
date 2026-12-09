@@ -182,7 +182,6 @@ jobs:
   # that repo's open PR branch.
   helm-chart-install:
     name: Check · Helm Chart Install
-    needs: helm-chart
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -198,6 +197,48 @@ jobs:
           ref: 1d967a172bfdb3c083ef74caae1a8fc141bbfa72
           path: test-dependencies
           persist-credentials: false
+      - name: Start image builds
+        # Same names and tag the chart's values-dev.yaml expects (the chart's
+        # appVersion); loaded into the node, never pushed. One image per
+        # plugins/cmd/<name>/, so a new plugin needs no edit here.
+        # Runs in the background while the kind cluster is created. Go images
+        # build in sequence: they share BuildKit cache mounts and the CPUs.
+        run: |
+          logs="$RUNNER_TEMP/image-builds"
+          mkdir -p "$logs"
+          TAG=$(yq '.appVersion' deploy/charts/naira/Chart.yaml)
+          # Runs "$@" detached; writes <job>.log, then <job>.exit when done.
+          # No fd is left on the step's output, so the step doesn't wait for it.
+          start() {
+            local job=$1
+            shift
+            echo "$job" >> "$logs/jobs"
+            {
+              set +e
+              "$@" > "$logs/$job.log" 2>&1 < /dev/null
+              echo $? > "$logs/$job.exit.tmp"
+              mv "$logs/$job.exit.tmp" "$logs/$job.exit"
+            } > /dev/null 2>&1 < /dev/null &
+          }
+          go_images=("naira-catalog:${TAG}")
+          go_dockerfiles=(catalog/Dockerfile)
+          for dir in plugins/cmd/*/; do
+            name=$(basename "$dir")
+            go_images+=("naira-plugin-${name//_/-}:${TAG}")
+            go_dockerfiles+=("${dir}Dockerfile")
+          done
+          build_go() {
+            local i
+            for i in "${!go_images[@]}"; do
+              docker build --progress=plain -t "${go_images[i]}" -f "${go_dockerfiles[i]}" . || return
+            done
+          }
+          start go build_go
+          start ui docker build --progress=plain -t "naira-ui:${TAG}" ui
+          start portal docker build --progress=plain -t "naira-portal:${TAG}" naira-openmfp-portal
+          # mcp-mock's ghcr package is private; build it from the pinned checkout.
+          start mcp-mock docker build --progress=plain -t mcp-mock:ci test-dependencies/images/mcp-mock
+          printf '%s\n' "${go_images[@]}" "naira-ui:${TAG}" "naira-portal:${TAG}" mcp-mock:ci > "$logs/images"
       - name: Set up Helm
         uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
         with:
@@ -208,24 +249,24 @@ jobs:
           cluster_name: naira-ci
           node_image: kindest/node:v1.36.1 # the version kubeconform validates against
       - name: Build images
-        # Same names and tag the chart's values-dev.yaml expects (the chart's
-        # appVersion); loaded into the node, never pushed. One image per
-        # plugins/cmd/<name>/, so a new plugin needs no edit here.
+        # Waits for "Start image builds" and fails if any build failed.
+        timeout-minutes: 15
         run: |
-          TAG=$(yq '.appVersion' deploy/charts/naira/Chart.yaml)
-          images=("naira-catalog:${TAG}" "naira-ui:${TAG}" "naira-portal:${TAG}")
-          docker build -q -t "naira-catalog:${TAG}" -f catalog/Dockerfile .
-          docker build -q -t "naira-ui:${TAG}" ui
-          docker build -q -t "naira-portal:${TAG}" naira-openmfp-portal
-          for dir in plugins/cmd/*/; do
-            name=$(basename "$dir")
-            image="naira-plugin-${name//_/-}:${TAG}"
-            docker build -q -t "$image" -f "${dir}Dockerfile" .
-            images+=("$image")
-          done
-          # mcp-mock's ghcr package is private; build it from the pinned checkout.
-          docker build -q -t mcp-mock:ci test-dependencies/images/mcp-mock
-          images+=("mcp-mock:ci")
+          logs="$RUNNER_TEMP/image-builds"
+          failed=0
+          while read -r job; do
+            until [[ -f "$logs/$job.exit" ]]; do sleep 2; done
+            status=$(<"$logs/$job.exit")
+            echo "::group::$job build (exit $status)"
+            cat "$logs/$job.log"
+            echo "::endgroup::"
+            if [[ "$status" != 0 ]]; then
+              echo "::error::$job image build failed with exit $status"
+              failed=1
+            fi
+          done < "$logs/jobs"
+          [[ "$failed" == 0 ]] || exit 1
+          mapfile -t images < "$logs/images"
           kind load docker-image --name naira-ci "${images[@]}"
       - name: Install naira
         # First: LiteLLM's database is on this chart's PostgreSQL. Waited for below.
