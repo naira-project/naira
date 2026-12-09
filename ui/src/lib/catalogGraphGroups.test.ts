@@ -35,7 +35,9 @@ describe('buildGraphGroups', () => {
   it('never puts a node into two groups; the bigger group wins', () => {
     const big = fanOut('root', 'm', 6);
     const other = node('other', 'service');
-    const overlapping = big.members.slice(0, MIN_GROUP_SIZE).map((m) => edge('other', m.name, 'owns'));
+    const overlapping = big.members
+      .slice(0, MIN_GROUP_SIZE)
+      .map((m) => edge('other', m.name, 'owns'));
 
     const groups = buildGraphGroups([root, other, ...big.members], [...big.edges, ...overlapping]);
 
@@ -49,7 +51,9 @@ describe('buildGraphGroups', () => {
   });
 
   it('groups incoming fan-outs in the members’ own column', () => {
-    const members = Array.from({ length: MIN_GROUP_SIZE }, (_, i) => node(`c${i}`, 'application', -1));
+    const members = Array.from({ length: MIN_GROUP_SIZE }, (_, i) =>
+      node(`c${i}`, 'application', -1),
+    );
     const edges = members.map((m) => ({
       ...edge(m.name, 'root'),
       id: `incoming:${m.name}`,
@@ -85,7 +89,10 @@ describe('buildDisplayEdges', () => {
     const parents = fanOut('root', 'a', 5);
     const children = fanOut('a0', 'b', 5, 'dataset', 2);
     const allEdges = [...parents.edges, ...children.edges];
-    const nestedGroups = buildGraphGroups([root, ...parents.members, ...children.members], allEdges);
+    const nestedGroups = buildGraphGroups(
+      [root, ...parents.members, ...children.members],
+      allEdges,
+    );
     const parentGroup = nestedGroups.find((group) => group.memberKind === 'model');
     const childGroup = nestedGroups.find((group) => group.memberKind === 'dataset');
 

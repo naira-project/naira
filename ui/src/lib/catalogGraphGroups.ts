@@ -92,7 +92,13 @@ export function buildDisplayEdges(
     if (entry) {
       entry.count += 1;
     } else {
-      const displayEdge = { id: edge.id, fromNode, toNode, label: edge.kind, direction: edge.direction };
+      const displayEdge = {
+        id: edge.id,
+        fromNode,
+        toNode,
+        label: edge.kind,
+        direction: edge.direction,
+      };
       merged.set(key, { edge: displayEdge, count: 1 });
     }
   }
