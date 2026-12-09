@@ -156,7 +156,6 @@ function toFlowGroupNode(
     <button
       type="button"
       aria-label={`Expand ${group.members.length} ${group.memberKind} nodes connected by ${group.kind}`}
-      aria-expanded={false}
       onClick={(event) => {
         event.stopPropagation();
         onToggle(group.id);
@@ -165,10 +164,10 @@ function toFlowGroupNode(
       style={{ borderLeft: `6px solid ${color}` }}
     >
       <span className="block text-[10px] font-bold uppercase tracking-wider" style={{ color }}>
-        {group.kind}
+        {group.memberKind}
       </span>
       <span className="mt-1 block font-semibold text-sm text-[#17324d]">
-        {group.members.length} × {group.memberKind}
+        {group.members.length} nodes
       </span>
       <span className="block text-xs font-normal text-muted-foreground">Click to expand</span>
     </button>
