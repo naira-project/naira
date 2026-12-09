@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogGraphEdge, CatalogGraphNode } from './catalogGraph';
-import { buildDisplayEdges, buildGraphGroups, MIN_GROUP_SIZE } from './catalogGraphGroups';
+import {
+  buildDisplayEdges,
+  buildGraphGroups,
+  hiddenMembers,
+  MIN_GROUP_SIZE,
+} from './catalogGraphGroups';
 
 function node(name: string, kind = 'model', depth = 1, isRoot = false): CatalogGraphNode {
   return { id: name, name, kind, path: name, label: name, depth, isRoot };
@@ -75,14 +80,31 @@ describe('buildDisplayEdges', () => {
     const display = buildDisplayEdges(edges, groups, new Set());
 
     expect(display).toHaveLength(1);
-    expect(display[0]).toMatchObject({ fromNode: 'root', toNode: groups[0].id, label: 'uses · 6' });
+    expect(display[0]).toMatchObject({
+      fromNode: 'root',
+      toNode: groups[0].id,
+      kind: 'uses',
+      count: 6,
+    });
   });
 
   it('shows every edge once the group is expanded', () => {
     const display = buildDisplayEdges(edges, groups, new Set([groups[0].id]));
 
     expect(display).toHaveLength(6);
-    expect(display.every((item) => item.label === 'uses')).toBe(true);
+    expect(display.every((item) => item.count === 1)).toBe(true);
+  });
+
+  it('does not hide members of an expanded group', () => {
+    expect(hiddenMembers(groups, new Set([groups[0].id]))).toEqual(new Map());
+  });
+
+  it('merges parallel edges when there are no groups', () => {
+    const parallelEdges = [edge('root', 'm0'), { ...edge('root', 'm0'), id: 'outgoing:parallel' }];
+    const display = buildDisplayEdges(parallelEdges, [], new Set());
+
+    expect(display).toHaveLength(1);
+    expect(display[0]).toMatchObject({ kind: 'uses', count: 2 });
   });
 
   it('attaches a nested group to the group that hides its anchor', () => {

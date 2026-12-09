@@ -13,12 +13,9 @@ export type GraphGroup = {
   depth: number;
 };
 
-export type DisplayEdge = {
-  id: string;
-  fromNode: string;
-  toNode: string;
-  label: string;
-  direction: CatalogGraphEdge['direction'];
+export type DisplayEdge = CatalogGraphEdge & {
+  /** Number of relations merged into this edge. */
+  count: number;
 };
 
 /**
@@ -64,46 +61,42 @@ export function buildGraphGroups(
   return groups;
 }
 
+/** Member name → id of the collapsed group that hides it. */
+export function hiddenMembers(
+  groups: GraphGroup[],
+  expandedGroupIds: Set<string>,
+): Map<string, string> {
+  const hidden = new Map<string, string>();
+  for (const group of groups) {
+    if (expandedGroupIds.has(group.id)) continue;
+    for (const member of group.members) hidden.set(member.name, group.id);
+  }
+  return hidden;
+}
+
 /**
  * Edges to draw for the current expand/collapse state. Endpoints hidden inside
  * a collapsed group are re-pointed at the group node, and edges that end up
- * with the same endpoints, kind and direction are merged into one counted edge.
+ * with the same endpoints, kind and direction are merged (see `count`).
  */
 export function buildDisplayEdges(
   edges: CatalogGraphEdge[],
   groups: GraphGroup[],
   expandedGroupIds: Set<string>,
 ): DisplayEdge[] {
-  const groupOfMember = new Map<string, string>();
-  for (const group of groups) {
-    if (expandedGroupIds.has(group.id)) continue;
-    for (const member of group.members) groupOfMember.set(member.name, group.id);
-  }
-  const resolve = (name: string) => groupOfMember.get(name) ?? name;
+  const hidden = hiddenMembers(groups, expandedGroupIds);
+  const resolve = (name: string) => hidden.get(name) ?? name;
 
-  const merged = new Map<string, { edge: DisplayEdge; count: number }>();
+  const merged = new Map<string, DisplayEdge>();
   for (const edge of edges) {
     const fromNode = resolve(edge.fromNode);
     const toNode = resolve(edge.toNode);
     if (fromNode === toNode) continue; // both ends hidden in the same group
 
     const key = JSON.stringify([fromNode, toNode, edge.kind, edge.direction]);
-    const entry = merged.get(key);
-    if (entry) {
-      entry.count += 1;
-    } else {
-      const displayEdge = {
-        id: edge.id,
-        fromNode,
-        toNode,
-        label: edge.kind,
-        direction: edge.direction,
-      };
-      merged.set(key, { edge: displayEdge, count: 1 });
-    }
+    const existing = merged.get(key);
+    if (existing) existing.count += 1;
+    else merged.set(key, { ...edge, fromNode, toNode, count: 1 });
   }
-
-  return Array.from(merged.values(), ({ edge, count }) =>
-    count > 1 ? { ...edge, label: `${edge.label} · ${count}` } : edge,
-  );
+  return Array.from(merged.values());
 }

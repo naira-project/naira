@@ -41,6 +41,7 @@ import {
   buildGraphGroups,
   type DisplayEdge,
   type GraphGroup,
+  hiddenMembers,
 } from '../lib/catalogGraphGroups';
 
 // TODO: how to make in a way that is not hardcoded?
@@ -54,6 +55,9 @@ const typePalette: Record<string, { fill: string; stroke: string }> = {
   'HelmChart.fluxcd': { fill: '#fef3c7', stroke: '#b45309' },
   git_repository: { fill: '#e0e7ff', stroke: '#3730a3' },
 };
+
+const DEFAULT_PALETTE = { fill: '#ffffff', stroke: '#94a3b8' };
+const paletteFor = (kind: string) => typePalette[kind] ?? DEFAULT_PALETTE;
 
 /** Depth of the graph slice loaded when the tab is first opened. */
 const DEFAULT_DEPTH = 2;
@@ -78,7 +82,7 @@ function toFlowNode(
   position: Point,
   onFocus: (node: CatalogGraphNode) => void,
 ): Node {
-  const palette = typePalette[node.kind] ?? { fill: '#ffffff', stroke: '#94a3b8' };
+  const palette = paletteFor(node.kind);
   const KindDetails = kindDetails[node.kind];
 
   const displayLabel = (
@@ -148,9 +152,9 @@ function toFlowNode(
 function toFlowGroupNode(
   group: GraphGroup,
   position: Point,
-  onToggle: (groupId: string) => void,
+  onExpand: (groupId: string) => void,
 ): Node {
-  const color = typePalette[group.memberKind]?.stroke ?? '#64748b';
+  const color = paletteFor(group.memberKind).stroke;
 
   const label = (
     <button
@@ -158,7 +162,7 @@ function toFlowGroupNode(
       aria-label={`Expand ${group.members.length} ${group.memberKind} nodes connected by ${group.kind}`}
       onClick={(event) => {
         event.stopPropagation();
-        onToggle(group.id);
+        onExpand(group.id);
       }}
       className="w-full rounded-lg px-3 py-3 text-left"
       style={{ borderLeft: `6px solid ${color}` }}
@@ -204,16 +208,14 @@ function layoutNodes(
   groups: GraphGroup[],
   expandedGroupIds: Set<string>,
   onFocus: (node: CatalogGraphNode) => void,
-  onToggleGroup: (groupId: string) => void,
+  onExpandGroup: (groupId: string) => void,
 ): Node[] {
+  const hidden = hiddenMembers(groups, expandedGroupIds);
   const collapsedGroups = groups.filter((group) => !expandedGroupIds.has(group.id));
-  const hiddenMembers = new Set(
-    collapsedGroups.flatMap((group) => group.members.map((member) => member.name)),
-  );
 
   const items: LayoutItem[] = [
     ...nodes
-      .filter((node) => !hiddenMembers.has(node.name))
+      .filter((node) => !hidden.has(node.name))
       .map(
         (node): LayoutItem => ({
           depth: node.depth,
@@ -227,7 +229,7 @@ function layoutNodes(
         depth: group.depth,
         kind: group.memberKind,
         sortKey: group.id,
-        toFlowNode: (position) => toFlowGroupNode(group, position, onToggleGroup),
+        toFlowNode: (position) => toFlowGroupNode(group, position, onExpandGroup),
       }),
     ),
   ];
@@ -267,7 +269,7 @@ function toFlowEdge(edge: DisplayEdge): Edge {
     id: edge.id,
     source: edge.fromNode,
     target: edge.toNode,
-    label: edge.label,
+    label: edge.count > 1 ? `${edge.kind} · ${edge.count}` : edge.kind,
     animated: false,
     markerEnd: {
       type: MarkerType.ArrowClosed,
@@ -303,7 +305,10 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(() => new Set());
   const { graph, loading, error } = useCatalogGraph(rootNode, depth);
-  const groups = useMemo(() => buildGraphGroups(graph.nodes, graph.edges), [graph]);
+  const groups = useMemo(
+    () => buildGraphGroups(graph.nodes, graph.edges),
+    [graph.nodes, graph.edges],
+  );
   const displayEdges = useMemo(
     () => buildDisplayEdges(graph.edges, groups, expandedGroupIds),
     [graph.edges, groups, expandedGroupIds],
@@ -326,12 +331,8 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
     [navigate],
   );
 
-  const handleToggleGroup = useCallback((groupId: string) => {
-    setExpandedGroupIds((current) => {
-      const next = new Set(current);
-      if (!next.delete(groupId)) next.add(groupId);
-      return next;
-    });
+  const handleExpandGroup = useCallback((groupId: string) => {
+    setExpandedGroupIds((current) => new Set(current).add(groupId));
   }, []);
 
   const handleToggleAllGroups = () => {
@@ -340,7 +341,7 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
 
   useEffect(() => {
     setFlowNodes(
-      layoutNodes(graph.nodes, groups, expandedGroupIds, handleFocusNode, handleToggleGroup),
+      layoutNodes(graph.nodes, groups, expandedGroupIds, handleFocusNode, handleExpandGroup),
     );
     setFlowEdges(displayEdges.map(toFlowEdge));
 
@@ -355,7 +356,7 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
     setFlowNodes,
     setFlowEdges,
     handleFocusNode,
-    handleToggleGroup,
+    handleExpandGroup,
   ]);
 
   const selectedNode =
@@ -459,10 +460,8 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
                 zoomable
                 nodeColor={(node) => {
                   const typedNode = graph.nodes.find((item) => graphNodeId(item) === node.id);
-                  const palette = typePalette[typedNode?.kind ?? ''] ?? {
-                    fill: '#ced6de',
-                    stroke: '#94a3b8',
-                  };
+                  const group = groups.find((item) => item.id === node.id);
+                  const palette = paletteFor(typedNode?.kind ?? group?.memberKind ?? '');
                   return typedNode?.isRoot ? '#0f5c61' : palette.stroke;
                 }}
               />
