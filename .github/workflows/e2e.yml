@@ -164,7 +164,7 @@ jobs:
           chmod +x "${VCLUSTER_BIN}"
 
       - name: Join tailnet
-        uses: tailscale/github-action@99a8333667fff04fdd6cffb46dfd409f8329a7bf # v4.3.0
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ vars.TS_E2E_OAUTH_CLIENT_ID }}
           audience: ${{ vars.TS_E2E_AUDIENCE }}
@@ -352,7 +352,7 @@ jobs:
           chmod +x "${VCLUSTER_BIN}"
 
       - name: Join tailnet
-        uses: tailscale/github-action@99a8333667fff04fdd6cffb46dfd409f8329a7bf # v4.3.0
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
           oauth-client-id: ${{ vars.TS_E2E_OAUTH_CLIENT_ID }}
           audience: ${{ vars.TS_E2E_AUDIENCE }}
@@ -382,13 +382,13 @@ jobs:
         run: echo "TAG=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       # From here on, PR code runs.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.26"
 
       # CLI versions come from mise.toml, the same source of truth as local
       # dev, instead of a second set that could drift from it.
-      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
         with:
           install_args: kubectl helm
 
