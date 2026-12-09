@@ -1,4 +1,5 @@
 import { type ClassValue, clsx } from 'clsx';
+import cronstrue from 'cronstrue';
 import { twMerge } from 'tailwind-merge';
 import type { OperationResource } from './catalogApi';
 
@@ -72,4 +73,13 @@ export function pluginsPageLink(pluginNames: string[]): string {
   return pluginNames.length
     ? `/plugins?only=${encodeURIComponent(pluginNames.join(','))}`
     : '/plugins';
+}
+
+/** Renders a cron expression as readable text, e.g. "At 09:00, every day". */
+export function friendlySchedule(expression: string): string {
+  try {
+    return cronstrue.toString(expression, { use24HourTimeFormat: true });
+  } catch {
+    return 'Custom schedule';
+  }
 }

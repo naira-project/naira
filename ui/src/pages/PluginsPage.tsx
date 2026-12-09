@@ -1,4 +1,3 @@
-import cronstrue from 'cronstrue';
 import { AlertCircle, Play, RefreshCw, X } from 'lucide-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -7,7 +6,12 @@ import { PluginStatusBadge } from '../components/PluginStatusBadge';
 import { Button } from '../components/ui/button';
 import { usePluginsStatus } from '../hooks/usePluginOperations';
 import type { ErrorResource, OperationResource, PluginResource } from '../lib/catalogApi';
-import { formatDuration, formatRelativeTime, latestOperationPerPlugin } from '../lib/utils';
+import {
+  formatDuration,
+  formatRelativeTime,
+  friendlySchedule,
+  latestOperationPerPlugin,
+} from '../lib/utils';
 
 /** Dedicated page for managing plugin ingestion and schedules. */
 export default function PluginsPage() {
@@ -262,12 +266,4 @@ function ScheduleCell({ schedule }: { schedule: string }) {
       </span>
     </div>
   );
-}
-
-function friendlySchedule(expression: string): string {
-  try {
-    return cronstrue.toString(expression, { use24HourTimeFormat: true });
-  } catch {
-    return 'Custom schedule';
-  }
 }
