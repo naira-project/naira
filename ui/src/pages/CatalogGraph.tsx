@@ -55,16 +55,20 @@ const typePalette: Record<string, { fill: string; stroke: string }> = {
   'HelmChart.fluxcd': { fill: '#fef3c7', stroke: '#b45309' },
   git_repository: { fill: '#e0e7ff', stroke: '#3730a3' },
 };
-
 const DEFAULT_PALETTE = { fill: '#ffffff', stroke: '#94a3b8' };
-const paletteFor = (kind: string) => typePalette[kind] ?? DEFAULT_PALETTE;
+
+function paletteFor(kind: string) {
+  return typePalette[kind] ?? DEFAULT_PALETTE;
+}
 
 /** Depth of the graph slice loaded when the tab is first opened. */
 const DEFAULT_DEPTH = 2;
 /** Horizontal distance between two consecutive depth columns. */
-const COLUMN_SPACING = 300;
+const COLUMN_SPACING = 350;
 /** Vertical distance between two nodes of the same depth column. */
 const ROW_SPACING = 150;
+/** How far (px, right and down) each card peeks out from behind a collapsed group. */
+const STACK_OFFSETS = [16, 8] as const;
 
 type Point = { x: number; y: number };
 
@@ -148,33 +152,48 @@ function toFlowNode(
   };
 }
 
-/** A collapsed group: one node standing in for all of its members. */
+/**
+ * A collapsed group: one node standing in for all of its members, drawn as a
+ * stack of cards. The front card is the node itself, so the handles (and the
+ * edges attached to them) sit on it; the cards behind are decoration.
+ */
 function toFlowGroupNode(
   group: GraphGroup,
   position: Point,
   onExpand: (groupId: string) => void,
 ): Node {
+  const stripe = { borderLeft: `6px solid ${paletteFor(group.memberKind).stroke}` };
   const color = paletteFor(group.memberKind).stroke;
 
   const label = (
-    <button
-      type="button"
-      aria-label={`Expand ${group.members.length} ${group.memberKind} nodes connected by ${group.kind}`}
-      onClick={(event) => {
-        event.stopPropagation();
-        onExpand(group.id);
-      }}
-      className="w-full rounded-lg px-3 py-3 text-left"
-      style={{ borderLeft: `6px solid ${color}` }}
-    >
-      <span className="block text-[10px] font-bold uppercase tracking-wider" style={{ color }}>
-        {group.memberKind}
-      </span>
-      <span className="mt-1 block font-semibold text-sm text-[#17324d]">
-        {group.members.length} nodes
-      </span>
-      <span className="block text-xs font-normal text-muted-foreground">Click to expand</span>
-    </button>
+    <div className="relative">
+      {STACK_OFFSETS.map((offset) => (
+        <span
+          key={offset}
+          aria-hidden="true"
+          className="absolute inset-0 rounded-[10px] border border-slate-200 bg-white"
+          style={{ ...stripe, transform: `translate(${offset}px, ${offset}px)` }}
+        />
+      ))}
+      <button
+        type="button"
+        aria-label={`Expand ${group.members.length} ${group.memberKind} nodes connected by ${group.kind}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onExpand(group.id);
+        }}
+        className="relative block w-full cursor-pointer rounded-[10px] border border-slate-200 bg-white px-3.5 py-3 text-left shadow-[0_12px_28px_rgba(15,23,42,0.06)]"
+        style={stripe}
+      >
+        <span className="block text-[10px] font-bold uppercase tracking-wider" style={{ color }}>
+          {group.memberKind}
+        </span>
+        <span className="mt-1 block font-semibold text-sm text-[#17324d]">
+          {group.members.length} nodes
+        </span>
+        <span className="block text-xs font-normal text-muted-foreground">Click to expand</span>
+      </button>
+    </div>
   );
 
   return {
@@ -184,14 +203,14 @@ function toFlowGroupNode(
     sourcePosition: Position.Right,
     targetPosition: Position.Left,
     data: { label },
+    selectable: false,
+    // The cards draw the node; React Flow's default frame must not show.
     style: {
       width: 220,
-      borderRadius: 10,
-      border: '1px solid #e2e8f0',
-      background: '#ffffff',
-      boxShadow: '0 12px 28px rgba(15, 23, 42, 0.06)',
-      color: '#17324d',
       padding: 0,
+      border: 'none',
+      background: 'transparent',
+      boxShadow: 'none',
     },
   };
 }
@@ -211,7 +230,6 @@ function layoutNodes(
   onExpandGroup: (groupId: string) => void,
 ): Node[] {
   const hidden = hiddenMembers(groups, expandedGroupIds);
-  const collapsedGroups = groups.filter((group) => !expandedGroupIds.has(group.id));
 
   const items: LayoutItem[] = [
     ...nodes
@@ -224,14 +242,16 @@ function layoutNodes(
           toFlowNode: (position) => toFlowNode(node, position, onFocus),
         }),
       ),
-    ...collapsedGroups.map(
-      (group): LayoutItem => ({
-        depth: group.depth,
-        kind: group.memberKind,
-        sortKey: group.id,
-        toFlowNode: (position) => toFlowGroupNode(group, position, onExpandGroup),
-      }),
-    ),
+    ...groups
+      .filter((group) => !expandedGroupIds.has(group.id))
+      .map(
+        (group): LayoutItem => ({
+          depth: group.depth,
+          kind: group.memberKind,
+          sortKey: group.id,
+          toFlowNode: (position) => toFlowGroupNode(group, position, onExpandGroup),
+        }),
+      ),
   ];
 
   const columns = new Map<number, LayoutItem[]>();
@@ -331,6 +351,8 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
     [navigate],
   );
 
+  // An expanded group disappears from the graph, so single groups can only be
+  // expanded; collapsing is done for all of them at once from the toolbar.
   const handleExpandGroup = useCallback((groupId: string) => {
     setExpandedGroupIds((current) => new Set(current).add(groupId));
   }, []);
@@ -460,9 +482,11 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
                 zoomable
                 nodeColor={(node) => {
                   const typedNode = graph.nodes.find((item) => graphNodeId(item) === node.id);
+                  if (typedNode) {
+                    return typedNode.isRoot ? '#0f5c61' : paletteFor(typedNode.kind).stroke;
+                  }
                   const group = groups.find((item) => item.id === node.id);
-                  const palette = paletteFor(typedNode?.kind ?? group?.memberKind ?? '');
-                  return typedNode?.isRoot ? '#0f5c61' : palette.stroke;
+                  return paletteFor(group?.memberKind ?? '').stroke;
                 }}
               />
               <Controls showInteractive={false} />

@@ -61,7 +61,7 @@ export function buildGraphGroups(
   return groups;
 }
 
-/** Member name → id of the collapsed group that hides it. */
+/** Member name → id of the collapsed group that currently hides it. */
 export function hiddenMembers(
   groups: GraphGroup[],
   expandedGroupIds: Set<string>,

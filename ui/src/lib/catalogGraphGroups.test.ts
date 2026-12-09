@@ -42,7 +42,7 @@ describe('buildGraphGroups', () => {
     const other = node('other', 'service');
     const overlapping = big.members
       .slice(0, MIN_GROUP_SIZE)
-      .map((m) => edge('other', m.name, 'owns'));
+      .map((member) => edge('other', member.name, 'owns'));
 
     const groups = buildGraphGroups([root, other, ...big.members], [...big.edges, ...overlapping]);
 
@@ -59,9 +59,9 @@ describe('buildGraphGroups', () => {
     const members = Array.from({ length: MIN_GROUP_SIZE }, (_, i) =>
       node(`c${i}`, 'application', -1),
     );
-    const edges = members.map((m) => ({
-      ...edge(m.name, 'root'),
-      id: `incoming:${m.name}`,
+    const edges = members.map((member) => ({
+      ...edge(member.name, 'root'),
+      id: `incoming:${member.name}`,
       direction: 'incoming' as const,
     }));
 
@@ -71,10 +71,25 @@ describe('buildGraphGroups', () => {
   });
 });
 
+describe('hiddenMembers', () => {
+  const { members, edges } = fanOut('root', 'm', 6);
+  const groups = buildGraphGroups([root, ...members], edges);
+
+  it('maps members of collapsed groups to their group id', () => {
+    const hidden = hiddenMembers(groups, new Set());
+
+    expect(hidden.size).toBe(6);
+    expect(hidden.get('m0')).toBe(groups[0].id);
+  });
+
+  it('hides nothing once the group is expanded', () => {
+    expect(hiddenMembers(groups, new Set([groups[0].id])).size).toBe(0);
+  });
+});
+
 describe('buildDisplayEdges', () => {
   const { members, edges } = fanOut('root', 'm', 6);
-  const nodes = [root, ...members];
-  const groups = buildGraphGroups(nodes, edges);
+  const groups = buildGraphGroups([root, ...members], edges);
 
   it('collapses a group into one counted edge', () => {
     const display = buildDisplayEdges(edges, groups, new Set());
@@ -95,16 +110,13 @@ describe('buildDisplayEdges', () => {
     expect(display.every((item) => item.count === 1)).toBe(true);
   });
 
-  it('does not hide members of an expanded group', () => {
-    expect(hiddenMembers(groups, new Set([groups[0].id]))).toEqual(new Map());
-  });
+  it('merges parallel relations even when nothing is grouped', () => {
+    const parallel = { ...edge('root', 'x'), id: 'outgoing:parallel' };
+    const display = buildDisplayEdges([edge('root', 'x'), parallel], [], new Set());
 
-  it('merges parallel edges when there are no groups', () => {
-    const parallelEdges = [edge('root', 'm0'), { ...edge('root', 'm0'), id: 'outgoing:parallel' }];
-    const display = buildDisplayEdges(parallelEdges, [], new Set());
-
-    expect(display).toHaveLength(1);
-    expect(display[0]).toMatchObject({ kind: 'uses', count: 2 });
+    expect(display).toEqual([
+      expect.objectContaining({ fromNode: 'root', toNode: 'x', kind: 'uses', count: 2 }),
+    ]);
   });
 
   it('attaches a nested group to the group that hides its anchor', () => {
