@@ -51,7 +51,7 @@ func main() {
 		logger.Fatalf("failed to configure scheduler: %v", err)
 	}
 
-	router, err := httpapi.NewRouter(catalogService, runner, config.Plugins, logger, keycloak.Config{
+	router, err := httpapi.NewRouter(store, runner, config.Plugins, logger, keycloak.Config{
 		Client: keycloakClient,
 		Realm:  config.KeycloakRealm,
 		Issuer: config.KeycloakIssuer,
