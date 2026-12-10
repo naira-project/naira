@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Naira Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+
+name: PR Issue Link
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  issue-link:
+    name: Validate · Linked Issue
+    permissions:
+      pull-requests: read
+      issues: read
+    uses: naira-project/naira-github-workflows/.github/workflows/reusable-pr-issue-link.yml@7047d4f26ff00152e9faeb4bcafd7dcda5783ba9
+    with:
+      # Warn only during rollout; switch to true and make the check required afterwards.
+      enforce: false
