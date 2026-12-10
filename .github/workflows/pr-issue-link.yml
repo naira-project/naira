@@ -20,7 +20,7 @@ jobs:
     permissions:
       pull-requests: read
       issues: read
-    uses: naira-project/naira-github-workflows/.github/workflows/reusable-pr-issue-link.yml@5d3d72272b60773fb877d8ab3be701dece583f1c
+    uses: naira-project/naira-github-workflows/.github/workflows/reusable-pr-issue-link.yml@3b2bea2e25844ec7482471446f28e07e4338d3b9
     with:
       # Warn only during rollout; switch to true and make the check required afterwards.
       enforce: false
