@@ -24,14 +24,12 @@ type Registry struct {
 
 // DeleteCluster removes the registration and attempts to clean up its uploaded kubeconfig.
 func (r *Registry) DeleteCluster(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID) error {
-	if r.Uploads != nil {
-		if err := r.Uploads.DeleteCluster(ctx, caller, workspace, id); err != nil {
-			return fmt.Errorf("delete registration and managed credentials: %w", err)
-		}
-		return nil
-	}
-	if _, err := r.Registrations.DeleteCluster(ctx, caller, workspace, id); err != nil {
+	deleted, err := r.Registrations.DeleteCluster(ctx, caller, workspace, id)
+	if err != nil {
 		return fmt.Errorf("delete registration: %w", err)
+	}
+	if r.Uploads != nil {
+		r.Uploads.cleanupManagedCredentials(ctx, deleted)
 	}
 	return nil
 }
@@ -39,14 +37,13 @@ func (r *Registry) DeleteCluster(ctx context.Context, caller clusterregistry.Cal
 // DeleteWorkspace removes an owned workspace and all its cluster registrations.
 // Uploaded credentials are cleaned up on a best-effort basis.
 func (r *Registry) DeleteWorkspace(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace) error {
-	if r.Uploads != nil {
-		if err := r.Uploads.DeleteWorkspace(ctx, caller, workspace); err != nil {
-			return fmt.Errorf("delete workspace and managed credentials: %w", err)
-		}
-		return nil
-	}
-	if _, err := r.Registrations.DeleteWorkspace(ctx, caller, workspace); err != nil {
+	// Use the committed deletion, not an earlier snapshot that might miss concurrent uploads.
+	deleted, err := r.Registrations.DeleteWorkspace(ctx, caller, workspace)
+	if err != nil {
 		return fmt.Errorf("delete workspace: %w", err)
+	}
+	if r.Uploads != nil {
+		r.Uploads.cleanupManagedCredentials(ctx, deleted...)
 	}
 	return nil
 }

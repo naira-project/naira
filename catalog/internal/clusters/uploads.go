@@ -121,28 +121,6 @@ func (s *UploadService) ReplaceKubeconfig(ctx context.Context, caller clusterreg
 	return updated, nil
 }
 
-// DeleteCluster removes a registration and attempts to remove its uploaded Secret, if any.
-func (s *UploadService) DeleteCluster(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID) error {
-	cluster, err := s.registrations.DeleteCluster(ctx, caller, workspace, id)
-	if err != nil {
-		return fmt.Errorf("delete registration: %w", err)
-	}
-	s.cleanupManagedCredentials(ctx, cluster)
-	return nil
-}
-
-// DeleteWorkspace removes an owned workspace and attempts to clean up all its uploaded Secrets.
-func (s *UploadService) DeleteWorkspace(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace) error {
-	// Take the cleanup list from the deletion itself, not an earlier snapshot:
-	// a concurrent upload may have registered another cluster in the meantime.
-	deleted, err := s.registrations.DeleteWorkspace(ctx, caller, workspace)
-	if err != nil {
-		return fmt.Errorf("delete workspace: %w", err)
-	}
-	s.cleanupManagedCredentials(ctx, deleted...)
-	return nil
-}
-
 func (s *UploadService) cleanupManagedCredentials(ctx context.Context, clusters ...clusterregistry.Cluster) {
 	// Each retired reference is unique and cannot become active again.
 	// Bound the whole batch independently of the request that committed the deletion.

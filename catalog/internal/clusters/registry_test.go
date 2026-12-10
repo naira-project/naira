@@ -125,11 +125,12 @@ func TestNewRegistryWithCredentials(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, &result, stored.LastValidation)
 
-	require.NoError(t, registry.Registrations.UpdateCluster(t.Context(), caller, workspace, cluster.ID, clusterregistry.UpdateParams{
+	_, err = registry.ConnectionTests.ReplaceOperatorConnection(t.Context(), caller, workspace, cluster.ID, clusterregistry.UpdateParams{
 		Name:          cluster.Name,
 		CredentialRef: "kubernetes-secret:naira/other#kubeconfig",
 		Kubernetes:    cluster.Kubernetes.Connection,
-	}))
+	})
+	require.NoError(t, err)
 	result, err = registry.ConnectionTests.TestConnection(t.Context(), caller, workspace, cluster.ID)
 	require.NoError(t, err)
 	require.Len(t, result.Checks, 1)

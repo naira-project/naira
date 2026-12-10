@@ -133,17 +133,6 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	result, err = service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, clusterregistry.ValidationReady, result.Status)
-	require.NoError(t, service.registry.UpdateCluster(t.Context(), caller, cluster.Workspace, cluster.ID, clusterregistry.UpdateParams{
-		Name:          cluster.Name,
-		CredentialRef: "replacement-reference",
-		Kubernetes:    cluster.Kubernetes.Connection,
-	}))
-	got, err = store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
-	require.NoError(t, err)
-	assert.Equal(t, clusterregistry.ValidationPending, got.ValidationStatus)
-	assert.Nil(t, got.LastValidation)
-	assert.Nil(t, got.LastValidationAt)
-	assert.Equal(t, "installation-a", got.Kubernetes.KubeSystemUID)
 }
 
 func TestValidationRevisionAndAccess(t *testing.T) {
@@ -183,14 +172,11 @@ func TestValidationRevisionAndAccess(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	require.NoError(t, service.registry.UpdateCluster(t.Context(), caller, cluster.Workspace, cluster.ID, clusterregistry.UpdateParams{
-		Name:          "changed",
-		CredentialRef: cluster.CredentialRef,
-		Kubernetes:    cluster.Kubernetes.Connection,
-	}))
+	editErr := service.registry.RenameCluster(t.Context(), caller, cluster.Workspace, cluster.ID, "changed")
 	close(finish)
 	// Then a result for the stale revision must never overwrite the newer registration.
 	require.ErrorIs(t, <-done, clusterregistry.ErrValidationConflict)
+	require.NoError(t, editErr)
 	got, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, clusterregistry.ValidationPending, got.ValidationStatus)

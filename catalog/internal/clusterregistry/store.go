@@ -34,8 +34,6 @@ type Store interface {
 	ListClusters(ctx context.Context, workspace Workspace) ([]Cluster, error)
 	// RenameCluster atomically changes the name without changing the connection or its validation result.
 	RenameCluster(ctx context.Context, workspace Workspace, id uuid.UUID, name string) error
-	// UpdateCluster atomically applies the same metadata and validation rules as ApplyUpdate.
-	UpdateCluster(ctx context.Context, workspace Workspace, id uuid.UUID, params UpdateParams) error
 	// UpdateClusterConnection atomically applies a connection edit and its optional
 	// validation report, returning the saved registration. It rejects stale
 	// revisions. Changes to a verified connection require a successful report
