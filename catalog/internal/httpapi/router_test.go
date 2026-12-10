@@ -17,7 +17,11 @@ import (
 
 	"github.com/naira-project/naira/catalog/internal/auth/keycloak"
 	"github.com/naira-project/naira/catalog/internal/catalog"
+	"github.com/naira-project/naira/catalog/internal/clusterregistry"
+	"github.com/naira-project/naira/catalog/internal/clusterregistry/connectiontest"
+	"github.com/naira-project/naira/catalog/internal/clusters"
 	"github.com/naira-project/naira/catalog/internal/httpapi/mocks"
+	"github.com/naira-project/naira/catalog/internal/pluginrun"
 )
 
 //go:generate moq -out mocks/reader_mock.go -pkg mocks -skip-ensure ../catalog Reader:CatalogReaderMock
@@ -49,6 +53,48 @@ func (stubTokenDecoder) DecodeAccessToken(_ context.Context, accessToken, _ stri
 func withAuth(req *http.Request, bearerToken string) *http.Request {
 	req.Header.Set("Authorization", "Bearer "+bearerToken)
 	return req
+}
+
+func newTestClusterRegistry(t *testing.T) *clusters.Registry {
+	t.Helper()
+	registry, err := clusters.New(nil, "")
+	require.NoError(t, err)
+	return registry
+}
+
+func newTestRouter(t *testing.T, reader catalog.Reader, runner pluginrun.PluginRunner, plugins catalog.PluginConfigsByName) http.Handler {
+	t.Helper()
+	router, err := NewRouter(reader, runner, plugins, discardLogger, testKeycloak, newTestClusterRegistry(t))
+	require.NoError(t, err)
+	return router
+}
+
+func TestNewRouterRequiresClusterRegistry(t *testing.T) {
+	// Given either registry dependency missing, construction fails before exposing any routes.
+	for _, tt := range []struct {
+		name     string
+		registry *clusters.Registry
+	}{
+		{name: "missing registry"},
+		{
+			name:     "empty registry",
+			registry: &clusters.Registry{},
+		},
+		{
+			name:     "missing connection tests",
+			registry: &clusters.Registry{Registrations: clusterregistry.NewService(clusterregistry.NewMemoryStore())},
+		},
+		{
+			name:     "missing registrations",
+			registry: &clusters.Registry{ConnectionTests: &connectiontest.Service{}},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			router, err := NewRouter(&mocks.CatalogReaderMock{}, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak, tt.registry)
+			require.ErrorContains(t, err, "cluster registry with registration and connection test services is required")
+			assert.Nil(t, router)
+		})
+	}
 }
 
 // doRequest executes an authenticated HTTP request against the router.
@@ -106,8 +152,7 @@ func TestRouterServesCurrentEndpoints(t *testing.T) {
 			return []catalog.Relation{usesModelRelation, usedByRelation}, nil
 		},
 	}
-	router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
-	require.NoError(t, err)
+	router := newTestRouter(t, reader, &mocks.PluginRunnerMock{}, nil)
 
 	tests := []struct {
 		name            string
@@ -206,8 +251,7 @@ func TestListNodesSortsByName(t *testing.T) {
 			return []catalog.Node{modelNode, appNode}, nil // intentionally not sorted
 		},
 	}
-	router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
-	require.NoError(t, err)
+	router := newTestRouter(t, reader, &mocks.PluginRunnerMock{}, nil)
 
 	rec := doRequest(t, router, http.MethodGet, "/v1/nodes")
 
@@ -230,8 +274,7 @@ func TestGetNode(t *testing.T) {
 				return node, nil
 			},
 		}
-		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
-		require.NoError(t, err)
+		router := newTestRouter(t, reader, &mocks.PluginRunnerMock{}, nil)
 
 		rec := doRequest(t, router, http.MethodGet, "/v1/nodes/owner/%40naira-project/dev")
 
@@ -256,8 +299,7 @@ func TestGetNode(t *testing.T) {
 				return catalog.Node{}, fmt.Errorf("node: %w", catalog.ErrNodeNotFound)
 			},
 		}
-		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
-		require.NoError(t, err)
+		router := newTestRouter(t, reader, &mocks.PluginRunnerMock{}, nil)
 
 		rec := doRequest(t, router, http.MethodGet, "/v1/nodes/model/missing")
 
@@ -271,8 +313,7 @@ func TestListKindsEndpoint(t *testing.T) {
 		reader := &mocks.CatalogReaderMock{
 			ListKindsFunc: func(context.Context) ([]string, error) { return kinds, nil },
 		}
-		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
-		require.NoError(t, err)
+		router := newTestRouter(t, reader, &mocks.PluginRunnerMock{}, nil)
 		return router, reader
 	}
 
@@ -332,8 +373,7 @@ func TestListKindsEndpoint(t *testing.T) {
 		reader := &mocks.CatalogReaderMock{
 			ListKindsFunc: func(context.Context) ([]string, error) { return nil, errors.New("database offline") },
 		}
-		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
-		require.NoError(t, err)
+		router := newTestRouter(t, reader, &mocks.PluginRunnerMock{}, nil)
 
 		rec := doRequest(t, router, http.MethodGet, "/v1/kinds")
 
@@ -351,8 +391,7 @@ func TestListKindsEndpoint(t *testing.T) {
 }
 
 func TestAuthVerify(t *testing.T) {
-	router, err := NewRouter(&mocks.CatalogReaderMock{}, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
-	require.NoError(t, err)
+	router := newTestRouter(t, &mocks.CatalogReaderMock{}, &mocks.PluginRunnerMock{}, nil)
 
 	tests := []struct {
 		name               string
