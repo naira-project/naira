@@ -1,5 +1,5 @@
 import { AlertCircle, ExternalLink } from 'lucide-react';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { useCatalogGraph } from '@/hooks/useCatalogGraph';
 import type { NodeResource } from '@/lib/catalogApi';
@@ -51,18 +51,17 @@ export default function LangfuseMetrics({ node }: LangfuseMetricsProps) {
 }
 
 function ScopeCard({ scope }: { scope: LangfuseMetricsModel }) {
+  const now = useNow();
   const windowLabel = formatWindow(scope.window);
-  const collected = formatRelativeTime(scope.collectedAt);
-  const staleSince = formatRelativeTime(scope.staleSince);
+  const collected = formatRelativeTime(scope.collectedAt, now);
+  const staleSince = formatRelativeTime(scope.staleSince, now);
 
   return (
     <Card>
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-2">
-            <h3 className="text-sm font-semibold text-foreground">
-              {scope.scope || 'Whole project'}
-            </h3>
+            <h3 className="text-sm font-semibold text-foreground">{scope.path}</h3>
             {/* The catalog keeps one snapshot, so the header carries the
                 window and the age; a number alone cannot be read. */}
             {windowLabel && <span className="text-xs text-muted-foreground">{windowLabel}</span>}
@@ -96,8 +95,9 @@ function ScopeCard({ scope }: { scope: LangfuseMetricsModel }) {
             label={scope.scoreName ? scoreLabel(scope.scoreName) : 'Feedback'}
             value={formatScore(scope.scoreMean)}
             detail={detailForScore(scope)}
-            // The plugin also omits score_name when the score query fails.
-            emptyText={scope.scoreName ? undefined : 'Not configured'}
+            // The plugin leaves out score_name both when no score is configured
+            // and when the score query failed, so the text names neither.
+            emptyText={scope.scoreName ? undefined : 'Score data unavailable'}
           />
         </div>
 
@@ -121,6 +121,16 @@ function ScopeCard({ scope }: { scope: LangfuseMetricsModel }) {
       </CardContent>
     </Card>
   );
+}
+
+/** The current time, updated every minute, the finest step formatRelativeTime shows. */
+function useNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
 }
 
 /** One metric. A null value renders as "—" with emptyText, not as zero. */

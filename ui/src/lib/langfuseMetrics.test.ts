@@ -67,7 +67,6 @@ describe('langfuseMetricsFromGraph', () => {
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
       path: 'demo',
-      scope: '',
       tracesUrl: 'https://langfuse.example.com/project/cm0demo/traces',
       totalCostUsd: '12.34',
       avgLatency: '842',

@@ -14,8 +14,6 @@ export interface LangfuseMetrics {
   name: string;
   kind: string;
   path: string;
-  /** Trace name this slice covers; empty means the project as a whole. */
-  scope: string;
   tracesUrl: string;
   window: string;
   collectedAt: string;
@@ -60,7 +58,6 @@ export function langfuseMetricsFromGraph(
         name: node.name,
         kind: node.kind,
         path: node.path,
-        scope: propString(props, 'scope'),
         tracesUrl: propString(props, 'traces_url'),
         window: propString(props, 'window'),
         collectedAt: propString(props, 'collected_at'),
