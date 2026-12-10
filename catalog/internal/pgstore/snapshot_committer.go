@@ -71,10 +71,10 @@ func (c *SnapshotCommitter) CompleteSnapshotOperation(
 	return result, nil
 }
 
-// snapshotLockKey is the advisory lock key ("catalog") held while applying a
+// snapshotLockKey is the advisory lock key held while applying a
 // snapshot. The lock is global: snapshots of all plugins are serialized, which
 // trades throughput for race-free orphan cleanup.
-const snapshotLockKey int64 = 0x636174616c6f67
+const snapshotLockKey int64 = 0x636174616c6f67 // ASCII codes of characters in: "catalog"
 
 // applySnapshot upserts pluginName's claims for nodes/relations, prunes
 // everything previously claimed by pluginName that isn't part of this

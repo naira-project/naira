@@ -179,8 +179,8 @@ type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// transition runs an UPDATE that moves operation name to state to, and
-// reports why it did not match any row.
+// transition runs an UPDATE that moves operation name to state to, or
+// reports any error encountered (including when the update did not match any row).
 func transition(ctx context.Context, q querier, name string, to operations.State, update string, args ...any) error {
 	tag, err := q.Exec(ctx, update, args...)
 	if err != nil {
