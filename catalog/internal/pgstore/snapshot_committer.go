@@ -12,9 +12,10 @@ import (
 	"github.com/naira-project/naira/catalog/internal/catalog"
 )
 
-// ErrInvariantViolated marks errors caused by a bug in this package or by
-// corrupted data, not by invalid input or a database failure. Callers should
-// report such errors, not retry them.
+// ErrInvariantViolated is returned when the database does not match what this
+// package expects after a write, for example when an upsert affects fewer rows
+// than were sent. It points to a bug in this package or to inconsistent data
+// in the database, not to a problem with the caller's input.
 var ErrInvariantViolated = errors.New("pgstore invariant violated")
 
 type SnapshotCommitter struct {
