@@ -200,9 +200,14 @@ func TestMemoryStoreRejectsCrossWorkspaceAccess(t *testing.T) {
 		CredentialRef: "replacement-reference",
 		Kubernetes:    KubernetesConnection{APIEndpoint: "https://replacement.example.com"},
 	}
-	denied = store.UpdateCluster(t.Context(), Workspace{ID: "workspace-b"}, cluster.ID, params)
+	denied = store.RenameCluster(t.Context(), Workspace{ID: "workspace-b"}, cluster.ID, params.Name)
 	require.ErrorIs(t, denied, ErrNotFound)
-	missing = store.UpdateCluster(t.Context(), Workspace{ID: "workspace-b"}, uuid.New(), params)
+	missing = store.RenameCluster(t.Context(), Workspace{ID: "workspace-b"}, uuid.New(), params.Name)
+	require.ErrorIs(t, missing, ErrNotFound)
+	assert.EqualError(t, denied, missing.Error())
+	_, denied = store.UpdateClusterConnection(t.Context(), Workspace{ID: "workspace-b"}, cluster.ID, cluster.UpdatedAt, params, nil)
+	require.ErrorIs(t, denied, ErrNotFound)
+	_, missing = store.UpdateClusterConnection(t.Context(), Workspace{ID: "workspace-b"}, uuid.New(), cluster.UpdatedAt, params, nil)
 	require.ErrorIs(t, missing, ErrNotFound)
 	assert.EqualError(t, denied, missing.Error())
 	assert.NotContains(t, denied.Error(), cluster.Name)
@@ -223,13 +228,16 @@ func TestMemoryStoreRejectsInvalidWorkspace(t *testing.T) {
 			list, err := store.ListClusters(t.Context(), Workspace{ID: workspace})
 			require.ErrorIs(t, err, ErrInvalidWorkspace)
 			assert.Nil(t, list)
-			err = store.UpdateCluster(t.Context(), Workspace{ID: workspace}, uuid.New(), UpdateParams{})
+			err = store.RenameCluster(t.Context(), Workspace{ID: workspace}, uuid.New(), "renamed")
+			require.ErrorIs(t, err, ErrInvalidWorkspace)
+			_, err = store.UpdateClusterConnection(t.Context(), Workspace{ID: workspace}, uuid.New(), time.Time{}, UpdateParams{}, nil)
 			require.ErrorIs(t, err, ErrInvalidWorkspace)
 		})
 	}
 }
 
-func TestMemoryStoreUpdate(t *testing.T) {
+func TestMemoryStoreConnectionChangesClearFailedValidation(t *testing.T) {
+	// A registration that has never been verified may save new settings before probing again.
 	createdAt := time.Now().UTC().Add(-time.Hour)
 	validatedAt := createdAt.Add(time.Minute)
 	base := Cluster{
@@ -237,38 +245,34 @@ func TestMemoryStoreUpdate(t *testing.T) {
 		Name:             "production",
 		Workspace:        Workspace{ID: "workspace-a"},
 		CredentialRef:    "secret:production",
-		ValidationStatus: ValidationReady,
+		ValidationStatus: ValidationFailed,
 		LastValidationAt: &validatedAt,
-		CreatedAt:        createdAt,
-		UpdatedAt:        validatedAt,
+		LastValidation: &ValidationResult{
+			Status:    ValidationFailed,
+			CheckedAt: validatedAt,
+			Checks:    []AccessCheck{{Name: "services", Code: "FORBIDDEN"}},
+		},
+		CreatedAt: createdAt,
+		UpdatedAt: validatedAt,
 		Kubernetes: KubernetesDetails{
-			Connection:    KubernetesConnection{APIEndpoint: "https://production.example.com"},
-			KubeSystemUID: "installation-uid",
+			Connection: KubernetesConnection{APIEndpoint: "https://production.example.com"},
 		},
 	}
 	tests := []struct {
-		name       string
-		change     func(*UpdateParams)
-		invalidate bool
+		name   string
+		change func(*UpdateParams)
 	}{
 		{
-			name:   "rename preserves validation",
-			change: func(p *UpdateParams) { p.Name = "renamed" },
+			name:   "credential reference changes",
+			change: func(p *UpdateParams) { p.CredentialRef = "replacement-reference" },
 		},
 		{
-			name:       "credential reference change invalidates validation",
-			change:     func(p *UpdateParams) { p.CredentialRef = "replacement-reference" },
-			invalidate: true,
+			name:   "endpoint changes",
+			change: func(p *UpdateParams) { p.Kubernetes.APIEndpoint = "https://replacement.example.com" },
 		},
 		{
-			name:       "endpoint change invalidates validation",
-			change:     func(p *UpdateParams) { p.Kubernetes.APIEndpoint = "https://replacement.example.com" },
-			invalidate: true,
-		},
-		{
-			name:       "context change invalidates validation",
-			change:     func(p *UpdateParams) { p.Kubernetes.Context = "another-context" },
-			invalidate: true,
+			name:   "context changes",
+			change: func(p *UpdateParams) { p.Kubernetes.Context = "another-context" },
 		},
 	}
 	for _, tt := range tests {
@@ -282,7 +286,8 @@ func TestMemoryStoreUpdate(t *testing.T) {
 			}
 			tt.change(&params)
 			before := time.Now().UTC()
-			require.NoError(t, store.UpdateCluster(t.Context(), base.Workspace, base.ID, params))
+			updated, err := store.UpdateClusterConnection(t.Context(), base.Workspace, base.ID, base.UpdatedAt, params, nil)
+			require.NoError(t, err)
 			after := time.Now().UTC()
 			got, err := store.GetCluster(t.Context(), base.Workspace, base.ID)
 			require.NoError(t, err)
@@ -291,19 +296,12 @@ func TestMemoryStoreUpdate(t *testing.T) {
 			want.Name = params.Name
 			want.CredentialRef = params.CredentialRef
 			want.UpdatedAt = got.UpdatedAt
-			want.Kubernetes = KubernetesDetails{
-				Connection:    params.Kubernetes,
-				KubeSystemUID: "installation-uid",
-			}
-			if tt.invalidate {
-				want.ValidationStatus = ValidationPending
-				want.LastValidationAt = nil
-			}
+			want.Kubernetes.Connection = params.Kubernetes
+			want.ValidationStatus = ValidationPending
+			want.LastValidationAt = nil
+			want.LastValidation = nil
 			assert.Equal(t, want, got)
-			params.Kubernetes.APIEndpoint = "https://mutated-input.example.com"
-			again, err := store.GetCluster(t.Context(), base.Workspace, base.ID)
-			require.NoError(t, err)
-			assert.Equal(t, want, again)
+			assert.Equal(t, got, updated)
 		})
 	}
 }
@@ -340,11 +338,11 @@ func TestMemoryStoreUpdateFailureIsAtomic(t *testing.T) {
 			store := newStoreWithWorkspaces(t)
 			require.NoError(t, store.CreateCluster(t.Context(), base))
 			require.NoError(t, store.CreateCluster(t.Context(), other))
-			err := store.UpdateCluster(t.Context(), base.Workspace, base.ID, UpdateParams{
+			_, err := store.UpdateClusterConnection(t.Context(), base.Workspace, base.ID, base.UpdatedAt, UpdateParams{
 				Name:          tt.newName,
 				CredentialRef: "replacement-reference",
 				Kubernetes:    KubernetesConnection{APIEndpoint: "https://replacement.example.com"},
-			})
+			}, nil)
 			require.ErrorIs(t, err, tt.wantErr)
 			got, err := store.GetCluster(t.Context(), base.Workspace, base.ID)
 			require.NoError(t, err)
@@ -412,11 +410,7 @@ func TestMemoryStoreNameUniquenessAfterRename(t *testing.T) {
 	other.Name = "renamed"
 	require.NoError(t, store.CreateCluster(t.Context(), other))
 
-	require.NoError(t, store.UpdateCluster(t.Context(), cluster.Workspace, cluster.ID, UpdateParams{
-		Name:          "renamed",
-		CredentialRef: cluster.CredentialRef,
-		Kubernetes:    cluster.Kubernetes.Connection,
-	}))
+	require.NoError(t, store.RenameCluster(t.Context(), cluster.Workspace, cluster.ID, "renamed"))
 
 	for _, name := range []string{"production", "Renamed"} {
 		candidate := cluster
@@ -452,11 +446,9 @@ func TestMemoryStoreCanceledContext(t *testing.T) {
 	list, err = store.ListClusters(ctx, cluster.Workspace)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Nil(t, list)
-	err = store.UpdateCluster(ctx, cluster.Workspace, cluster.ID, UpdateParams{
-		Name:          "renamed",
-		CredentialRef: cluster.CredentialRef,
-		Kubernetes:    cluster.Kubernetes.Connection,
-	})
+	err = store.RenameCluster(ctx, cluster.Workspace, cluster.ID, "renamed")
+	require.ErrorIs(t, err, context.Canceled)
+	_, err = store.UpdateClusterConnection(ctx, cluster.Workspace, cluster.ID, cluster.UpdatedAt, UpdateParams{}, nil)
 	require.ErrorIs(t, err, context.Canceled)
 	got, err = store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
@@ -516,11 +508,7 @@ func TestMemoryStoreConcurrentRenameAndRead(t *testing.T) {
 		require.NoError(t, store.CreateCluster(t.Context(), cluster))
 		wg.Go(func() {
 			<-start
-			results <- store.UpdateCluster(t.Context(), cluster.Workspace, cluster.ID, UpdateParams{
-				Name:          "shared-name",
-				CredentialRef: cluster.CredentialRef,
-				Kubernetes:    cluster.Kubernetes.Connection,
-			})
+			results <- store.RenameCluster(t.Context(), cluster.Workspace, cluster.ID, "shared-name")
 			got, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 			if assert.NoError(t, err) {
 				got.Kubernetes.KubeSystemUID = "local-only"
@@ -639,15 +627,10 @@ func TestMemoryStoreRenamePreservesValidation(t *testing.T) {
 	require.NoError(t, store.SaveClusterValidation(t.Context(), cluster.Workspace, cluster.ID, cluster.UpdatedAt, result))
 	want, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
-	params := UpdateParams{
-		Name:          "renamed",
-		CredentialRef: cluster.CredentialRef,
-		Kubernetes:    cluster.Kubernetes.Connection,
-	}
-	require.NoError(t, store.UpdateCluster(t.Context(), cluster.Workspace, cluster.ID, params))
+	require.NoError(t, store.RenameCluster(t.Context(), cluster.Workspace, cluster.ID, "renamed"))
 	got, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
-	want.Name = params.Name
+	want.Name = "renamed"
 	want.UpdatedAt = got.UpdatedAt
 	assert.Equal(t, want, got)
 

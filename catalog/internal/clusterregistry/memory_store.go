@@ -161,25 +161,11 @@ func (s *MemoryStore) ListClusters(ctx context.Context, workspace Workspace) ([]
 }
 
 func (s *MemoryStore) RenameCluster(ctx context.Context, workspace Workspace, id uuid.UUID, name string) error {
-	return s.updateCluster(ctx, workspace, id, func(cluster Cluster) UpdateParams {
-		return UpdateParams{
-			Name:          name,
-			CredentialRef: cluster.CredentialRef,
-			Kubernetes:    cluster.Kubernetes.Connection,
-		}
-	})
-}
-
-func (s *MemoryStore) UpdateCluster(ctx context.Context, workspace Workspace, id uuid.UUID, params UpdateParams) error {
-	return s.updateCluster(ctx, workspace, id, func(Cluster) UpdateParams { return params })
-}
-
-func (s *MemoryStore) updateCluster(ctx context.Context, workspace Workspace, id uuid.UUID, buildParams func(Cluster) UpdateParams) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("update cluster: %w", err)
+		return fmt.Errorf("rename cluster: %w", err)
 	}
 	if err := workspace.Validate(); err != nil {
 		return fmt.Errorf("validate workspace ID: %w", err)
@@ -188,11 +174,15 @@ func (s *MemoryStore) updateCluster(ctx context.Context, workspace Workspace, id
 	if !exists || cluster.Workspace != workspace {
 		return fmt.Errorf("update cluster: %w", ErrNotFound)
 	}
-	if err := cluster.ApplyUpdate(buildParams(cluster)); err != nil {
+	if err := cluster.ApplyUpdate(UpdateParams{
+		Name:          name,
+		CredentialRef: cluster.CredentialRef,
+		Kubernetes:    cluster.Kubernetes.Connection,
+	}); err != nil {
 		return fmt.Errorf("apply cluster update: %w", err)
 	}
 	if s.clusterNameTaken(workspace, id, cluster.Name) {
-		return fmt.Errorf("update cluster: %w", ErrAlreadyExists)
+		return fmt.Errorf("rename cluster: %w", ErrAlreadyExists)
 	}
 	s.clusters[id] = cluster
 	return nil

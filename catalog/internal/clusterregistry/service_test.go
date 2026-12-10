@@ -69,7 +69,9 @@ func TestServiceDeniesBeforeClusterAccess(t *testing.T) {
 			list, err := service.ListClusters(t.Context(), tt.caller, tt.workspace)
 			require.ErrorIs(t, err, tt.want)
 			assert.Nil(t, list)
-			require.ErrorIs(t, service.UpdateCluster(t.Context(), tt.caller, tt.workspace, uuid.New(), UpdateParams{}), tt.want)
+			require.ErrorIs(t, service.RenameCluster(t.Context(), tt.caller, tt.workspace, uuid.New(), "renamed"), tt.want)
+			_, err = service.UpdateClusterConnection(t.Context(), tt.caller, Cluster{Workspace: tt.workspace}, UpdateParams{}, nil)
+			require.ErrorIs(t, err, tt.want)
 			_, err = service.DeleteCluster(t.Context(), tt.caller, tt.workspace, uuid.New())
 			require.ErrorIs(t, err, tt.want)
 		})
@@ -83,7 +85,9 @@ func TestServiceDeniesBeforeClusterAccess(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 	_, err = service.ListClusters(ctx, caller, workspace)
 	require.ErrorIs(t, err, context.Canceled)
-	require.ErrorIs(t, service.UpdateCluster(ctx, caller, workspace, uuid.New(), UpdateParams{}), context.Canceled)
+	require.ErrorIs(t, service.RenameCluster(ctx, caller, workspace, uuid.New(), "renamed"), context.Canceled)
+	_, err = service.UpdateClusterConnection(ctx, caller, Cluster{Workspace: workspace}, UpdateParams{}, nil)
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestServicePrivateWorkspaces(t *testing.T) {
@@ -136,18 +140,22 @@ func TestServicePrivateWorkspaces(t *testing.T) {
 	require.ErrorIs(t, err, ErrWorkspaceNotFound)
 	_, err = service.GetCluster(t.Context(), bob, bobWorkspace.Workspace, first.ID)
 	require.ErrorIs(t, err, ErrNotFound)
-	require.ErrorIs(t, service.UpdateCluster(t.Context(), bob, workspace, first.ID, UpdateParams{}), ErrWorkspaceNotFound)
-	require.NoError(t, service.UpdateCluster(t.Context(), alice, workspace, first.ID, UpdateParams{
+	require.ErrorIs(t, service.RenameCluster(t.Context(), bob, workspace, first.ID, "renamed"), ErrWorkspaceNotFound)
+	_, err = service.UpdateClusterConnection(t.Context(), bob, first, UpdateParams{}, nil)
+	require.ErrorIs(t, err, ErrWorkspaceNotFound)
+	updated, err := service.UpdateClusterConnection(t.Context(), alice, first, UpdateParams{
 		Name:          "renamed",
 		CredentialRef: "secret:replacement",
 		Kubernetes:    params.Kubernetes,
-	}))
+	}, nil)
+	require.NoError(t, err)
 	got, err := service.GetCluster(t.Context(), alice, workspace, first.ID)
 	require.NoError(t, err)
 	first.Name = "renamed"
 	first.CredentialRef = "secret:replacement"
 	first.UpdatedAt = got.UpdatedAt
 	assert.Equal(t, first, got)
+	assert.Equal(t, got, updated)
 	deleted, err := service.DeleteCluster(t.Context(), alice, workspace, first.ID)
 	require.NoError(t, err)
 	assert.Equal(t, first, deleted)

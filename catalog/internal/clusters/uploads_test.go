@@ -98,7 +98,9 @@ func TestUploadedClusterLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, secrets.Items, 1, "failed registration cleans up its Secret")
 
-	require.ErrorIs(t, registry.Uploads.DeleteCluster(t.Context(), bob, workspace, cluster.ID), clusterregistry.ErrWorkspaceNotFound)
+	client.ClearActions()
+	require.ErrorIs(t, registry.DeleteCluster(t.Context(), bob, workspace, cluster.ID), clusterregistry.ErrWorkspaceNotFound)
+	assert.Empty(t, client.Actions(), "failed authorization must not touch Secrets")
 	require.NoError(t, registry.Registrations.RenameCluster(t.Context(), alice, workspace, cluster.ID, "renamed"))
 	updated, err := registry.Registrations.GetCluster(t.Context(), alice, workspace, cluster.ID)
 	require.NoError(t, err)
@@ -368,6 +370,10 @@ func TestCredentialCleanupDoesNotBlockAnotherWorkspace(t *testing.T) {
 				resume:          make(chan struct{}),
 			}
 			uploads = NewUploadService(registrations, store, connectiontest.NewManagedKubeconfigStore(pause), nil)
+			registry := Registry{
+				Registrations: registrations,
+				Uploads:       uploads,
+			}
 			var wg sync.WaitGroup
 			var resumeOnce sync.Once
 			resume := func() { resumeOnce.Do(func() { close(pause.resume) }) }
@@ -382,9 +388,9 @@ func TestCredentialCleanupDoesNotBlockAnotherWorkspace(t *testing.T) {
 					_, err := uploads.ReplaceKubeconfig(t.Context(), caller, workspace, first.ID, first.Name, []byte(uploadedKubeconfig), "")
 					firstResult <- err
 				case "delete cluster":
-					firstResult <- uploads.DeleteCluster(t.Context(), caller, workspace, first.ID)
+					firstResult <- registry.DeleteCluster(t.Context(), caller, workspace, first.ID)
 				case "delete workspace":
-					firstResult <- uploads.DeleteWorkspace(t.Context(), caller, workspace)
+					firstResult <- registry.DeleteWorkspace(t.Context(), caller, workspace)
 				}
 			})
 			select {

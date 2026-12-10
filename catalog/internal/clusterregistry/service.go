@@ -120,16 +120,6 @@ func (s *Service) RenameCluster(ctx context.Context, caller Caller, workspace Wo
 	return nil
 }
 
-func (s *Service) UpdateCluster(ctx context.Context, caller Caller, workspace Workspace, id uuid.UUID, params UpdateParams) error {
-	if err := s.CheckWorkspaceAccess(ctx, caller, workspace); err != nil {
-		return fmt.Errorf("authorize cluster update: %w", err)
-	}
-	if err := s.store.UpdateCluster(ctx, workspace, id, params); err != nil {
-		return fmt.Errorf("update cluster: %w", err)
-	}
-	return nil
-}
-
 func (s *Service) DeleteCluster(ctx context.Context, caller Caller, workspace Workspace, id uuid.UUID) (Cluster, error) {
 	if err := s.CheckWorkspaceAccess(ctx, caller, workspace); err != nil {
 		return Cluster{}, fmt.Errorf("authorize cluster deletion: %w", err)
