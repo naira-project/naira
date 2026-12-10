@@ -1,6 +1,6 @@
 import type { CatalogGraphEdge, CatalogGraphNode } from './catalogGraph';
 
-/** Fan-outs smaller than this stay as individual nodes. */
+/** Groups smaller than this stay as individual nodes. */
 export const MIN_GROUP_SIZE = 5;
 
 export type GraphGroup = {
@@ -19,8 +19,8 @@ export type DisplayEdge = CatalogGraphEdge & {
 };
 
 /**
- * Finds big fan-outs: >= MIN_GROUP_SIZE nodes of the same kind and depth
- * attached to the same node by the same relation kind and direction.
+ * Finds groups of at least MIN_GROUP_SIZE nodes of the same kind and depth
+ * connected to the same node by the same relation kind and direction.
  * A node belongs to at most one group; bigger groups claim their members first.
  */
 export function buildGraphGroups(

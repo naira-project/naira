@@ -15,7 +15,7 @@ function edge(from: string, to: string, kind = 'uses'): CatalogGraphEdge {
   return { id: `outgoing:${from}>${to}`, kind, fromNode: from, toNode: to, direction: 'outgoing' };
 }
 
-function fanOut(parent: string, prefix: string, count: number, kind = 'model', depth = 1) {
+function connectedNodes(parent: string, prefix: string, count: number, kind = 'model', depth = 1) {
   const members = Array.from({ length: count }, (_, i) => node(`${prefix}${i}`, kind, depth));
   return { members, edges: members.map((member) => edge(parent, member.name)) };
 }
@@ -23,8 +23,8 @@ function fanOut(parent: string, prefix: string, count: number, kind = 'model', d
 const root = node('root', 'service', 0, true);
 
 describe('buildGraphGroups', () => {
-  it('groups a fan-out of at least MIN_GROUP_SIZE nodes', () => {
-    const { members, edges } = fanOut('root', 'm', MIN_GROUP_SIZE);
+  it('groups at least MIN_GROUP_SIZE connected nodes', () => {
+    const { members, edges } = connectedNodes('root', 'm', MIN_GROUP_SIZE);
     const groups = buildGraphGroups([root, ...members], edges);
 
     expect(groups).toHaveLength(1);
@@ -32,13 +32,13 @@ describe('buildGraphGroups', () => {
     expect(groups[0].members).toHaveLength(MIN_GROUP_SIZE);
   });
 
-  it('leaves smaller fan-outs alone', () => {
-    const { members, edges } = fanOut('root', 'm', MIN_GROUP_SIZE - 1);
+  it('leaves smaller groups unchanged', () => {
+    const { members, edges } = connectedNodes('root', 'm', MIN_GROUP_SIZE - 1);
     expect(buildGraphGroups([root, ...members], edges)).toEqual([]);
   });
 
   it('never puts a node into two groups; the bigger group wins', () => {
-    const big = fanOut('root', 'm', 6);
+    const big = connectedNodes('root', 'm', 6);
     const other = node('other', 'service');
     const overlapping = big.members
       .slice(0, MIN_GROUP_SIZE)
@@ -50,12 +50,12 @@ describe('buildGraphGroups', () => {
   });
 
   it('counts a member once when parallel relations point at it', () => {
-    const { members, edges } = fanOut('root', 'm', MIN_GROUP_SIZE - 1);
+    const { members, edges } = connectedNodes('root', 'm', MIN_GROUP_SIZE - 1);
     const parallel = { ...edge('root', 'm0'), id: 'outgoing:parallel' };
     expect(buildGraphGroups([root, ...members], [...edges, parallel])).toEqual([]);
   });
 
-  it('groups incoming fan-outs in the members’ own column', () => {
+  it('groups incoming relations in the members’ own column', () => {
     const members = Array.from({ length: MIN_GROUP_SIZE }, (_, i) =>
       node(`c${i}`, 'application', -1),
     );
@@ -72,7 +72,7 @@ describe('buildGraphGroups', () => {
 });
 
 describe('hiddenMembers', () => {
-  const { members, edges } = fanOut('root', 'm', 6);
+  const { members, edges } = connectedNodes('root', 'm', 6);
   const groups = buildGraphGroups([root, ...members], edges);
 
   it('maps members of collapsed groups to their group id', () => {
@@ -88,7 +88,7 @@ describe('hiddenMembers', () => {
 });
 
 describe('buildDisplayEdges', () => {
-  const { members, edges } = fanOut('root', 'm', 6);
+  const { members, edges } = connectedNodes('root', 'm', 6);
   const groups = buildGraphGroups([root, ...members], edges);
 
   it('collapses a group into one counted edge', () => {
@@ -120,8 +120,8 @@ describe('buildDisplayEdges', () => {
   });
 
   it('attaches a nested group to the group that hides its anchor', () => {
-    const parents = fanOut('root', 'a', 5);
-    const children = fanOut('a0', 'b', 5, 'dataset', 2);
+    const parents = connectedNodes('root', 'a', 5);
+    const children = connectedNodes('a0', 'b', 5, 'dataset', 2);
     const allEdges = [...parents.edges, ...children.edges];
     const nestedGroups = buildGraphGroups(
       [root, ...parents.members, ...children.members],
