@@ -103,54 +103,52 @@ func TestGraphReader_GetNode(t *testing.T) {
 		nil,
 	)
 
-	got, err := e.graph.GetNode(t.Context(), nodeID("service", "prod/api"))
-	require.NoError(t, err)
-
-	// expected: only the requested node, with both claims
-	assert.Equal(t, catalog.Node{
+	wantNode := catalog.Node{
 		ID: nodeID("service", "prod/api"),
 		PluginClaims: map[string]catalog.PluginClaim{
 			"k8s":  pluginClaim(snap1, map[string]string{"port": "80"}),
 			"docs": pluginClaim(snap2, map[string]string{"owner": "team-a"}),
 		},
-	}, got)
-}
-
-func TestGraphReader_GetNode_NotFound(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-
-	e.mustSimulatePluginRun(t, "k8s", snap1,
-		[]catalog.NodeClaim{
-			nodeClaim(nodeID("service", "prod/api"), nil),
-		},
-		nil,
-	)
-
+	}
 	tests := []struct {
-		name string
-		id   catalog.NodeID
+		name    string
+		id      catalog.NodeID
+		want    catalog.Node
+		wantErr error
 	}{
 		{
-			name: "unknown path",
-			id:   nodeID("service", "prod/missing"),
+			name: "found",
+			id:   nodeID("service", "prod/api"),
+			want: wantNode,
 		},
 		{
-			name: "unknown kind",
-			id:   nodeID("database", "prod/api"),
+			name:    "unknown path",
+			id:      nodeID("service", "prod/missing"),
+			wantErr: catalog.ErrNodeNotFound,
 		},
 		{
-			name: "path is not a prefix match",
-			id:   nodeID("service", "prod"),
+			name:    "unknown kind",
+			id:      nodeID("database", "prod/api"),
+			wantErr: catalog.ErrNodeNotFound,
+		},
+		{
+			name:    "path is not a prefix match",
+			id:      nodeID("service", "prod"),
+			wantErr: catalog.ErrNodeNotFound,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := e.graph.GetNode(t.Context(), tt.id)
+			got, err := e.graph.GetNode(t.Context(), tt.id)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
 
-			assert.ErrorIs(t, err, catalog.ErrNodeNotFound)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
