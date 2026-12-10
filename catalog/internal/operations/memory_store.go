@@ -36,18 +36,18 @@ func NewMemoryStore() *MemoryStore {
 }
 
 func (s *MemoryStore) Create(_ context.Context, name, plugin string) (Operation, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if _, exists := s.operations[name]; exists {
-		return Operation{}, fmt.Errorf("operation %q: %w", name, ErrAlreadyExists)
-	}
-
 	op := Operation{
 		Name:      name,
 		Plugin:    plugin,
 		State:     StatePending,
 		CreatedAt: s.now(),
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, exists := s.operations[name]; exists {
+		return Operation{}, fmt.Errorf("operation %q: %w", name, ErrAlreadyExists)
 	}
 	s.evictOldestForPlugin(plugin)
 	s.operations[name] = op
@@ -120,7 +120,8 @@ func (s *MemoryStore) MarkSucceeded(_ context.Context, name string, nodesUpserte
 }
 
 // transition moves the named operation to state to and applies update, if the
-// operation is currently in one of the from states.
+// operation is currently in one of the from states. The update runs under the
+// store lock.
 func (s *MemoryStore) transition(name string, to State, from []State, update func(*Operation)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
