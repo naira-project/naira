@@ -40,7 +40,8 @@ func (g *GraphReader) ListKinds(ctx context.Context) ([]string, error) {
 	return kinds, nil
 }
 
-// ListNodes returns all nodes with their plugin claims.
+// ListNodes returns all nodes with their plugin claims. Only nodes with at
+// least one claim are returned.
 //
 // FIXME: it returns all nodes at once; add pagination.
 // See https://github.com/naira-project/naira/issues/377.
@@ -49,7 +50,7 @@ func (g *GraphReader) ListNodes(ctx context.Context) ([]catalog.Node, error) {
 		SELECT
 			n.kind, n.path, c.plugin_name, c.snapshot_id, c.properties
 		FROM nodes n
-		LEFT JOIN node_plugin_claims c
+		JOIN node_plugin_claims c
 			ON c.node_id = n.id
 		ORDER BY n.kind, n.path
 	`)
@@ -60,8 +61,8 @@ func (g *GraphReader) ListNodes(ctx context.Context) ([]catalog.Node, error) {
 	result := make([]catalog.Node, 0)
 
 	var id catalog.NodeID
-	var pluginName *string
-	var snapshotID *uuid.UUID
+	var pluginName string
+	var snapshotID uuid.UUID
 	var propsRaw []byte
 
 	// Rows are ordered by the full node key, so one node's rows are adjacent.
@@ -74,11 +75,7 @@ func (g *GraphReader) ListNodes(ctx context.Context) ([]catalog.Node, error) {
 		}
 		node := &result[len(result)-1]
 
-		// LEFT JOIN yields NULL claim columns for a node without claims.
-		if pluginName == nil {
-			return nil
-		}
-		if err := decodeAndAddClaim(node.PluginClaims, *pluginName, *snapshotID, propsRaw); err != nil {
+		if err := decodeAndAddClaim(node.PluginClaims, pluginName, snapshotID, propsRaw); err != nil {
 			return fmt.Errorf("node %q/%q: %w", id.Kind, id.Path, err)
 		}
 		return nil
@@ -90,13 +87,14 @@ func (g *GraphReader) ListNodes(ctx context.Context) ([]catalog.Node, error) {
 	return result, nil
 }
 
-// GetNode returns the node identified by id, or an error if it does not exist.
+// GetNode returns the node identified by id, or [catalog.ErrNodeNotFound]
+// if it does not exist or has no plugin claims.
 func (g *GraphReader) GetNode(ctx context.Context, id catalog.NodeID) (catalog.Node, error) {
 	rows, err := g.pool.Query(ctx, `
 		SELECT
 			c.plugin_name, c.snapshot_id, c.properties
 		FROM nodes n
-		LEFT JOIN node_plugin_claims c
+		JOIN node_plugin_claims c
 			ON c.node_id = n.id
 		WHERE n.kind = $1
 		  AND n.path = $2
@@ -109,32 +107,27 @@ func (g *GraphReader) GetNode(ctx context.Context, id catalog.NodeID) (catalog.N
 		ID:           id,
 		PluginClaims: make(map[string]catalog.PluginClaim),
 	}
-	found := false
 
-	var pluginName *string
-	var snapshotID *uuid.UUID
+	var pluginName string
+	var snapshotID uuid.UUID
 	var propsRaw []byte
 
 	_, err = pgx.ForEachRow(rows, []any{&pluginName, &snapshotID, &propsRaw}, func() error {
-		found = true
-
-		// LEFT JOIN yields NULL claim columns for a node without claims.
-		if pluginName == nil {
-			return nil
-		}
-		return decodeAndAddClaim(node.PluginClaims, *pluginName, *snapshotID, propsRaw)
+		return decodeAndAddClaim(node.PluginClaims, pluginName, snapshotID, propsRaw)
 	})
 	if err != nil {
 		return catalog.Node{}, fmt.Errorf("reading node %q/%q: %w", id.Kind, id.Path, err)
 	}
-	if !found {
+
+	if len(node.PluginClaims) == 0 {
 		return catalog.Node{}, fmt.Errorf("node %q/%q: %w", id.Kind, id.Path, catalog.ErrNodeNotFound)
 	}
 
 	return node, nil
 }
 
-// ListRelations returns all relations with their plugin claims.
+// ListRelations returns all relations with their plugin claims. Only
+// relations with at least one claim are returned.
 //
 // FIXME: it returns all relations at once; add pagination.
 // See https://github.com/naira-project/naira/issues/377.
@@ -150,7 +143,7 @@ func (g *GraphReader) ListRelations(ctx context.Context) ([]catalog.Relation, er
 			ON f.id = r.from_node_id
 		JOIN nodes t
 			ON t.id = r.to_node_id
-		LEFT JOIN relation_plugin_claims c
+		JOIN relation_plugin_claims c
 			ON c.relation_id = r.id
 		ORDER BY r.kind, f.kind, f.path, t.kind, t.path
 	`)
@@ -161,8 +154,8 @@ func (g *GraphReader) ListRelations(ctx context.Context) ([]catalog.Relation, er
 	result := make([]catalog.Relation, 0)
 
 	var id catalog.RelationID
-	var pluginName *string
-	var snapshotID *uuid.UUID
+	var pluginName string
+	var snapshotID uuid.UUID
 	var propsRaw []byte
 
 	// Rows are ordered by the full relation key, so one relation's rows are adjacent.
@@ -180,11 +173,7 @@ func (g *GraphReader) ListRelations(ctx context.Context) ([]catalog.Relation, er
 		}
 		relation := &result[len(result)-1]
 
-		// LEFT JOIN yields NULL claim columns for a relation without claims.
-		if pluginName == nil {
-			return nil
-		}
-		if err := decodeAndAddClaim(relation.PluginClaims, *pluginName, *snapshotID, propsRaw); err != nil {
+		if err := decodeAndAddClaim(relation.PluginClaims, pluginName, snapshotID, propsRaw); err != nil {
 			return fmt.Errorf("relation %q: %w", id.Kind, err)
 		}
 		return nil
