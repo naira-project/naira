@@ -29,6 +29,9 @@ silently does nothing.
 {{- if and $p.config (not $p.config.existingConfigMap) (not $p.config.data) }}
 {{- fail (printf "catalog.plugins.%s.config: set existingConfigMap or data" $name) }}
 {{- end }}
+{{- if and $p.secret (gt (len (printf "plugin-%s-secret" $name)) 63) }}
+{{- fail (printf "catalog.plugins.%s: name too long; the secret volume name plugin-%s-secret exceeds 63 characters" $name $name) }}
+{{- end }}
 {{- if and $p.secret (not $p.secret.existingSecret) (not $p.secret.data) }}
 {{- fail (printf "catalog.plugins.%s.secret: set existingSecret or data" $name) }}
 {{- end }}
