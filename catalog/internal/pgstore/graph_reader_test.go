@@ -9,7 +9,7 @@ import (
 	"github.com/naira-project/naira/catalog/internal/catalog"
 )
 
-func TestGraph_EmptyDatabase(t *testing.T) {
+func TestGraphReader_EmptyDatabase(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -25,7 +25,7 @@ func TestGraph_EmptyDatabase(t *testing.T) {
 	assert.Equal(t, []catalog.Relation{}, relations)
 }
 
-func TestGraph_ListKinds(t *testing.T) {
+func TestGraphReader_ListKinds(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -44,7 +44,7 @@ func TestGraph_ListKinds(t *testing.T) {
 	assert.Equal(t, []string{"deployment", "service"}, got)
 }
 
-func TestGraph_ListNodes(t *testing.T) {
+func TestGraphReader_ListNodes(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -84,7 +84,7 @@ func TestGraph_ListNodes(t *testing.T) {
 	}, got)
 }
 
-func TestGraph_GetNode(t *testing.T) {
+func TestGraphReader_GetNode(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -116,7 +116,7 @@ func TestGraph_GetNode(t *testing.T) {
 	}, got)
 }
 
-func TestGraph_GetNode_NotFound(t *testing.T) {
+func TestGraphReader_GetNode_NotFound(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
@@ -155,7 +155,7 @@ func TestGraph_GetNode_NotFound(t *testing.T) {
 	}
 }
 
-func TestGraph_ListRelations(t *testing.T) {
+func TestGraphReader_ListRelations(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
