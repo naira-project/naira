@@ -53,24 +53,20 @@ func (r *Registry) DeleteWorkspace(ctx context.Context, caller clusterregistry.C
 // An empty upload namespace disables uploads; otherwise it must be dedicated to Naira-managed credentials.
 // Restarts lose registrations, not the uploaded Secrets stored in Kubernetes.
 func New(credentialSecrets map[string][]string, uploadNamespace string) (*Registry, error) {
-	var nairaSecrets corev1.SecretsGetter
-	if uploadNamespace != "" {
-		var err error
-		nairaSecrets, err = newNairaSecretClient()
-		if err != nil {
-			return nil, fmt.Errorf("create managed Secret client: %w", err)
+	needsSecretClient := uploadNamespace != ""
+	for _, references := range credentialSecrets {
+		if len(references) > 0 {
+			needsSecretClient = true
+			break
 		}
 	}
-	for _, references := range credentialSecrets {
-		if len(references) == 0 || nairaSecrets != nil {
-			continue
-		}
+	var nairaSecrets corev1.SecretsGetter
+	if needsSecretClient {
 		var err error
 		nairaSecrets, err = newNairaSecretClient()
 		if err != nil {
 			return nil, fmt.Errorf("create Naira's Secret client: %w", err)
 		}
-		break
 	}
 	registry, err := newRegistry(credentialSecrets, nairaSecrets, uploadNamespace)
 	if err != nil {

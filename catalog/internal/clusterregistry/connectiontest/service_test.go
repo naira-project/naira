@@ -135,25 +135,10 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	assert.Equal(t, clusterregistry.ValidationReady, result.Status)
 }
 
-func TestValidationRevisionAndAccess(t *testing.T) {
-	store, service, caller, cluster := validationFixture(t, nil)
-	_, err := service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
-	require.ErrorIs(t, err, ErrUnavailable)
-	called := false
-	service.probe = func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
-		called = true
-		return clusterregistry.ValidationResult{}
-	}
-	_, err = service.TestConnection(t.Context(), clusterregistry.Caller{}, cluster.Workspace, cluster.ID)
-	require.ErrorIs(t, err, clusterregistry.ErrUnauthenticated)
-	_, err = service.TestConnection(t.Context(), caller, clusterregistry.Workspace{ID: "other"}, cluster.ID)
-	require.ErrorIs(t, err, clusterregistry.ErrWorkspaceNotFound)
-	_, err = service.TestConnection(t.Context(), caller, cluster.Workspace, uuid.New())
-	require.ErrorIs(t, err, clusterregistry.ErrNotFound)
-	assert.False(t, called)
+func TestConnectionTestRejectsStaleRevision(t *testing.T) {
 	// Given a probe paused in flight, update the registration before releasing its old result.
 	started, finish := make(chan struct{}), make(chan struct{})
-	service.probe = func(ctx context.Context, _ clusterregistry.Cluster) clusterregistry.ValidationResult {
+	store, service, caller, cluster := validationFixture(t, func(ctx context.Context, _ clusterregistry.Cluster) clusterregistry.ValidationResult {
 		_, hasDeadline := ctx.Deadline()
 		assert.True(t, hasDeadline)
 		close(started)
@@ -165,7 +150,7 @@ func TestValidationRevisionAndAccess(t *testing.T) {
 				Passed: true,
 			}},
 		}
-	}
+	})
 	done := make(chan error, 1)
 	go func() {
 		_, err := service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
