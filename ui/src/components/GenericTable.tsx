@@ -110,7 +110,7 @@ export default function GenericTable({
   const showPluginColumn = kinds.length > 0 && kinds.every(isPluginSourcedKind);
   const showKindColumn = kinds.length > 1;
   const hasPluginColumns = pluginColCount > 0;
-  const CORE_COL_COUNT = showKindColumn ? 4 : 3; // name + (kind) + namespace + relations
+  const coreColCount = showKindColumn ? 4 : 3; // name + (kind) + namespace + relations
 
   const columnDefs = useMemo<ColumnDef<typeof features, NodeResource>[]>(
     () => [
@@ -281,7 +281,7 @@ export default function GenericTable({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead colSpan={CORE_COL_COUNT} className="bg-gray-50">
+              <TableHead colSpan={coreColCount} className="bg-gray-50">
                 <span className={groupText}>Core Metadata</span>
               </TableHead>
               {hasPluginColumns && (

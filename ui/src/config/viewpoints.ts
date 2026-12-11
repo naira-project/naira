@@ -13,7 +13,8 @@ export interface CatalogViewpoint {
   kinds: string[];
   relatedKinds?: string[];
   columns?: string[];
-  plugins: string[];
+  /** Plugins that report this viewpoint's kinds; omitted, any plugin counts as a sync. */
+  plugins?: string[];
 }
 
 export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
@@ -60,8 +61,6 @@ export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
     subheading: 'AI agents and the Agent Cards that describe them.',
     kinds: ['agent', 'agent_card'],
     columns: ['provider', 'framework', 'version', 'endpoint'],
-    // No plugin reports agents yet (naira#357).
-    plugins: [],
   },
 ];
 

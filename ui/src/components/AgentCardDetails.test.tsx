@@ -8,11 +8,12 @@ const cardPath = 'agents.example.com/.well-known/agent-card.json';
 
 const mocks = vi.hoisted(() => ({
   related: [] as { name: string; kind: string; path: string; displayName: string }[],
+  relatedError: null as string | null,
   card: null as NodeResource | null,
 }));
 
 vi.mock('./RelatedNodes', () => ({
-  useRelatedNodes: () => ({ related: mocks.related, loading: false, error: null }),
+  useRelatedNodes: () => ({ related: mocks.related, loading: false, error: mocks.relatedError }),
 }));
 
 vi.mock('../hooks/useCatalogDetail', () => ({
@@ -91,4 +92,14 @@ test('says when the agent has no card', () => {
   renderDetails();
 
   expect(screen.getByText('This agent has no Agent Card.')).toBeInTheDocument();
+});
+
+test('shows when the Agent Card relation cannot be loaded', () => {
+  mocks.related = [];
+  mocks.relatedError = 'Failed to load graph';
+
+  renderDetails();
+
+  expect(screen.getByText('Failed to load graph')).toBeInTheDocument();
+  mocks.relatedError = null;
 });

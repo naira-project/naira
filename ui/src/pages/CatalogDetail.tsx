@@ -39,6 +39,7 @@ export default function CatalogDetail() {
   const relatedConfig = relatedNodesConfigForKind(decodedKind);
   const { logs } = useRuntimeConfig();
   const logsUrl = node ? endpointLogsUrl(node, logs) : undefined;
+  const isAgent = decodedKind === 'agent';
   const landingTab = GRAPH_TAB;
   const [activeTab, setActiveTab] = useState<string>(landingTab);
 
@@ -125,8 +126,8 @@ export default function CatalogDetail() {
                   <CatalogGraph
                     rootNode={{ name: node.name }}
                     toolbarAddon={<RadarRingBadges node={node} />}
-                    compact={node.kind === 'agent'}
-                    belowCanvas={node.kind === 'agent' && <AgentCardDetails agent={node} />}
+                    compact={isAgent}
+                    belowCanvas={isAgent && <AgentCardDetails agent={node} />}
                   />
                 )}
 

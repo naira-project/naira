@@ -1,7 +1,7 @@
 import { ExternalLink, IdCard } from 'lucide-react';
-import { useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { useCatalogDetail } from '../hooks/useCatalogDetail';
-import type { NodeResource } from '../lib/catalogApi';
+import { encodeCatalogPath, type NodeResource } from '../lib/catalogApi';
 import PluginPropertiesPanels from './PluginPropertiesPanels';
 import { type RelatedNodesConfig, useRelatedNodes } from './RelatedNodes';
 import ReportedBy from './ReportedBy';
@@ -26,9 +26,12 @@ interface AgentCardDetailsProps {
 export default function AgentCardDetails({ agent }: AgentCardDetailsProps) {
   const { related, loading, error } = useRelatedNodes(agent, DESCRIBED_BY);
 
-  if (loading || error) {
-    // The graph above shows the loading state and the error already.
+  if (loading) {
     return null;
+  }
+
+  if (error) {
+    return <p className="text-sm text-red-500">{error}</p>;
   }
 
   if (related.length === 0) {
@@ -45,7 +48,6 @@ export default function AgentCardDetails({ agent }: AgentCardDetailsProps) {
 }
 
 function AgentCardPanel({ kind, path }: { kind: string; path: string }) {
-  const navigate = useNavigate();
   const { node: card, loading, error } = useCatalogDetail(kind, path);
   const cardUrl = `https://${path}`;
 
@@ -68,27 +70,24 @@ function AgentCardPanel({ kind, path }: { kind: string; path: string }) {
               <ExternalLink size={12} className="shrink-0" />
             </a>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              navigate(`/catalog/${encodeURIComponent(kind)}/${encodeURIComponent(path)}`)
-            }
-          >
-            Open Agent Card
+          <Button asChild variant="outline" size="sm">
+            <Link to={`/catalog/${encodeURIComponent(kind)}/${encodeCatalogPath(path)}`}>
+              Open Agent Card
+            </Link>
           </Button>
         </div>
 
         {loading && <p className="text-sm text-muted-foreground">Loading Agent Card…</p>}
         {error && <p className="text-sm text-red-500">{error}</p>}
         {card && <ReportedBy node={card} />}
-        {card && hasContent(card) && <PluginPropertiesPanels node={card} />}
-        {card && !hasContent(card) && (
-          <p className="text-sm text-muted-foreground">
-            No plugin has read the content of this card yet.
-          </p>
-        )}
+        {card &&
+          (hasContent(card) ? (
+            <PluginPropertiesPanels node={card} />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No plugin has read the content of this card yet.
+            </p>
+          ))}
       </CardContent>
     </Card>
   );

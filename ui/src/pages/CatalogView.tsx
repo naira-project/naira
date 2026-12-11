@@ -1,5 +1,5 @@
 import { Layers } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import GenericTable from '@/components/GenericTable';
 import KindFilter from '../components/KindFilter';
@@ -52,13 +52,11 @@ export default function CatalogView({
 
   const { nodes, loading: nodesLoading, error: nodesError } = useCatalogNodesOfKinds(selectedKinds);
 
-  // Per-plugin tab, shown above the table.
-  const [activePlugin, setActivePlugin] = useState<string | null>(null);
-  useEffect(() => {
-    setActivePlugin(null);
-  }, []);
-
+  // Per-plugin tab, shown above the table. A plugin whose nodes the kind filter
+  // hides has no tab, so its selection no longer applies.
+  const [selectedPlugin, setSelectedPlugin] = useState<string | null>(null);
   const plugins = useMemo(() => derivePlugins(nodes), [nodes]);
+  const activePlugin = selectedPlugin && plugins.includes(selectedPlugin) ? selectedPlugin : null;
   const filteredNodes = useMemo(
     () =>
       activePlugin
@@ -154,7 +152,7 @@ export default function CatalogView({
                   <PluginTabs
                     plugins={plugins}
                     activePlugin={activePlugin}
-                    onSelect={setActivePlugin}
+                    onSelect={setSelectedPlugin}
                   />
                 </div>
               )}
