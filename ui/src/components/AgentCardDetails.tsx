@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { useCatalogDetail } from '../hooks/useCatalogDetail';
 import { encodeCatalogPath, type NodeResource } from '../lib/catalogApi';
 import PluginPropertiesPanels from './PluginPropertiesPanels';
-import { type RelatedNodesConfig, useRelatedNodes } from './RelatedNodes';
+import { type RelatedNode, type RelatedNodesConfig, useRelatedNodes } from './RelatedNodes';
 import ReportedBy from './ReportedBy';
 import { Button } from './ui/button';
 import { Card, CardContent } from './ui/card';
@@ -15,32 +15,19 @@ const DESCRIBED_BY: RelatedNodesConfig = {
   title: 'Agent Cards',
 };
 
-interface AgentCardDetailsProps {
-  agent: NodeResource;
+/**
+ * The Agent Cards that describe `node`, read from the cached depth-1 graph
+ * slice. Empty for nodes without an Agent Card, so callers need no kind check.
+ */
+export function useAgentCards(node: NodeResource | null): RelatedNode[] {
+  return useRelatedNodes(node, DESCRIBED_BY).related;
 }
 
-/**
- * The Agent Cards an agent is described by, each with the card content that
- * plugins reported for it.
- */
-export default function AgentCardDetails({ agent }: AgentCardDetailsProps) {
-  const { related, loading, error } = useRelatedNodes(agent, DESCRIBED_BY);
-
-  if (loading) {
-    return null;
-  }
-
-  if (error) {
-    return <p className="text-sm text-red-500">{error}</p>;
-  }
-
-  if (related.length === 0) {
-    return <p className="text-sm text-muted-foreground">This agent has no Agent Card.</p>;
-  }
-
+/** One panel per Agent Card, each with the card content that plugins reported for it. */
+export default function AgentCardDetails({ cards }: { cards: RelatedNode[] }) {
   return (
     <div className="flex flex-col gap-4">
-      {related.map((card) => (
+      {cards.map((card) => (
         <AgentCardPanel key={card.name} kind={card.kind} path={card.path} />
       ))}
     </div>

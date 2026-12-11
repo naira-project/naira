@@ -211,18 +211,11 @@ type CatalogGraphProps = {
   rootNode: CatalogGraphRoot;
   /** Rendered in the toolbar, right before the graph stats. */
   toolbarAddon?: React.ReactNode;
-  /** A lower canvas, for pages that show more content below the graph. */
-  compact?: boolean;
-  /** Rendered below the canvas, beside the node details. */
+  /** Rendered below the canvas, beside the node details; the canvas gets lower to make room. */
   belowCanvas?: React.ReactNode;
 };
 
-export default function CatalogGraph({
-  rootNode,
-  toolbarAddon,
-  compact,
-  belowCanvas,
-}: CatalogGraphProps) {
+export default function CatalogGraph({ rootNode, toolbarAddon, belowCanvas }: CatalogGraphProps) {
   const navigate = useNavigate();
   const [depth, setDepth] = useState(DEFAULT_DEPTH);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -319,7 +312,7 @@ export default function CatalogGraph({
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="flex min-w-0 flex-col gap-4">
           <Card className="min-h-0 overflow-hidden rounded-[20px] border-gray-200">
-            <div className={cn('relative', compact ? 'h-[380px]' : 'h-[580px]')}>
+            <div className={cn('relative', belowCanvas ? 'h-[380px]' : 'h-[580px]')}>
               {loading && (
                 <div className="absolute inset-0 z-20 flex items-center justify-center bg-card/85">
                   <p className="text-sm text-muted-foreground">Loading graph...</p>

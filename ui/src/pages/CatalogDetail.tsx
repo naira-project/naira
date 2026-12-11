@@ -1,7 +1,7 @@
 import { ArrowLeft, ScrollText } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import AgentCardDetails from '../components/AgentCardDetails';
+import AgentCardDetails, { useAgentCards } from '../components/AgentCardDetails';
 import PluginPropertiesPanels from '../components/PluginPropertiesPanels';
 import { PersesDashboard } from '../components/perses/PersesDashboard';
 import RelatedNodes from '../components/RelatedNodes';
@@ -39,7 +39,7 @@ export default function CatalogDetail() {
   const relatedConfig = relatedNodesConfigForKind(decodedKind);
   const { logs } = useRuntimeConfig();
   const logsUrl = node ? endpointLogsUrl(node, logs) : undefined;
-  const isAgent = decodedKind === 'agent';
+  const agentCards = useAgentCards(node);
   const landingTab = GRAPH_TAB;
   const [activeTab, setActiveTab] = useState<string>(landingTab);
 
@@ -126,8 +126,7 @@ export default function CatalogDetail() {
                   <CatalogGraph
                     rootNode={{ name: node.name }}
                     toolbarAddon={<RadarRingBadges node={node} />}
-                    compact={isAgent}
-                    belowCanvas={isAgent && <AgentCardDetails agent={node} />}
+                    belowCanvas={agentCards.length > 0 && <AgentCardDetails cards={agentCards} />}
                   />
                 )}
 
