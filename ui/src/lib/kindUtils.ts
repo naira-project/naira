@@ -41,6 +41,20 @@ export function displayName(kind: string, path: string, props?: Record<string, u
   return parsePath(path).name;
 }
 
+const KIND_LABEL_WORDS: Record<string, string> = { mcp: 'MCP' };
+
+/**
+ * Readable label for a node kind, e.g. "agent_card" -> "Agent Card". Kinds that
+ * carry a dot, such as "Kustomization.fluxcd", name a resource type and stay as they are.
+ */
+export function kindLabel(kind: string): string {
+  if (kind.includes('.')) return kind;
+  return kind
+    .split('_')
+    .map((word) => KIND_LABEL_WORDS[word] ?? word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
 /**
  * Label for the "second-to-last segment" column produced by `parsePath`, tailored per kind.
  * That segment is a real Kubernetes namespace for kinds sourced from cluster objects

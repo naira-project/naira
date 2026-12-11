@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { displayName, isPluginSourcedKind } from './kindUtils';
+import { displayName, isPluginSourcedKind, kindLabel } from './kindUtils';
 
 describe('displayName', () => {
   it('uses the name property of an agent', () => {
@@ -26,5 +26,16 @@ describe('displayName', () => {
 describe('isPluginSourcedKind', () => {
   it.each(['agent', 'agent_card'])('shows the plugin column for %s', (kind) => {
     expect(isPluginSourcedKind(kind)).toBe(true);
+  });
+});
+
+describe('kindLabel', () => {
+  it.each([
+    ['agent', 'Agent'],
+    ['agent_card', 'Agent Card'],
+    ['mcp_server', 'MCP Server'],
+    ['Kustomization.fluxcd', 'Kustomization.fluxcd'],
+  ])('labels %s as %s', (kind, label) => {
+    expect(kindLabel(kind)).toBe(label);
   });
 });

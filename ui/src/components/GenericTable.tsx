@@ -21,7 +21,7 @@ import {
   Info,
   Search,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -46,6 +46,7 @@ import {
   formatPropValue,
   inferColumns,
   isPluginSourcedKind,
+  kindLabel,
   namespaceColumnLabel,
   nodePlugins,
   parsePath,
@@ -56,10 +57,15 @@ import EmptyState from './states/EmptyState';
 
 interface GenericTableProps {
   nodes: NodeResource[];
-  kind: string;
+  /** Kinds the table shows; with more than one, a Kind column is added. */
+  kinds: string[];
   onSelect: (node: NodeResource) => void;
   relationSummaries: Map<string, RelationSummary>;
   columns?: string[];
+  /** Rendered in the toolbar before the Columns button; the table then stays visible when empty. */
+  toolbarAddon?: ReactNode;
+  /** Text of the empty table row. */
+  emptyText?: string;
 }
 
 // Only the features we actually use are pulled in, keeping the table tree-shakeable.
@@ -74,10 +80,12 @@ const features = tableFeatures({
 
 export default function GenericTable({
   nodes,
-  kind,
+  kinds,
   onSelect,
   relationSummaries,
   columns,
+  toolbarAddon,
+  emptyText = 'No nodes found.',
 }: GenericTableProps) {
   const labelText =
     'truncate text-[0.65rem] font-semibold uppercase tracking-wide text-muted-foreground';
@@ -97,10 +105,12 @@ export default function GenericTable({
     return columns ? columns.filter((col) => inferred.includes(col)) : inferred;
   }, [nodes, columns]);
   const pluginColCount = pluginColumns.length;
-  const namespaceLabel = namespaceColumnLabel(kind);
-  const showPluginColumn = isPluginSourcedKind(kind);
+  const namespaceLabels = new Set(kinds.map(namespaceColumnLabel));
+  const namespaceLabel = namespaceLabels.size === 1 ? [...namespaceLabels][0] : 'group';
+  const showPluginColumn = kinds.length > 0 && kinds.every(isPluginSourcedKind);
+  const showKindColumn = kinds.length > 1;
   const hasPluginColumns = pluginColCount > 0;
-  const CORE_COL_COUNT = 3; // name + namespace + relations
+  const CORE_COL_COUNT = showKindColumn ? 4 : 3; // name + (kind) + namespace + relations
 
   const columnDefs = useMemo<ColumnDef<typeof features, NodeResource>[]>(
     () => [
@@ -119,6 +129,20 @@ export default function GenericTable({
           </Button>
         ),
       },
+      ...(showKindColumn
+        ? [
+            {
+              id: 'kind',
+              header: 'Kind',
+              accessorFn: (node: NodeResource) => kindLabel(node.kind),
+              cell: (info) => (
+                <span className="truncate text-sm text-muted-foreground">
+                  {info.getValue() as string}
+                </span>
+              ),
+            } satisfies ColumnDef<typeof features, NodeResource>,
+          ]
+        : []),
       showPluginColumn
         ? {
             id: 'plugin',
@@ -189,7 +213,15 @@ export default function GenericTable({
         ),
       },
     ],
-    [showPluginColumn, namespaceLabel, parsedPaths, pluginColumns, relationSummaries, onSelect],
+    [
+      showKindColumn,
+      showPluginColumn,
+      namespaceLabel,
+      parsedPaths,
+      pluginColumns,
+      relationSummaries,
+      onSelect,
+    ],
   );
 
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -205,7 +237,7 @@ export default function GenericTable({
     onColumnVisibilityChange: setColumnVisibility,
   });
 
-  if (nodes.length === 0) {
+  if (nodes.length === 0 && !toolbarAddon) {
     return <EmptyState />;
   }
 
@@ -219,6 +251,8 @@ export default function GenericTable({
           startAdornment={<Search className="size-4" />}
           className="max-w-sm"
         />
+
+        {toolbarAddon}
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -306,7 +340,7 @@ export default function GenericTable({
                   colSpan={columnDefs.length}
                   className="text-center text-muted-foreground"
                 >
-                  No nodes found.
+                  {emptyText}
                 </TableCell>
               </TableRow>
             )}
