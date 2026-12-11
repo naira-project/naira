@@ -274,6 +274,24 @@ func TestDo_WithMaxResponseBytes(t *testing.T) {
 	assert.Equal(t, "", out.Value)
 }
 
+func TestDo_WithUseNumber(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"value":12345678901234567890}`)
+	}))
+	defer srv.Close()
+
+	var out map[string]any
+	require.NoError(t,
+		Do(t.Context(), srv.Client(), http.MethodGet, srv.URL, nil, &out))
+	assert.IsType(t, float64(0), out["value"])
+
+	out = nil
+	require.NoError(t,
+		Do(t.Context(), srv.Client(), http.MethodGet, srv.URL, nil, &out,
+			WithUseNumber()))
+	assert.Equal(t, json.Number("12345678901234567890"), out["value"])
+}
+
 func TestDo_PayloadEncodedAsJSON(t *testing.T) {
 	var gotContentType, gotBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
