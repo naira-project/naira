@@ -67,35 +67,6 @@ func ValidateReplacement(ctx context.Context, candidate clusterregistry.Cluster,
 	return &result, nil
 }
 
-// ReplaceOperatorConnection validates a changed operator-managed connection
-// before saving it. Both references must be operator-managed. An unverified
-// installation is saved as pending for a post-save test.
-func (s *Service) ReplaceOperatorConnection(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID, params clusterregistry.UpdateParams) (clusterregistry.Cluster, error) {
-	current, err := s.registry.GetCluster(ctx, caller, workspace, id)
-	if err != nil {
-		return clusterregistry.Cluster{}, fmt.Errorf("get cluster for connection update: %w", err)
-	}
-	if IsManagedReference(current.CredentialRef) || IsManagedReference(params.CredentialRef) {
-		return clusterregistry.Cluster{}, fmt.Errorf("uploaded credentials require kubeconfig replacement: %w", clusterregistry.ErrInvalidCluster)
-	}
-	candidate := current
-	if err := candidate.ApplyUpdate(params); err != nil {
-		return clusterregistry.Cluster{}, fmt.Errorf("validate connection update: %w", err)
-	}
-	var report *clusterregistry.ValidationResult
-	if current.CredentialRef != params.CredentialRef || current.Kubernetes.Connection != params.Kubernetes {
-		report, err = ValidateReplacement(ctx, candidate, s.probe)
-		if err != nil {
-			return clusterregistry.Cluster{}, fmt.Errorf("check replacement connection: %w", err)
-		}
-	}
-	updated, err := s.registry.UpdateClusterConnection(ctx, caller, current, params, report)
-	if err != nil {
-		return clusterregistry.Cluster{}, fmt.Errorf("save operator connection: %w", err)
-	}
-	return updated, nil
-}
-
 // TestConnection checks access before loading the cluster and never imports resources.
 func (s *Service) TestConnection(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID) (clusterregistry.ValidationResult, error) {
 	cluster, err := s.registry.GetCluster(ctx, caller, workspace, id)

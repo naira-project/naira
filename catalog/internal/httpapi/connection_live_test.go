@@ -29,7 +29,7 @@ func TestLiveClusterConnection(t *testing.T) {
 	}
 	// Given real target APIs, use in-memory metadata and a fake Secret store for Naira itself.
 	client := fake.NewClientset()
-	kubeconfigs := connectiontest.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
+	kubeconfigs := clusters.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
 	store := clusterregistry.NewMemoryStore()
 	service := clusterregistry.NewService(store)
 	// The host-side harness connects to kind's loopback ports; production upload policy is unchanged.

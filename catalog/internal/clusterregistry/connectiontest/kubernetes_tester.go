@@ -31,7 +31,7 @@ func (t *KubernetesTester) ProbeConnection(ctx context.Context, cluster clusterr
 		return clusterregistry.ValidationResult{Checks: []clusterregistry.AccessCheck{{
 			Name:    "credential",
 			Code:    "CREDENTIAL_UNAVAILABLE",
-			Message: "Cannot read this credential. Check the approved Secret reference and Secret permissions.",
+			Message: "Cannot read the saved kubeconfig. Check credential storage and Secret permissions.",
 		}}}
 	}
 	defer clear(kubeconfig)
@@ -42,7 +42,7 @@ func (t *KubernetesTester) ProbeConnection(ctx context.Context, cluster clusterr
 		Name:    "credential",
 		Passed:  true,
 		Code:    "OK",
-		Message: "Approved credential loaded.",
+		Message: "Saved kubeconfig loaded.",
 	})
 	for _, check := range result.Checks {
 		checks = append(checks, clusterregistry.AccessCheck{

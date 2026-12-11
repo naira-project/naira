@@ -1,4 +1,4 @@
-package connectiontest
+package clusters
 
 import (
 	"context"
@@ -17,6 +17,7 @@ import (
 const managedPrefix = "managed-kubeconfig:"
 
 var ErrManagedUnavailable = errors.New("managed kubeconfig storage is not configured")
+var errCredentialUnavailable = errors.New("credential is unavailable")
 
 // ManagedKubeconfigStore stores uploaded credentials in a dedicated namespace.
 // The namespace must contain only Naira-managed credentials.
@@ -26,11 +27,6 @@ type ManagedKubeconfigStore struct {
 
 func NewManagedKubeconfigStore(nairaSecrets typedcorev1.SecretInterface) *ManagedKubeconfigStore {
 	return &ManagedKubeconfigStore{nairaSecrets: nairaSecrets}
-}
-
-// IsManagedReference reports whether a reference addresses uploaded credentials.
-func IsManagedReference(reference string) bool {
-	return strings.HasPrefix(reference, managedPrefix)
 }
 
 // CreateKubeconfig writes an immutable Secret with a generated name. It never overwrites existing credentials.

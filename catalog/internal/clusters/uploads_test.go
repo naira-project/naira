@@ -46,8 +46,7 @@ contexts:
 func TestUploadedClusterLifecycle(t *testing.T) {
 	// Given an owned workspace, keep registration identity separate from credential identity.
 	client := fake.NewClientset()
-	registry, err := newRegistry(nil, client.CoreV1(), "credentials")
-	require.NoError(t, err)
+	registry := newRegistry(client.CoreV1().Secrets("credentials"))
 	alice := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}
 	bob := clusterregistry.Caller{Issuer: alice.Issuer, Subject: "bob"}
 	owned, err := registry.Registrations.CreateWorkspace(t.Context(), alice, "Production")
@@ -138,10 +137,9 @@ func TestUploadedClusterLifecycle(t *testing.T) {
 }
 
 func TestDeleteWorkspaceCleansOnlyItsUploadedCredentials(t *testing.T) {
-	// Given uploaded and operator-managed credentials, only owned uploads belong to the deletion lifecycle.
+	// Given uploads in multiple workspaces, deleting one workspace must not touch the others.
 	client := fake.NewClientset()
-	registry, err := newRegistry(nil, client.CoreV1(), "credentials")
-	require.NoError(t, err)
+	registry := newRegistry(client.CoreV1().Secrets("credentials"))
 	alice := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}
 	bob := clusterregistry.Caller{Issuer: alice.Issuer, Subject: "bob"}
 	workspace := newOwnedWorkspace(t, registry.Registrations, alice)
@@ -150,23 +148,12 @@ func TestDeleteWorkspaceCleansOnlyItsUploadedCredentials(t *testing.T) {
 		_, err := registry.Uploads.CreateClusterWithKubeconfig(t.Context(), alice, workspace, name, []byte(uploadedKubeconfig), "")
 		require.NoError(t, err)
 	}
-	_, err = registry.Registrations.CreateCluster(t.Context(), alice, clusterregistry.CreateParams{
-		Name:          "operator-managed",
-		Workspace:     workspace,
-		CredentialRef: "kubernetes-secret:operator/reader#kubeconfig",
-		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://target.example.com"},
-	})
-	require.NoError(t, err)
 	retained, err := registry.Uploads.CreateClusterWithKubeconfig(t.Context(), bob, other, "production", []byte(uploadedKubeconfig), "")
 	require.NoError(t, err)
 	client.ClearActions()
 	require.ErrorIs(t, registry.DeleteWorkspace(t.Context(), bob, workspace), clusterregistry.ErrWorkspaceNotFound)
 	assert.Empty(t, client.Actions())
-	// When the owner deletes her workspace, Bob's Secret and operator-managed Secrets are out of scope.
 	require.NoError(t, registry.DeleteWorkspace(t.Context(), alice, workspace))
-	for _, action := range client.Actions() {
-		assert.Equal(t, "credentials", action.GetNamespace(), "operator Secrets must not be accessed")
-	}
 	secrets, err := client.CoreV1().Secrets("credentials").List(t.Context(), metav1.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, secrets.Items, 1)
@@ -209,8 +196,7 @@ func TestRejectedRotationKeepsActiveRegistration(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			client := fake.NewClientset()
-			registry, err := newRegistry(nil, client.CoreV1(), "credentials")
-			require.NoError(t, err)
+			registry := newRegistry(client.CoreV1().Secrets("credentials"))
 			caller, before := registerVerifiedUpload(t, registry)
 			registry.Uploads.probe = func(_ context.Context, candidate clusterregistry.Cluster) clusterregistry.ValidationResult {
 				assert.NotEqual(t, before.CredentialRef, candidate.CredentialRef)
@@ -219,7 +205,7 @@ func TestRejectedRotationKeepsActiveRegistration(t *testing.T) {
 				assert.Equal(t, before, stored, "the candidate must not be visible during the probe")
 				return tt.result
 			}
-			_, err = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, before.Workspace, before.ID, "proposed", []byte(uploadedKubeconfig), "")
+			_, err := registry.Uploads.ReplaceKubeconfig(t.Context(), caller, before.Workspace, before.ID, "proposed", []byte(uploadedKubeconfig), "")
 			var rejected *connectiontest.RotationError
 			require.ErrorAs(t, err, &rejected)
 			assert.Equal(t, tt.code, rejected.Report.Checks[len(rejected.Report.Checks)-1].Code)
@@ -231,8 +217,7 @@ func TestRejectedRotationKeepsActiveRegistration(t *testing.T) {
 
 func TestRotationDoesNotOverwriteConcurrentChanges(t *testing.T) {
 	client := fake.NewClientset()
-	registry, err := newRegistry(nil, client.CoreV1(), "credentials")
-	require.NoError(t, err)
+	registry := newRegistry(client.CoreV1().Secrets("credentials"))
 	caller, before := registerVerifiedUpload(t, registry)
 	var renamed clusterregistry.Cluster
 	registry.Uploads.probe = func(ctx context.Context, _ clusterregistry.Cluster) clusterregistry.ValidationResult {
@@ -243,7 +228,7 @@ func TestRotationDoesNotOverwriteConcurrentChanges(t *testing.T) {
 		require.NoError(t, err)
 		return passedProbe("installation-a")
 	}
-	_, err = registry.Uploads.ReplaceKubeconfig(t.Context(), caller, before.Workspace, before.ID, "proposed", []byte(uploadedKubeconfig), "")
+	_, err := registry.Uploads.ReplaceKubeconfig(t.Context(), caller, before.Workspace, before.ID, "proposed", []byte(uploadedKubeconfig), "")
 	require.ErrorIs(t, err, clusterregistry.ErrValidationConflict)
 	require.Equal(t, before.CredentialRef, renamed.CredentialRef)
 	assertRetainedUpload(t, registry, client, caller, renamed)
@@ -279,8 +264,7 @@ func assertRetainedUpload(t *testing.T, registry *Registry, client *fake.Clients
 func TestUploadSecretFailureDoesNotChangeRegistration(t *testing.T) {
 	// Given a working registration, failure to store its replacement must leave the old one selected.
 	client := fake.NewClientset()
-	registry, err := newRegistry(nil, client.CoreV1(), "credentials")
-	require.NoError(t, err)
+	registry := newRegistry(client.CoreV1().Secrets("credentials"))
 	caller := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}
 	workspace := newOwnedWorkspace(t, registry.Registrations, caller)
 	cluster, err := registry.Uploads.CreateClusterWithKubeconfig(t.Context(), caller, workspace, "production", []byte(uploadedKubeconfig), "")
@@ -299,8 +283,7 @@ func TestUploadSecretFailureDoesNotChangeRegistration(t *testing.T) {
 func TestConcurrentUploadReplacementsKeepOnlySelectedCredential(t *testing.T) {
 	// Given several rotations of one registration, cleanup must never remove the winning Secret.
 	client := fake.NewClientset()
-	registry, err := newRegistry(nil, client.CoreV1(), "credentials")
-	require.NoError(t, err)
+	registry := newRegistry(client.CoreV1().Secrets("credentials"))
 	caller := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}
 	workspace := newOwnedWorkspace(t, registry.Registrations, caller)
 	cluster, err := registry.Uploads.CreateClusterWithKubeconfig(t.Context(), caller, workspace, "production", []byte(uploadedKubeconfig), "")
@@ -362,7 +345,7 @@ func TestCredentialCleanupDoesNotBlockAnotherWorkspace(t *testing.T) {
 			caller := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}
 			workspace := newOwnedWorkspace(t, registrations, caller)
 			other := newOwnedWorkspace(t, registrations, caller)
-			uploads := NewUploadService(registrations, store, connectiontest.NewManagedKubeconfigStore(secrets), nil)
+			uploads := NewUploadService(registrations, store, NewManagedKubeconfigStore(secrets), nil)
 			first, err := uploads.CreateClusterWithKubeconfig(t.Context(), caller, workspace, "first", []byte(uploadedKubeconfig), "")
 			require.NoError(t, err)
 			second, err := uploads.CreateClusterWithKubeconfig(t.Context(), caller, other, "second", []byte(uploadedKubeconfig), "")
@@ -375,7 +358,7 @@ func TestCredentialCleanupDoesNotBlockAnotherWorkspace(t *testing.T) {
 				started:         make(chan struct{}),
 				resume:          make(chan struct{}),
 			}
-			uploads = NewUploadService(registrations, store, connectiontest.NewManagedKubeconfigStore(pause), nil)
+			uploads = NewUploadService(registrations, store, NewManagedKubeconfigStore(pause), nil)
 			registry := Registry{
 				Registrations: registrations,
 				Uploads:       uploads,
@@ -444,7 +427,7 @@ func TestUploadRollbackCleansSecretsAfterRequestCancellation(t *testing.T) {
 	registrations := clusterregistry.NewService(store)
 	caller := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}
 	workspace := newOwnedWorkspace(t, registrations, caller)
-	service := NewUploadService(registrations, store, connectiontest.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials")), nil)
+	service := NewUploadService(registrations, store, NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials")), nil)
 	_, err := service.CreateClusterWithKubeconfig(ctx, caller, workspace, "production", []byte(uploadedKubeconfig), "")
 	require.ErrorIs(t, err, context.Canceled)
 	secrets, err := client.CoreV1().Secrets("credentials").List(t.Context(), metav1.ListOptions{})
@@ -455,11 +438,10 @@ func TestUploadRollbackCleansSecretsAfterRequestCancellation(t *testing.T) {
 func TestUploadsAuthorizeAndValidateBeforeWritingSecrets(t *testing.T) {
 	// Given rejected callers or invalid input, none of the attempts should reach Secret storage.
 	client := fake.NewClientset()
-	registry, err := newRegistry(nil, client.CoreV1(), "credentials")
-	require.NoError(t, err)
+	registry := newRegistry(client.CoreV1().Secrets("credentials"))
 	caller := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}
 	workspace := newOwnedWorkspace(t, registry.Registrations, caller)
-	_, err = registry.Uploads.CreateClusterWithKubeconfig(t.Context(), clusterregistry.Caller{}, workspace, "cluster", []byte(uploadedKubeconfig), "")
+	_, err := registry.Uploads.CreateClusterWithKubeconfig(t.Context(), clusterregistry.Caller{}, workspace, "cluster", []byte(uploadedKubeconfig), "")
 	require.ErrorIs(t, err, clusterregistry.ErrUnauthenticated)
 	_, err = registry.Uploads.CreateClusterWithKubeconfig(t.Context(), caller, clusterregistry.Workspace{ID: "other"}, "cluster", []byte(uploadedKubeconfig), "")
 	require.ErrorIs(t, err, clusterregistry.ErrWorkspaceNotFound)
@@ -478,8 +460,7 @@ func TestUploadedConnectionLoadsManagedCredentialsAndRestrictsTargetAccess(t *te
 	}))
 	defer target.Close()
 	client := fake.NewClientset()
-	registry, err := newRegistry(nil, client.CoreV1(), "credentials")
-	require.NoError(t, err)
+	registry := newRegistry(client.CoreV1().Secrets("credentials"))
 	caller := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}
 	workspace := newOwnedWorkspace(t, registry.Registrations, caller)
 	data := strings.Replace(uploadedKubeconfig, "https://target.example.com:6443", target.URL, 1)
@@ -493,7 +474,7 @@ func TestUploadedConnectionLoadsManagedCredentialsAndRestrictsTargetAccess(t *te
 		Name:    "credential",
 		Passed:  true,
 		Code:    "OK",
-		Message: "Approved credential loaded.",
+		Message: "Saved kubeconfig loaded.",
 	}, result.Checks[0])
 	assert.True(t, result.Checks[1].Passed, "the uploaded configuration was parsed")
 	assert.False(t, result.Checks[2].Passed, "the target network policy denies the request")

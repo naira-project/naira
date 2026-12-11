@@ -10,9 +10,11 @@ import (
 
 	"github.com/Nerzal/gocloak/v13"
 	"github.com/naira-project/naira/catalog/internal/auth/keycloak"
+	"github.com/naira-project/naira/catalog/internal/clusterregistry"
 	"github.com/naira-project/naira/plugins/pkg/oidctest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestWorkspaceAPIWithSignedTokens(t *testing.T) {
@@ -22,7 +24,7 @@ func TestWorkspaceAPIWithSignedTokens(t *testing.T) {
 		Client: gocloak.NewClient(oidc.BaseURL),
 		Realm:  "workspaces",
 		Issuer: oidc.Issuer,
-	}, newTestClusterRegistry(t))
+	}, newUploadTestRegistry(clusterregistry.NewMemoryStore(), fake.NewClientset(), nil))
 	require.NoError(t, err)
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
@@ -52,10 +54,11 @@ func TestWorkspaceAPIWithSignedTokens(t *testing.T) {
 	var workspace workspaceResource
 	require.NoError(t, json.Unmarshal([]byte(body), &workspace))
 	path := "/v1/workspaces/" + workspace.ID + "/registrations"
-	status, body = call(alice, http.MethodPost, path, `{"name":"Cluster A","credentialRef":"private-reference","kubernetes":{"apiEndpoint":"https://cluster.example.com"}}`)
+	status, body = call(alice, http.MethodPost, path, uploadBody)
 	// Then the registration succeeds without exposing the credential reference.
 	require.Equal(t, http.StatusCreated, status, body)
-	assert.NotContains(t, body, "private-reference")
+	assert.NotContains(t, body, "private-upload-token")
+	assert.NotContains(t, body, "credentialRef")
 
 	// When Bob looks for Alice's workspace, his valid token does not grant access.
 	// Then the workspace is omitted from his list and looks just like a missing one by ID.

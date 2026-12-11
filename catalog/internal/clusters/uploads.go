@@ -17,12 +17,12 @@ import (
 type UploadService struct {
 	registrations *clusterregistry.Service
 	store         clusterregistry.Store
-	kubeconfigs   *connectiontest.ManagedKubeconfigStore
+	kubeconfigs   *ManagedKubeconfigStore
 	probe         connectiontest.ProbeFunc
 }
 
 // NewUploadService requires the registration service and its backing store.
-func NewUploadService(registrations *clusterregistry.Service, store clusterregistry.Store, kubeconfigs *connectiontest.ManagedKubeconfigStore, probe connectiontest.ProbeFunc) *UploadService {
+func NewUploadService(registrations *clusterregistry.Service, store clusterregistry.Store, kubeconfigs *ManagedKubeconfigStore, probe connectiontest.ProbeFunc) *UploadService {
 	return &UploadService{
 		registrations: registrations,
 		store:         store,
@@ -127,9 +127,6 @@ func (s *UploadService) cleanupManagedCredentials(ctx context.Context, clusters 
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 	defer cancel()
 	for _, cluster := range clusters {
-		if !connectiontest.IsManagedReference(cluster.CredentialRef) {
-			continue
-		}
 		if err := s.kubeconfigs.DeleteKubeconfig(cleanupCtx, cluster.Workspace, cluster.CredentialRef); err != nil {
 			log.Printf("old credential cleanup failed for cluster %s in workspace %q: %v", cluster.ID, cluster.Workspace.ID, err)
 		}

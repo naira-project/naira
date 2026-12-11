@@ -1,6 +1,7 @@
-package connectiontest
+package connectiontest_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
@@ -15,26 +16,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/naira-project/naira/catalog/internal/clusterregistry"
+	"github.com/naira-project/naira/catalog/internal/clusterregistry/connectiontest"
+	"github.com/naira-project/naira/catalog/internal/clusters"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestKubernetesTesterDoesNotExposeInvalidKubeconfig(t *testing.T) {
-	client := fake.NewClientset(&corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "approved"},
-		Data:       map[string][]byte{"kubeconfig": []byte("private-invalid-kubeconfig")},
-	})
 	workspace := clusterregistry.Workspace{ID: "workspace-a"}
-	kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{workspace.ID: {"naira/approved#kubeconfig"}})
-	require.NoError(t, err)
-	tester := NewKubernetesTester(kubeconfigs.LoadKubeconfig)
+	tester := connectiontest.NewKubernetesTester(func(context.Context, clusterregistry.Workspace, string) ([]byte, error) {
+		return []byte("private-invalid-kubeconfig"), nil
+	})
 	result := tester.ProbeConnection(t.Context(), clusterregistry.Cluster{
-		Workspace:     workspace,
-		CredentialRef: "kubernetes-secret:naira/approved#kubeconfig",
+		Workspace: workspace,
 	})
 	require.Len(t, result.Checks, 2)
 	assert.True(t, result.Checks[0].Passed)
@@ -45,7 +42,7 @@ func TestKubernetesTesterDoesNotExposeInvalidKubeconfig(t *testing.T) {
 }
 
 func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
-	// Given a credential stored in Naira's cluster, the target uses the identity inside it.
+	// Use a dedicated client certificate to distinguish the kubeconfig identity from the caller.
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	template := &x509.Certificate{
@@ -69,6 +66,7 @@ func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
 	for _, authentication := range []string{"token", "certificate"} {
 		for _, profile := range []string{"reader", "no-services", "no-access"} {
 			t.Run(authentication+"/"+profile, func(t *testing.T) {
+				// Given a target that authenticates the kubeconfig identity and applies a separate permission profile.
 				server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if authentication == "certificate" {
 						assert.Empty(t, r.Header.Get("Authorization"))
@@ -132,30 +130,34 @@ func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
 					"contexts": []any{map[string]any{"name": "reader", "context": map[string]any{"cluster": "target", "user": "reader"}}},
 				})
 				require.NoError(t, err)
-				client := fake.NewClientset(&corev1.Secret{
-					ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "reader"},
-					Data:       map[string][]byte{"kubeconfig": kubeconfig},
-				})
+				// Given Alice's workspace, store the target identity independently of her own.
+				client := fake.NewClientset()
 				store := clusterregistry.NewMemoryStore()
 				registry := clusterregistry.NewService(store)
 				caller := clusterregistry.Caller{Issuer: "https://issuer.example.com", Subject: "alice"}
 				workspace, err := registry.CreateWorkspace(t.Context(), caller, "Private workspace")
 				require.NoError(t, err)
-				kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{
-					workspace.ID: {"naira/reader#kubeconfig"},
-				})
+				kubeconfigs := clusters.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
+				clusterID := uuid.New()
+				reference, err := kubeconfigs.CreateKubeconfig(t.Context(), workspace.Workspace, clusterID, kubeconfig)
 				require.NoError(t, err)
-				tester := NewKubernetesTester(kubeconfigs.LoadKubeconfig)
-				cluster, err := registry.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
+				tester := connectiontest.NewKubernetesTester(kubeconfigs.LoadKubeconfig)
+				cluster, err := clusterregistry.NewCluster(clusterregistry.CreateParams{
 					Name:          profile,
 					Workspace:     workspace.Workspace,
-					CredentialRef: "kubernetes-secret:naira/reader#kubeconfig",
+					CredentialRef: reference,
 					Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: server.URL, Context: "reader"},
 				})
 				require.NoError(t, err)
-				service := NewService(registry, store, tester.ProbeConnection)
+				cluster.ID = clusterID
+				require.NoError(t, store.CreateCluster(t.Context(), cluster))
+				service := connectiontest.NewService(registry, store, tester.ProbeConnection)
+
+				// When Alice tests the saved registration, the probe uses the credentials from the Secret.
 				result, err := service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 				require.NoError(t, err)
+
+				// Then successful authentication alone is not enough: readiness requires read permissions.
 				if profile == "reader" {
 					assert.Equal(t, clusterregistry.ValidationReady, result.Status)
 				} else {
@@ -166,6 +168,7 @@ func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
 						Message: "The supplied credential does not have the required read permission.",
 					})
 				}
+				// Persist the same report without exposing credentials or raw upstream errors.
 				stored, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 				require.NoError(t, err)
 				assert.Equal(t, result, *stored.LastValidation)

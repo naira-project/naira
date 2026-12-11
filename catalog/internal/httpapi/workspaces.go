@@ -48,13 +48,14 @@ type kubernetesConnection struct {
 	Context     string `json:"context,omitempty"`
 }
 
-// registrationRequest accepts either an uploaded kubeconfig or an operator reference with an endpoint.
+// registrationRequest accepts a kubeconfig and an optional context override.
 // Name-only updates preserve the saved connection and credentials.
 type registrationRequest struct {
-	Name          string               `json:"name"`
-	CredentialRef string               `json:"credentialRef"`
-	Kubernetes    kubernetesConnection `json:"kubernetes"`
-	Kubeconfig    string               `json:"kubeconfig,omitempty"`
+	Name       string `json:"name"`
+	Kubeconfig string `json:"kubeconfig,omitempty"`
+	Kubernetes struct {
+		Context string `json:"context"`
+	} `json:"kubernetes"`
 }
 
 // registrationResource deliberately excludes credential references and values.
@@ -104,13 +105,6 @@ func registrationResponse(registration clusterregistry.Cluster) registrationReso
 	}
 }
 
-func connectionParams(connection kubernetesConnection) clusterregistry.KubernetesConnection {
-	return clusterregistry.KubernetesConnection{
-		APIEndpoint: connection.APIEndpoint,
-		Context:     connection.Context,
-	}
-}
-
 func decodeManagementRequest(w http.ResponseWriter, r *http.Request, target any) error {
 	// JSON escaping can expand kubeconfig text; the decoded credential has a separate size limit.
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
@@ -150,7 +144,7 @@ func managementHandler(next routeHandler) http.HandlerFunc {
 				status = http.StatusConflict
 			case errors.Is(err, clusterregistry.ErrValidationConflict):
 				status = http.StatusConflict
-			case errors.Is(err, connectiontest.ErrUnavailable), errors.Is(err, connectiontest.ErrManagedUnavailable):
+			case errors.Is(err, connectiontest.ErrUnavailable), errors.Is(err, clusters.ErrManagedUnavailable):
 				status = http.StatusServiceUnavailable
 			case errors.Is(err, clusterregistry.ErrInvalidCluster), errors.Is(err, clusterregistry.ErrInvalidWorkspace), errors.Is(err, errInvalidManagementRequest), errors.Is(err, kubeaccess.ErrInvalidKubeconfig):
 				status = http.StatusBadRequest
@@ -253,12 +247,21 @@ func newCreateRegistrationHandler(registry *clusters.Registry, logger *log.Logge
 		if err := decodeManagementRequest(w, r, &input); err != nil {
 			return fmt.Errorf("decode registration: %w", err)
 		}
+		if input.Kubeconfig == "" {
+			return fmt.Errorf("registration requires a kubeconfig: %w", errInvalidManagementRequest)
+		}
+		if registry.Uploads == nil {
+			return fmt.Errorf("initialize uploads: %w", clusters.ErrManagedUnavailable)
+		}
 		caller := requestCaller(r)
 		workspace := clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}
 		// Once the authenticated body has arrived, finish saving even if the client disconnects.
 		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 		defer cancel()
-		registration, err := saveNewRegistration(saveCtx, registry, caller, workspace, input)
+		data := []byte(input.Kubeconfig)
+		defer clear(data)
+		registration, err := registry.Uploads.CreateClusterWithKubeconfig(saveCtx, caller, workspace, input.Name, data, input.Kubernetes.Context)
+		clear(data)
 		cancel()
 		input.Kubeconfig = ""
 		if err != nil {
@@ -287,37 +290,6 @@ func testPendingRegistration(ctx context.Context, registry *clusters.Registry, l
 		return current
 	}
 	return registration
-}
-
-func saveNewRegistration(ctx context.Context, registry *clusters.Registry, caller clusterregistry.Caller, workspace clusterregistry.Workspace, input registrationRequest) (clusterregistry.Cluster, error) {
-	if input.Kubeconfig != "" {
-		if input.CredentialRef != "" || input.Kubernetes.APIEndpoint != "" {
-			return clusterregistry.Cluster{}, fmt.Errorf("conflicting credential fields: %w", errInvalidManagementRequest)
-		}
-		if registry.Uploads == nil {
-			return clusterregistry.Cluster{}, fmt.Errorf("initialize uploads: %w", connectiontest.ErrManagedUnavailable)
-		}
-		data := []byte(input.Kubeconfig)
-		defer clear(data)
-		registration, err := registry.Uploads.CreateClusterWithKubeconfig(ctx, caller, workspace, input.Name, data, input.Kubernetes.Context)
-		if err != nil {
-			return clusterregistry.Cluster{}, fmt.Errorf("register uploaded cluster: %w", err)
-		}
-		return registration, nil
-	}
-	if connectiontest.IsManagedReference(input.CredentialRef) {
-		return clusterregistry.Cluster{}, fmt.Errorf("managed references are not accepted: %w", errInvalidManagementRequest)
-	}
-	registration, err := registry.Registrations.CreateCluster(ctx, caller, clusterregistry.CreateParams{
-		Name:          input.Name,
-		Workspace:     workspace,
-		CredentialRef: input.CredentialRef,
-		Kubernetes:    connectionParams(input.Kubernetes),
-	})
-	if err != nil {
-		return clusterregistry.Cluster{}, fmt.Errorf("register operator-managed cluster: %w", err)
-	}
-	return registration, nil
 }
 
 // newGetRegistrationHandler returns one cluster registration without credential references.
@@ -365,45 +337,26 @@ func newUpdateRegistrationHandler(registry *clusters.Registry, logger *log.Logge
 		}
 		ctx, caller := r.Context(), requestCaller(r)
 		workspace := clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}
-		var updated clusterregistry.Cluster
-		switch {
-		case input.Kubeconfig != "":
-			if input.CredentialRef != "" || input.Kubernetes.APIEndpoint != "" {
-				return fmt.Errorf("conflicting credential fields: %w", errInvalidManagementRequest)
-			}
+		if input.Kubeconfig != "" {
 			if registry.Uploads == nil {
-				return fmt.Errorf("replace kubeconfig: %w", connectiontest.ErrManagedUnavailable)
+				return fmt.Errorf("replace kubeconfig: %w", clusters.ErrManagedUnavailable)
 			}
 			data := []byte(input.Kubeconfig)
 			input.Kubeconfig = ""
 			defer clear(data)
-			updated, err = registry.Uploads.ReplaceKubeconfig(ctx, caller, workspace, id, input.Name, data, input.Kubernetes.Context)
+			updated, err := registry.Uploads.ReplaceKubeconfig(ctx, caller, workspace, id, input.Name, data, input.Kubernetes.Context)
 			clear(data)
 			if err != nil {
 				return fmt.Errorf("replace kubeconfig: %w", err)
 			}
-		case input.CredentialRef != "" || input.Kubernetes.APIEndpoint != "":
-			if input.CredentialRef == "" || input.Kubernetes.APIEndpoint == "" {
-				return fmt.Errorf("operator-managed updates require a credential reference and endpoint: %w", errInvalidManagementRequest)
-			}
-			updated, err = registry.ConnectionTests.ReplaceOperatorConnection(ctx, caller, workspace, id, clusterregistry.UpdateParams{
-				Name:          input.Name,
-				CredentialRef: input.CredentialRef,
-				Kubernetes:    connectionParams(input.Kubernetes),
-			})
-			if err != nil {
-				return fmt.Errorf("update operator-managed connection: %w", err)
-			}
-		default:
+			testPendingRegistration(ctx, registry, logger, caller, updated)
+		} else {
 			if input.Kubernetes.Context != "" {
 				return fmt.Errorf("context changes require connection credentials: %w", errInvalidManagementRequest)
 			}
 			if err := registry.Registrations.RenameCluster(ctx, caller, workspace, id, input.Name); err != nil {
 				return fmt.Errorf("rename registration: %w", err)
 			}
-		}
-		if updated.ID != uuid.Nil {
-			testPendingRegistration(ctx, registry, logger, caller, updated)
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return nil

@@ -1,4 +1,4 @@
-package connectiontest
+package clusters
 
 import (
 	"testing"

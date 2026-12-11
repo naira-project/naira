@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"time"
@@ -22,9 +21,6 @@ type config struct {
 	KeycloakBaseURL         string
 	KeycloakRealm           string
 	KeycloakIssuer          string
-	// ClusterCredentialSecrets allowlists existing operator-managed Secret keys by workspace ID.
-	// Entries use namespace/name#key; they contain references, not credentials.
-	ClusterCredentialSecrets map[string][]string
 	// ClusterCredentialNamespace is the dedicated namespace in Naira's cluster for uploaded kubeconfigs.
 	// Empty disables uploads. It does not scope access to resources in target clusters.
 	ClusterCredentialNamespace string
@@ -40,7 +36,6 @@ type envConfig struct {
 	KeycloakBaseURL            string        `env:"KEYCLOAK_BASE_URL"`
 	KeycloakRealm              string        `env:"KEYCLOAK_REALM"`
 	KeycloakIssuer             string        `env:"KEYCLOAK_ISSUER"`
-	ClusterCredentialSecrets   string        `env:"CLUSTER_CREDENTIAL_SECRETS"`
 	ClusterCredentialNamespace string        `env:"CLUSTER_CREDENTIAL_NAMESPACE"`
 }
 
@@ -58,13 +53,6 @@ func loadConfig() (config, error) {
 	if err := env.Load(&raw, &env.Options{SliceSep: ","}); err != nil {
 		return config{}, fmt.Errorf("load environment configuration: %w", err)
 	}
-	var credentialSecrets map[string][]string
-	if raw.ClusterCredentialSecrets != "" {
-		if err := json.Unmarshal([]byte(raw.ClusterCredentialSecrets), &credentialSecrets); err != nil {
-			return config{}, fmt.Errorf("parse workspace credential allowlists: %w", err)
-		}
-	}
-
 	plugins, err := loadAndValidatePluginConfig(raw.PluginConfigFile)
 	if err != nil {
 		return config{}, fmt.Errorf("load plugin configuration: %w", err)
@@ -80,7 +68,6 @@ func loadConfig() (config, error) {
 		KeycloakBaseURL:            raw.KeycloakBaseURL,
 		KeycloakRealm:              raw.KeycloakRealm,
 		KeycloakIssuer:             raw.KeycloakIssuer,
-		ClusterCredentialSecrets:   credentialSecrets,
 		ClusterCredentialNamespace: raw.ClusterCredentialNamespace,
 	}, nil
 }
