@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router';
 import PluginPropertiesPanels from '../components/PluginPropertiesPanels';
 import { PersesDashboard } from '../components/perses/PersesDashboard';
 import RelatedNodes from '../components/RelatedNodes';
+import ReportedBy from '../components/ReportedBy';
 import RadarRingBadges from '../components/radar/RadarRingBadges';
 import { Button } from '../components/ui/button';
 import { relatedNodesConfigForKind } from '../config/detailTabs';
@@ -75,6 +76,7 @@ export default function CatalogDetail() {
               <h1 className="truncate text-sm font-semibold text-foreground" title={node.name}>
                 {node.name}
               </h1>
+              <ReportedBy node={node} />
             </>
           )}
 
