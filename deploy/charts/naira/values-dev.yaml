@@ -11,6 +11,8 @@ catalog:
       LITELLM_API_KEY: sk-local-litellm
       OPENMETADATA_ADMIN_PASSWORD: admin
   plugins:
+    litellm:
+      enabled: true
     depl-uses-litellm:
       enabled: true
     openmetadata:
@@ -101,6 +103,7 @@ catalog:
         REGIONS: "eu-central-1"    
 
 portal:
+  allowInsecureLocalhostCookies: true
   oidc:
     secret:
       create: true
