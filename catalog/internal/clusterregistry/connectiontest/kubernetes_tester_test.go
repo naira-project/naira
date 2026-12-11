@@ -23,52 +23,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
-func TestServiceRejectsCredentialApprovedOnlyForAnotherWorkspace(t *testing.T) {
-	// Given access to a registration, loading a credential still requires that workspace's grant.
-	client := fake.NewClientset(&corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Namespace: "naira",
-			Name:      "other-workspace-access",
-		},
-		Data: map[string][]byte{"kubeconfig": []byte("private-kubeconfig")},
-	})
-	kubeconfigs, err := NewSecretKubeconfigSource(client.CoreV1(), map[string][]string{
-		"other-workspace": {"naira/other-workspace-access#kubeconfig"},
-	})
-	require.NoError(t, err)
-	store := clusterregistry.NewMemoryStore()
-	registry := clusterregistry.NewService(store)
-	tester := NewKubernetesTester(kubeconfigs.LoadKubeconfig)
-	service := NewService(registry, store, tester.ProbeConnection)
-	caller := clusterregistry.Caller{
-		Issuer:  "https://issuer.example.com",
-		Subject: "alice",
-	}
-	workspace, err := registry.CreateWorkspace(t.Context(), caller, "Private workspace")
-	require.NoError(t, err)
-	cluster, err := registry.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
-		Workspace:     workspace.Workspace,
-		Name:          "cluster",
-		CredentialRef: "kubernetes-secret:naira/other-workspace-access#kubeconfig",
-		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
-	})
-	require.NoError(t, err)
-	result, err := service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
-	require.NoError(t, err)
-	assert.Equal(t, clusterregistry.ValidationFailed, result.Status)
-	assert.Equal(t, []clusterregistry.AccessCheck{{
-		Name:    "credential",
-		Code:    "CREDENTIAL_UNAVAILABLE",
-		Message: "Cannot read this credential. Check the approved Secret reference and Secret permissions.",
-	}}, result.Checks)
-	assert.Empty(t, client.Actions(), "another workspace's credentials must not be read")
-	saved, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
-	require.NoError(t, err)
-	assert.Equal(t, &result, saved.LastValidation)
-}
-
-func TestKubernetesTesterChecksTargetConfigurationAfterLoadingKubeconfig(t *testing.T) {
-	// Given a loadable credential, the saved target must still match its connection configuration.
+func TestKubernetesTesterDoesNotExposeInvalidKubeconfig(t *testing.T) {
 	client := fake.NewClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "naira", Name: "approved"},
 		Data:       map[string][]byte{"kubeconfig": []byte("private-invalid-kubeconfig")},
@@ -87,20 +42,6 @@ func TestKubernetesTesterChecksTargetConfigurationAfterLoadingKubeconfig(t *test
 	encoded, err := json.Marshal(result)
 	require.NoError(t, err)
 	assert.NotContains(t, string(encoded), "private-invalid-kubeconfig")
-	result = tester.ProbeConnection(t.Context(), clusterregistry.Cluster{
-		Workspace:     workspace,
-		CredentialRef: "kubernetes-secret:naira/other#kubeconfig",
-	})
-	require.Len(t, result.Checks, 1)
-	assert.Equal(t, "CREDENTIAL_UNAVAILABLE", result.Checks[0].Code)
-	client.ClearActions()
-	result = tester.ProbeConnection(t.Context(), clusterregistry.Cluster{
-		Workspace:     clusterregistry.Workspace{ID: "workspace-b"},
-		CredentialRef: "kubernetes-secret:naira/approved#kubeconfig",
-	})
-	require.Len(t, result.Checks, 1)
-	assert.Equal(t, "CREDENTIAL_UNAVAILABLE", result.Checks[0].Code)
-	assert.Empty(t, client.Actions())
 }
 
 func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {

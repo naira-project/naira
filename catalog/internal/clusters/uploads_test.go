@@ -129,6 +129,12 @@ func TestUploadedClusterLifecycle(t *testing.T) {
 	secrets, err = client.CoreV1().Secrets("credentials").List(t.Context(), metav1.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, secrets.Items, 1, "replacement removes old credentials")
+
+	// Deleting the registration also removes its active Secret.
+	require.NoError(t, registry.DeleteCluster(t.Context(), alice, workspace, cluster.ID))
+	secrets, err = client.CoreV1().Secrets("credentials").List(t.Context(), metav1.ListOptions{})
+	require.NoError(t, err)
+	assert.Empty(t, secrets.Items)
 }
 
 func TestDeleteWorkspaceCleansOnlyItsUploadedCredentials(t *testing.T) {

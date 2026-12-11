@@ -133,9 +133,13 @@ func TestNewRegistryWithCredentials(t *testing.T) {
 	require.NoError(t, err)
 	result, err = registry.ConnectionTests.TestConnection(t.Context(), caller, workspace, cluster.ID)
 	require.NoError(t, err)
+	assert.Equal(t, clusterregistry.ValidationFailed, result.Status)
 	require.Len(t, result.Checks, 1)
 	assert.Equal(t, "CREDENTIAL_UNAVAILABLE", result.Checks[0].Code)
 	assert.Len(t, client.Actions(), 1, "another workspace's allowlist must not permit Secret reads")
+	stored, err = registry.Registrations.GetCluster(t.Context(), caller, workspace, cluster.ID)
+	require.NoError(t, err)
+	assert.Equal(t, &result, stored.LastValidation)
 	require.NoError(t, registry.DeleteCluster(t.Context(), caller, workspace, cluster.ID))
 	assert.Len(t, client.Actions(), 1, "deletion must not access operator-managed Secrets")
 }
