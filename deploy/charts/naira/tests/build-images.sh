@@ -55,7 +55,15 @@ build_go() {
 load() {
   local job status failed=0 images
   while read -r job; do
-    until [[ -f "$logs/$job.exit" ]]; do sleep 2; done
+    # A killed wrapper never writes <job>.exit; fail before the job timeout.
+    until [[ -f "$logs/$job.exit" ]]; do
+      if ((SECONDS >= 1500)); then
+        echo "::error::$job image build wrote no exit status within 25m"
+        cat "$logs/$job.log"
+        exit 1
+      fi
+      sleep 2
+    done
     status=$(<"$logs/$job.exit")
     echo "::group::$job build (exit $status)"
     cat "$logs/$job.log"
