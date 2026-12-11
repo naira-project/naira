@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import RadarEntryTable from '../components/radar/RadarEntryTable';
 import PluginSyncState from '../components/states/PluginSyncState';
-import { useRadarCatalogNodes } from '../hooks/useRadarCatalogNodes';
+import { useCatalogNodesOfKinds } from '../hooks/useCatalogNodes';
 import { useTechRadar } from '../hooks/useTechRadar';
 import { catalogRefKinds, TECH_RADAR_PLUGIN } from '../lib/techRadar';
 
@@ -19,7 +19,7 @@ export default function TechRadarQuadrant() {
   const { model, loading, error } = useTechRadar();
   // All entries, not the filtered ones, so toggling a filter refetches nothing.
   const refKinds = useMemo(() => catalogRefKinds(model?.entries ?? []), [model]);
-  const catalog = useRadarCatalogNodes(refKinds);
+  const catalog = useCatalogNodesOfKinds(refKinds);
 
   const [activeRing, setActiveRing] = useState<string | null>(null);
   const [movedOnly, setMovedOnly] = useState(false);

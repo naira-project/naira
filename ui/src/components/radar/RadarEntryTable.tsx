@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import type { RadarCatalogNodes } from '@/hooks/useRadarCatalogNodes';
+import type { CatalogNodes } from '@/hooks/useCatalogNodes';
 import type { RadarEntry, RadarRing } from '@/lib/techRadar';
 import { ringColor } from '@/lib/techRadar';
 import CatalogMatches from './CatalogMatches';
@@ -27,7 +27,7 @@ import MovementIndicator from './MovementIndicator';
 interface RadarEntryTableProps {
   entries: RadarEntry[];
   rings: RadarRing[];
-  catalog: RadarCatalogNodes;
+  catalog: CatalogNodes;
 }
 
 const features = tableFeatures({

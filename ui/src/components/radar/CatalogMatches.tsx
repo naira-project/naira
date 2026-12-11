@@ -1,12 +1,12 @@
 import { Fragment } from 'react';
 import { Link } from 'react-router';
-import type { RadarCatalogNodes } from '@/hooks/useRadarCatalogNodes';
+import type { CatalogNodes } from '@/hooks/useCatalogNodes';
 import { encodeCatalogPath, type NodeResource } from '@/lib/catalogApi';
 import { type CatalogRef, matchCatalogRefs } from '@/lib/techRadar';
 
 interface CatalogMatchesProps {
   refs: CatalogRef[];
-  catalog: RadarCatalogNodes;
+  catalog: CatalogNodes;
 }
 
 // Listed kinds come first, in this order; other kinds follow by name and are
