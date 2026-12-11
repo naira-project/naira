@@ -20,14 +20,24 @@ export function parsePath(path: string): { name: string; namespace?: string } {
 
 /**
  * Human-readable name for a node. The last path segment is the short name for
- * most kinds, but an inference endpoint's last segment is an opaque deployment
- * ID (litellm) or a model ID, so its `model_name` property is preferred.
+ * most kinds, with these exceptions:
+ * - an inference endpoint's last segment is an opaque deployment ID (litellm)
+ *   or a model ID, so its `model_name` property is preferred;
+ * - an agent's last segment is a source-native ID (an ARN, a UID), so its
+ *   `name` property is preferred;
+ * - an Agent Card's path is its URL, whose last segment is usually the same
+ *   file name for every card, so the whole path is shown.
  */
 export function displayName(kind: string, path: string, props?: Record<string, unknown>): string {
   if (kind === 'inference_endpoint') {
     const modelName = props?.model_name;
     if (typeof modelName === 'string' && modelName !== '') return modelName;
   }
+  if (kind === 'agent') {
+    const name = props?.name;
+    if (typeof name === 'string' && name !== '') return name;
+  }
+  if (kind === 'agent_card') return path;
   return parsePath(path).name;
 }
 
@@ -53,7 +63,14 @@ export function namespaceColumnLabel(kind: string): string {
  * just a configurable plugin path prefix, so the table shows the plugins that claimed
  * the node (see `nodePlugins`) instead of a path-derived column.
  */
-const PLUGIN_COLUMN_KINDS = new Set(['model', 'dataset', 'git_repository', 'inference_endpoint']);
+const PLUGIN_COLUMN_KINDS = new Set([
+  'model',
+  'dataset',
+  'git_repository',
+  'inference_endpoint',
+  'agent',
+  'agent_card',
+]);
 
 export function isPluginSourcedKind(kind: string): boolean {
   return PLUGIN_COLUMN_KINDS.has(kind);
