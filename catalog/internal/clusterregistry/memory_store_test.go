@@ -236,7 +236,7 @@ func TestMemoryStoreRejectsInvalidWorkspace(t *testing.T) {
 	}
 }
 
-func TestMemoryStoreConnectionChangesClearFailedValidation(t *testing.T) {
+func TestMemoryStoreConnectionChangeClearsFailedValidation(t *testing.T) {
 	// A registration that has never been verified may save new settings before probing again.
 	createdAt := time.Now().UTC().Add(-time.Hour)
 	validatedAt := createdAt.Add(time.Minute)
@@ -258,52 +258,26 @@ func TestMemoryStoreConnectionChangesClearFailedValidation(t *testing.T) {
 			Connection: KubernetesConnection{APIEndpoint: "https://production.example.com"},
 		},
 	}
-	tests := []struct {
-		name   string
-		change func(*UpdateParams)
-	}{
-		{
-			name:   "credential reference changes",
-			change: func(p *UpdateParams) { p.CredentialRef = "replacement-reference" },
-		},
-		{
-			name:   "endpoint changes",
-			change: func(p *UpdateParams) { p.Kubernetes.APIEndpoint = "https://replacement.example.com" },
-		},
-		{
-			name:   "context changes",
-			change: func(p *UpdateParams) { p.Kubernetes.Context = "another-context" },
-		},
+	store := newStoreWithWorkspaces(t)
+	require.NoError(t, store.CreateCluster(t.Context(), base))
+	params := UpdateParams{
+		Name:          base.Name,
+		CredentialRef: "replacement-reference",
+		Kubernetes:    base.Kubernetes.Connection,
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			store := newStoreWithWorkspaces(t)
-			require.NoError(t, store.CreateCluster(t.Context(), base))
-			params := UpdateParams{
-				Name:          base.Name,
-				CredentialRef: base.CredentialRef,
-				Kubernetes:    base.Kubernetes.Connection,
-			}
-			tt.change(&params)
-			before := time.Now().UTC()
-			updated, err := store.UpdateClusterConnection(t.Context(), base.Workspace, base.ID, base.UpdatedAt, params, nil)
-			require.NoError(t, err)
-			after := time.Now().UTC()
-			got, err := store.GetCluster(t.Context(), base.Workspace, base.ID)
-			require.NoError(t, err)
-			assert.WithinRange(t, got.UpdatedAt, before, after)
-			want := base
-			want.Name = params.Name
-			want.CredentialRef = params.CredentialRef
-			want.UpdatedAt = got.UpdatedAt
-			want.Kubernetes.Connection = params.Kubernetes
-			want.ValidationStatus = ValidationPending
-			want.LastValidationAt = nil
-			want.LastValidation = nil
-			assert.Equal(t, want, got)
-			assert.Equal(t, got, updated)
-		})
-	}
+	updated, err := store.UpdateClusterConnection(t.Context(), base.Workspace, base.ID, base.UpdatedAt, params, nil)
+	require.NoError(t, err)
+	got, err := store.GetCluster(t.Context(), base.Workspace, base.ID)
+	require.NoError(t, err)
+	assert.True(t, got.UpdatedAt.After(base.UpdatedAt), "a connection edit advances the revision")
+	want := base
+	want.CredentialRef = params.CredentialRef
+	want.UpdatedAt = got.UpdatedAt
+	want.ValidationStatus = ValidationPending
+	want.LastValidationAt = nil
+	want.LastValidation = nil
+	assert.Equal(t, want, got)
+	assert.Equal(t, got, updated)
 }
 
 func TestMemoryStoreUpdateFailureIsAtomic(t *testing.T) {

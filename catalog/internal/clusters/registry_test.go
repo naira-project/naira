@@ -182,9 +182,20 @@ func TestNewRegistryErrors(t *testing.T) {
 func TestNewRequiresInClusterConfigWithCredentials(t *testing.T) {
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	t.Setenv("KUBERNETES_SERVICE_PORT", "")
-	registry, err := New(map[string][]string{"workspace-a": {"naira/reader#kubeconfig"}}, "")
-	require.ErrorIs(t, err, rest.ErrNotInCluster)
-	assert.ErrorContains(t, err, "create Naira's Secret client")
-	assert.ErrorContains(t, err, "load in-cluster configuration")
-	assert.Nil(t, registry)
+	for _, tt := range []struct {
+		name            string
+		credentials     map[string][]string
+		uploadNamespace string
+	}{
+		{name: "operator credentials", credentials: map[string][]string{"workspace-a": {"naira/reader#kubeconfig"}}},
+		{name: "uploads", uploadNamespace: "credentials"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			registry, err := New(tt.credentials, tt.uploadNamespace)
+			require.ErrorIs(t, err, rest.ErrNotInCluster)
+			assert.ErrorContains(t, err, "create Naira's Secret client")
+			assert.ErrorContains(t, err, "load in-cluster configuration")
+			assert.Nil(t, registry)
+		})
+	}
 }
