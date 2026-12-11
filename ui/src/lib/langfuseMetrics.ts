@@ -1,6 +1,6 @@
 import type { CatalogGraphResponse } from './catalogGraph';
 
-export const LANGFUSE_PROJECT_KIND = 'langfuse_project';
+export const LANGFUSE_METRICS_KIND = 'langfuse_metrics';
 const OBSERVED_BY_RELATION = 'observed_by';
 
 /**
@@ -10,7 +10,7 @@ const OBSERVED_BY_RELATION = 'observed_by';
  * that distinction, returning null for absent data.
  */
 export interface LangfuseMetrics {
-  /** Catalog resource name of the langfuse_project node. */
+  /** Catalog resource name of the langfuse_metrics node. */
   name: string;
   kind: string;
   path: string;
@@ -20,9 +20,8 @@ export interface LangfuseMetrics {
   stale: boolean;
   staleSince: string;
   lastError: string;
-  totalCostUsd: string;
+  totalCost: string;
   avgLatency: string;
-  latencyUnit: string;
   observationCount: string;
   scoreName: string;
   scoreMean: string;
@@ -51,7 +50,7 @@ export function langfuseMetricsFromGraph(
   );
 
   return graph.nodes
-    .filter((node) => node.kind === LANGFUSE_PROJECT_KIND && observed.has(node.name))
+    .filter((node) => node.kind === LANGFUSE_METRICS_KIND && observed.has(node.name))
     .map((node): LangfuseMetrics => {
       const props = node.properties;
       return {
@@ -64,9 +63,8 @@ export function langfuseMetricsFromGraph(
         stale: propString(props, 'stale') === 'true',
         staleSince: propString(props, 'stale_since'),
         lastError: propString(props, 'last_error'),
-        totalCostUsd: propString(props, 'total_cost_usd'),
+        totalCost: propString(props, 'total_cost'),
         avgLatency: propString(props, 'avg_latency'),
-        latencyUnit: propString(props, 'latency_unit'),
         observationCount: propString(props, 'observation_count'),
         scoreName: propString(props, 'score_name'),
         scoreMean: propString(props, 'score_mean'),
@@ -91,52 +89,29 @@ function toNumber(raw: string): number | null {
 /** Values at or above this are abbreviated, e.g. 2.5M. */
 const COMPACT_FROM = 1_000_000;
 
+/** No currency symbol: the plugin's total_cost does not state a currency. */
 export function formatCost(raw: string): string | null {
   const value = toNumber(raw);
   if (value === null) {
     return null;
   }
   if (value >= COMPACT_FROM) {
-    return value.toLocaleString('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      notation: 'compact',
-      maximumFractionDigits: 1,
-    });
+    return value.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 });
   }
-  // Sub-cent spend is real; "under a cent" beats a rounded $0.00.
+  // A nonzero cost below 0.01 is real; "<0.01" beats a rounded 0.00.
   if (value > 0 && value < 0.01) {
-    return '<$0.01';
+    return '<0.01';
   }
-  return value.toLocaleString('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-/**
- * Formats a latency in the unit the plugin labelled it with. An unrecognised
- * unit is passed through rather than guessed at.
- */
-export function formatLatency(raw: string, unit: string): string | null {
+/** No unit: the plugin's avg_latency does not state one. */
+export function formatLatency(raw: string): string | null {
   const value = toNumber(raw);
   if (value === null) {
     return null;
   }
-
-  const milliseconds = unit === 'ms' ? value : unit === 's' ? value * 1000 : null;
-  if (milliseconds === null) {
-    const formatted = value.toLocaleString('en-US', { maximumFractionDigits: 2 });
-    return unit ? `${formatted} ${unit}` : formatted;
-  }
-
-  if (milliseconds < 1000) {
-    return `${Math.round(milliseconds)} ms`;
-  }
-  const seconds = milliseconds / 1000;
-  return `${seconds.toLocaleString('en-US', { maximumFractionDigits: seconds < 10 ? 2 : 1 })} s`;
+  return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
 }
 
 export function formatCount(raw: string): string | null {

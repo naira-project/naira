@@ -19,7 +19,7 @@ interface LangfuseMetricsProps {
 }
 
 /**
- * Langfuse metrics for a node: one card per langfuse_project node it has an
+ * Langfuse metrics for a node: one card per langfuse_metrics node it has an
  * observed_by relation to. Renders nothing while loading or when there are none.
  */
 export default function LangfuseMetrics({ node }: LangfuseMetricsProps) {
@@ -85,11 +85,8 @@ function ScopeCard({ scope }: { scope: LangfuseMetricsModel }) {
         </div>
 
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <StatTile label="Total cost" value={formatCost(scope.totalCostUsd)} />
-          <StatTile
-            label="Avg latency"
-            value={formatLatency(scope.avgLatency, scope.latencyUnit)}
-          />
+          <StatTile label="Total cost" value={formatCost(scope.totalCost)} />
+          <StatTile label="Avg latency" value={formatLatency(scope.avgLatency)} />
           <StatTile label="Observations" value={formatCount(scope.observationCount)} />
           <StatTile
             label={scope.scoreName ? scoreLabel(scope.scoreName) : 'Feedback'}

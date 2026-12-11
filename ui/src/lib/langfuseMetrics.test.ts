@@ -20,9 +20,9 @@ function graph(
 
 function metricsNode(path: string, properties: Record<string, string>) {
   return {
-    id: `nodes/langfuse_project/${path}`,
-    name: `nodes/langfuse_project/${path}`,
-    kind: 'langfuse_project',
+    id: `nodes/langfuse_metrics/${path}`,
+    name: `nodes/langfuse_metrics/${path}`,
+    kind: 'langfuse_metrics',
     path,
     label: path,
     depth: 1,
@@ -42,14 +42,13 @@ function observedByEdge(from: string, to: string) {
 }
 
 const fullProps = {
-  scope: '',
+  trace_name: '',
   traces_url: 'https://langfuse.example.com/project/cm0demo/traces',
   window: '24h0m0s',
   window_start: '2026-09-27T12:00:00Z',
   collected_at: '2026-09-28T12:00:00Z',
-  total_cost_usd: '12.34',
+  total_cost: '12.34',
   avg_latency: '842',
-  latency_unit: 'ms',
   observation_count: '15204',
   score_name: 'user_feedback',
   score_mean: '0.82',
@@ -68,9 +67,8 @@ describe('langfuseMetricsFromGraph', () => {
     expect(result[0]).toMatchObject({
       path: 'demo',
       tracesUrl: 'https://langfuse.example.com/project/cm0demo/traces',
-      totalCostUsd: '12.34',
+      totalCost: '12.34',
       avgLatency: '842',
-      latencyUnit: 'ms',
       scoreName: 'user_feedback',
       stale: false,
     });
@@ -150,20 +148,20 @@ describe('langfuseMetricsFromGraph', () => {
       APP,
     );
 
-    expect(scope.totalCostUsd).toBe('');
+    expect(scope.totalCost).toBe('');
     expect(scope.stale).toBe(false);
   });
 });
 
 describe('formatCost', () => {
-  it('formats ordinary spend as currency', () => {
-    expect(formatCost('12.3456')).toBe('$12.35');
-    expect(formatCost('1234.5')).toBe('$1,234.50');
+  it('formats ordinary costs with two decimals and no currency', () => {
+    expect(formatCost('12.3456')).toBe('12.35');
+    expect(formatCost('1234.5')).toBe('1,234.50');
   });
 
-  it('distinguishes a measured zero from sub-cent spend', () => {
-    expect(formatCost('0')).toBe('$0.00');
-    expect(formatCost('0.000000123')).toBe('<$0.01');
+  it('distinguishes a measured zero from a cost below 0.01', () => {
+    expect(formatCost('0')).toBe('0.00');
+    expect(formatCost('0.000000123')).toBe('<0.01');
   });
 
   // An empty value means the window was never measured, not that it cost zero.
@@ -174,34 +172,18 @@ describe('formatCost', () => {
   });
 
   it('abbreviates very large totals', () => {
-    expect(formatCost('2500000')).toBe('$2.5M');
+    expect(formatCost('2500000')).toBe('2.5M');
   });
 });
 
 describe('formatLatency', () => {
-  it('formats milliseconds', () => {
-    expect(formatLatency('842', 'ms')).toBe('842 ms');
-    expect(formatLatency('842.6', 'ms')).toBe('843 ms');
-  });
-
-  it('promotes long latencies to seconds', () => {
-    expect(formatLatency('1500', 'ms')).toBe('1.5 s');
-    expect(formatLatency('45000', 'ms')).toBe('45 s');
-  });
-
-  it('converts a seconds-based unit', () => {
-    expect(formatLatency('0.842', 's')).toBe('842 ms');
-  });
-
-  // The plugin's unit is the least certain part of its schema, so an
-  // unrecognised one is shown as-is rather than guessed at.
-  it('passes an unknown unit through', () => {
-    expect(formatLatency('1.5', 'ns')).toBe('1.5 ns');
-    expect(formatLatency('1.5', '')).toBe('1.5');
+  it('formats the number without a unit', () => {
+    expect(formatLatency('842')).toBe('842');
+    expect(formatLatency('1866.809917')).toBe('1,866.81');
   });
 
   it('reports no data for an empty value', () => {
-    expect(formatLatency('', 'ms')).toBeNull();
+    expect(formatLatency('')).toBeNull();
   });
 });
 
