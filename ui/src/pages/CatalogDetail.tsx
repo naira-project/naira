@@ -1,6 +1,7 @@
 import { ArrowLeft, ScrollText } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import AgentCardDetails from '../components/AgentCardDetails';
 import PluginPropertiesPanels from '../components/PluginPropertiesPanels';
 import { PersesDashboard } from '../components/perses/PersesDashboard';
 import RelatedNodes from '../components/RelatedNodes';
@@ -121,12 +122,12 @@ export default function CatalogDetail() {
               {/* Tab content */}
               <div>
                 {currentTab === GRAPH_TAB && (
-                  <div className="h-[500px]">
-                    <CatalogGraph
-                      rootNode={{ name: node.name }}
-                      toolbarAddon={<RadarRingBadges node={node} />}
-                    />
-                  </div>
+                  <CatalogGraph
+                    rootNode={{ name: node.name }}
+                    toolbarAddon={<RadarRingBadges node={node} />}
+                    compact={node.kind === 'agent'}
+                    belowCanvas={node.kind === 'agent' && <AgentCardDetails agent={node} />}
+                  />
                 )}
 
                 {currentTab === PROPERTIES_TAB && (
