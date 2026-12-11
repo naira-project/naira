@@ -2,81 +2,56 @@ package main
 
 import (
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/naira-project/naira/plugins/pkg/pluginapi"
 )
 
-const (
-	propertyKeyProjectID        = "project_id"
-	propertyKeyHost             = "host"
-	propertyKeyScope            = "scope"
-	propertyKeyTotalCost        = "total_cost_usd"
-	propertyKeyAvgLatency       = "avg_latency"
-	propertyKeyLatencyUnit      = "latency_unit"
-	propertyKeyObservationCount = "observation_count"
-	propertyKeyScoreName        = "score_name"
-	propertyKeyScoreMean        = "score_mean"
-	propertyKeyScoreCount       = "score_count"
-	propertyKeyWindow           = "window"
-	propertyKeyWindowStart      = "window_start"
-	propertyKeyWindowEnd        = "window_end"
-	propertyKeyCollectedAt      = "collected_at"
-	propertyKeyTracesURL        = "traces_url"
-	propertyKeyStale            = "stale"
-	propertyKeyStaleSince       = "stale_since"
-	propertyKeyLastError        = "last_error"
-)
-
-// latencyUnit labels avg_latency so the UI never has to guess. It is a
-// property rather than part of the metric name because it is the likeliest
-// part of this schema to change between Langfuse versions.
-const latencyUnit = "ms"
-
-// maxErrorLength bounds last_error, which reaches a node property and then a
-// browser.
+// maxErrorLength is the maximum length, in runes, of the error message
+// clipError returns, not counting the trailing ellipsis it adds.
 const maxErrorLength = 300
 
-// scopeNodeID is the catalog identity of one project-and-scope pair. Bindings
-// sharing a scope share this node, and so share its numbers.
-func scopeNodeID(project projectConfig, traceName string) pluginapi.NodeID {
+// metricsNodeID is the catalog identity of a "langfuse_metrics" node for
+// project and traceName: its path is project's ID, followed by "/" and
+// traceName if traceName is not empty.
+func metricsNodeID(project projectConfig, traceName string) pluginapi.NodeID {
 	path := project.ID
 	if traceName != "" {
 		path += "/" + traceName
 	}
-	return pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: path}
+	return pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: path}
 }
 
-// appNodeID is the catalog identity of an observed app:
-// prefix/namespace/name, where prefix is the binding's PathPrefix or else
-// clusterID. Workload plugins key paths by the kube-system namespace UID,
-// which is new per cluster, so bindings cannot name it literally.
-func appNodeID(clusterID string, app observedApp) pluginapi.NodeID {
-	prefix := app.PathPrefix
-	if prefix == "" {
-		prefix = clusterID
+// observedNodeID is the catalog identity of the node entry observes: its Path,
+// with a leading [clusterIDPlaceholder] replaced by clusterID. entry must come
+// from a config returned by parseConfig, which allows the placeholder only as
+// the whole first segment.
+func observedNodeID(clusterID string, entry observesEntry) pluginapi.NodeID {
+	path, hadPlaceholder := strings.CutPrefix(entry.Path, clusterIDPlaceholder)
+	if hadPlaceholder {
+		path = clusterID + path
 	}
-	return pluginapi.NodeID{
-		Kind: app.Kind,
-		Path: prefix + "/" + app.Namespace + "/" + app.Name,
-	}
+	return pluginapi.NodeID{Kind: entry.Kind, Path: path}
 }
 
-// identityProperties are the properties a node carries whether or not its
-// metrics could be read: what it points at, and where to go for the detail.
+// identityProperties returns the properties that identify what a metrics node
+// measures: the Langfuse project id, API base URL, trace name, and the URL of
+// the project's traces in the Langfuse UI. They are built from config alone,
+// without calling Langfuse.
 func identityProperties(project projectConfig, traceName string) pluginapi.PropertyMap {
 	return pluginapi.PropertyMap{
-		propertyKeyProjectID: project.ProjectID,
-		propertyKeyHost:      project.Host,
-		propertyKeyScope:     traceName,
-		propertyKeyTracesURL: tracesURL(project),
+		"project_id":   project.ProjectID,
+		"api_base_url": project.APIBaseURL,
+		"trace_name":   traceName,
+		"traces_url":   tracesURL(project),
 	}
 }
 
-// measuredProperties renders one successful collect for one scope. The window
-// bounds and collection time ship with it because the catalog keeps no
-// history, and a cost figure means nothing without the span it covers.
+// measuredProperties returns the properties of a metrics node whose metrics
+// were read: identityProperties plus the metrics, the window they cover and
+// the collection time.
 func measuredProperties(
 	project projectConfig,
 	traceName string,
@@ -86,113 +61,122 @@ func measuredProperties(
 ) pluginapi.PropertyMap {
 	properties := identityProperties(project, traceName)
 
-	properties[propertyKeyTotalCost] = observations.TotalCost
-	properties[propertyKeyAvgLatency] = observations.AvgLatency
-	properties[propertyKeyLatencyUnit] = latencyUnit
-	properties[propertyKeyObservationCount] = observations.Count
+	properties["total_cost"] = observations.TotalCost
+	properties["avg_latency"] = observations.AvgLatency
+	properties["observation_count"] = observations.Count
 
-	properties[propertyKeyWindow] = project.window.String()
-	properties[propertyKeyWindowStart] = formatTimestamp(from)
-	properties[propertyKeyWindowEnd] = formatTimestamp(to)
-	properties[propertyKeyCollectedAt] = formatTimestamp(to)
+	properties["window"] = project.window.String()
+	properties["window_start"] = formatTimestamp(from)
+	properties["window_end"] = formatTimestamp(to)
+	properties["collected_at"] = formatTimestamp(to)
 
 	if scores.Name != "" {
-		properties[propertyKeyScoreName] = scores.Name
-		properties[propertyKeyScoreMean] = scores.Mean
-		properties[propertyKeyScoreCount] = scores.Count
+		properties["score_name"] = scores.Name
+		properties["score_mean"] = scores.Mean
+		properties["score_count"] = scores.Count
 	}
 
 	return properties
 }
 
-// relationsFor links every app bound to this scope to its metrics node. The
-// edge runs app -> metrics node, the direction the UI reads.
-func relationsFor(clusterID string, project projectConfig, traceName string) []pluginapi.RelationClaim {
-	nodeID := scopeNodeID(project, traceName)
-
-	relations := make([]pluginapi.RelationClaim, 0, len(project.Observes))
-	for _, app := range project.Observes {
-		if app.TraceName != traceName {
-			continue
-		}
-		relations = append(relations, pluginapi.RelationClaim{
-			Kind: pluginapi.RelationKindObservedBy,
-			From: appNodeID(clusterID, app),
-			To:   nodeID,
-		})
-	}
-	return relations
+// lastGood remembers the most recent measured properties per metrics node. The
+// catalog replaces a plugin's whole claim each snapshot, so without this a
+// single failed collect would drop a metrics node's metrics until the next
+// successful one.
+//
+// TODO(langfuse): entries are never removed, so if project ids or trace names
+// in the config change often, the cache keeps growing until the plugin
+// restarts.
+type lastGood struct {
+	mu    sync.Mutex
+	cache map[string]cachedProps
 }
 
-// lastGood remembers the most recent successful properties per node. The
-// catalog replaces a plugin's whole claim each snapshot, so without this a
-// single failed collect would blank the widget until the next success.
-type lastGood struct {
-	mu         sync.Mutex
-	properties map[string]pluginapi.PropertyMap
-	staleSince map[string]time.Time
+// cachedProps is lastGood's entry for one metrics node. apiBaseURL and
+// projectID are the source props were read from; props is nil if no read has
+// succeeded yet.
+type cachedProps struct {
+	staleSince time.Time
+	apiBaseURL string
+	projectID  string
+	props      pluginapi.PropertyMap
 }
 
 func newLastGood() *lastGood {
-	return &lastGood{
-		properties: make(map[string]pluginapi.PropertyMap),
-		staleSince: make(map[string]time.Time),
-	}
+	return &lastGood{cache: make(map[string]cachedProps)}
 }
 
-func (l *lastGood) record(path string, properties pluginapi.PropertyMap) {
+func (l *lastGood) record(project projectConfig, traceName string, props pluginapi.PropertyMap) {
+	path := metricsNodeID(project, traceName).Path
+	stored := make(pluginapi.PropertyMap, len(props))
+	for key, value := range props {
+		stored[key] = value
+	}
+
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	stored := make(pluginapi.PropertyMap, len(properties))
-	for key, value := range properties {
-		stored[key] = value
+	l.cache[path] = cachedProps{
+		apiBaseURL: project.APIBaseURL,
+		projectID:  project.ProjectID,
+		props:      stored,
 	}
-	l.properties[path] = stored
-	delete(l.staleSince, path)
 }
 
-// degrade returns what to emit for a failed scope: the last good values marked
-// stale, or identity alone if there are none. Identity always reflects the
-// current config, and values cached for another host or project_id are
-// dropped. The first failure after a success sets stale_since; later ones
-// preserve it.
+// degrade returns the properties of a metrics node whose metrics could not be
+// read, marked stale. They are built from:
+//   - the metrics last recorded for this node, unless those were read from a
+//     different api_base_url or project_id than project has now;
+//   - [identityProperties] for project and traceName, overwriting the recorded
+//     ones, so config changes such as a new ui_base_url still show;
+//   - stale ("true"), stale_since and last_error.
+//
+// stale_since is the time of the first degrade since the last record, or since
+// the node's api_base_url or project_id changed.
 func (l *lastGood) degrade(
 	project projectConfig,
 	traceName string,
 	collectErr error,
 	now time.Time,
 ) pluginapi.PropertyMap {
-	path := scopeNodeID(project, traceName).Path
+	entry := l.markStale(metricsNodeID(project, traceName).Path, project, now)
 
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	cached := l.properties[path]
-	if cached != nil && (cached[propertyKeyHost] != project.Host || cached[propertyKeyProjectID] != project.ProjectID) {
-		delete(l.properties, path)
-		delete(l.staleSince, path)
-		cached = nil
-	}
+	// Read without the lock: record stores a new map each time, and nothing
+	// modifies a stored one.
 	properties := make(pluginapi.PropertyMap)
-	for key, value := range cached {
+	for key, value := range entry.props {
 		properties[key] = value
 	}
 	for key, value := range identityProperties(project, traceName) {
 		properties[key] = value
 	}
 
-	since, ok := l.staleSince[path]
-	if !ok {
-		since = now
-		l.staleSince[path] = since
-	}
-
-	properties[propertyKeyStale] = strconv.FormatBool(true)
-	properties[propertyKeyStaleSince] = formatTimestamp(since)
-	properties[propertyKeyLastError] = clipError(collectErr)
+	properties["stale"] = strconv.FormatBool(true)
+	properties["stale_since"] = formatTimestamp(entry.staleSince)
+	properties["last_error"] = clipError(collectErr)
 
 	return properties
+}
+
+// markStale returns the entry for path, after resetting it if it was recorded
+// for a different api_base_url or project_id than project's, and setting its
+// staleSince to now if unset.
+func (l *lastGood) markStale(path string, project projectConfig, now time.Time) cachedProps {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	entry := l.cache[path]
+	if entry.apiBaseURL != project.APIBaseURL || entry.projectID != project.ProjectID {
+		entry = cachedProps{
+			apiBaseURL: project.APIBaseURL,
+			projectID:  project.ProjectID,
+		}
+	}
+	if entry.staleSince.IsZero() {
+		entry.staleSince = now
+	}
+	l.cache[path] = entry
+	return entry
 }
 
 func clipError(err error) string {

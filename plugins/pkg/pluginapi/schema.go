@@ -16,7 +16,7 @@ const (
 	NodeKindInferenceEndpoint = "inference_endpoint"
 	NodeKindTechRadar         = "tech_radar"
 	NodeKindTechRadarEntry    = "tech_radar_entry"
-	NodeKindLangfuseProject   = "langfuse_project"
+	NodeKindLangfuseMetrics   = "langfuse_metrics"
 )
 
 const (
