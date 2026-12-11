@@ -51,10 +51,10 @@ projects:
     # Optional; name of a numeric Langfuse score, i.e. a named value attached
     # to traces (e.g. by user feedback, an LLM judge or manual annotation).
     # The plugin adds the score's mean and count over the window to the
-    # metrics node (score_mean, score_count). Omitted means no score
-    # properties.
+    # metrics node (score_mean, score_count). If you comment out `score_name`,
+    # the score properties will not be emitted.
     score_name: user_feedback
-    # Optional; catalog nodes the plugin links to this project's metrics node.
+    # Optional; catalog nodes the plugin links to this project's metrics node(s).
     observes:
       # Required; node kind, e.g. deployment or application.
       - kind: deployment
@@ -67,13 +67,23 @@ projects:
         # value starting with '{' as a map. Other nodes take their literal
         # path, e.g. litellm/rag-assistant for a LiteLLM application.
         path: "{cluster_id}/naira-deps/triage-agent"
-        # Optional; limits this entry's metrics to Langfuse traces with this
-        # name. Without it, the metrics cover all of the project's traces, so
-        # entries without one all get the same metrics. Set it when several
-        # observed nodes report into one project, each under its own trace
-        # name.
-        # Appended to the metrics node's path (<id>/<trace_name>), so it must
-        # not contain '/'.
+        # Optional; a Langfuse trace name. In Langfuse, each trace can have a
+        # name, set by the application that sends the trace. So several
+        # applications can send traces into one Langfuse project, and their
+        # traces can still be told apart by trace name.
+        #
+        # If you set "trace_name", the plugin relates this "observes" entry's
+        # observed node (with an "observed_by" relation) to a
+        # "langfuse_metrics" node whose metric properties are computed only
+        # from the project's traces with that name.
+        # If you don't set "trace_name", the plugin relates the observed node to
+        # the project's whole-project metrics node instead, whose metric
+        # properties are computed from all of the project's traces. Every
+        # "observes" entry of this project without a "trace_name" is related to
+        # that same node. See "Metrics" in README.md for the full rules.
+        #
+        # The plugin appends "trace_name" to the metrics node's path
+        # (<id>/<trace_name>), so "trace_name" must not contain '/'.
         trace_name: triage-agent
       - kind: deployment
         path: "{cluster_id}/naira-deps/escalation-agent"

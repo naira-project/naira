@@ -17,14 +17,11 @@ import (
 // is pinned rather than configurable.
 const metricsPath = "/api/public/v2/metrics"
 
-// Metrics API names used by more than one query. A stale name decodes to an
-// absent metric rather than a failed collect; the dev stack's seeder replays
-// these queries against a real Langfuse and reports any key that has moved.
-const (
-	measureCount     = "count"
-	aggregationAvg   = "avg"
-	aggregationCount = "count"
-)
+// aggregationAvg is a Metrics API name used by more than one query. A stale
+// name decodes to an absent metric rather than a failed collect; the dev
+// stack's seeder replays these queries against a real Langfuse and reports any
+// key that has moved.
+const aggregationAvg = "avg"
 
 // metricsQuery is the JSON object the metrics endpoint accepts in its `query`
 // parameter.
@@ -82,12 +79,11 @@ func (c *client) query(ctx context.Context, project projectConfig, q metricsQuer
 		return nil, fmt.Errorf("encoding metrics query: %w", err)
 	}
 
-	endpoint, err := url.Parse(project.APIBaseURL)
+	endpoint, err := httpjson.BuildURL(project.APIBaseURL, url.Values{"query": {string(body)}})
 	if err != nil {
 		return nil, fmt.Errorf("building metrics URL: %w", err)
 	}
 	endpoint = endpoint.JoinPath(metricsPath)
-	endpoint.RawQuery = url.Values{"query": {string(body)}}.Encode()
 
 	// Basic auth keeps the secret out of the URL, and so out of request logs.
 	credentials := base64.StdEncoding.EncodeToString([]byte(project.PublicKey + ":" + project.SecretKey))
@@ -125,9 +121,8 @@ type scoreMetrics struct {
 var (
 	specTotalCost  = metricSpec{Measure: "totalCost", Aggregation: "sum"}
 	specAvgLatency = metricSpec{Measure: "latency", Aggregation: aggregationAvg}
-	specCount      = metricSpec{Measure: measureCount, Aggregation: aggregationCount}
-	specScoreMean  = metricSpec{Measure: "value", Aggregation: aggregationAvg}
-	specScoreCount = metricSpec{Measure: measureCount, Aggregation: aggregationCount}
+	specCount      = metricSpec{Measure: "count", Aggregation: "count"}
+	specAvgValue   = metricSpec{Measure: "value", Aggregation: aggregationAvg}
 )
 
 // fetchObservations reads the observation metrics over the window from
@@ -161,7 +156,7 @@ func (c *client) fetchScores(ctx context.Context, project projectConfig, traceNa
 
 	rows, err := c.query(ctx, project, metricsQuery{
 		View:          "scores-numeric",
-		Metrics:       []metricSpec{specScoreMean, specScoreCount},
+		Metrics:       []metricSpec{specAvgValue, specCount},
 		Dimensions:    []dimensionSpec{},
 		Filters:       filters,
 		FromTimestamp: formatTimestamp(from),
@@ -174,8 +169,8 @@ func (c *client) fetchScores(ctx context.Context, project projectConfig, traceNa
 	row := firstRow(rows)
 	return scoreMetrics{
 		Name:  project.ScoreName,
-		Mean:  numericValue(row, specScoreMean.resultKey()),
-		Count: numericValue(row, specScoreCount.resultKey()),
+		Mean:  numericValue(row, specAvgValue.resultKey()),
+		Count: numericValue(row, specCount.resultKey()),
 	}, nil
 }
 
@@ -198,10 +193,11 @@ func formatTimestamp(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-// numericValue returns row[key] as a decimal number string, e.g. "0.25". It
-// returns "", not "0", when row is nil, key is missing, or the value is null
-// or not a number, so callers can tell a missing value from zero. row must be
-// decoded with [json.Decoder.UseNumber], so that numbers are [json.Number].
+// numericValue returns row[key] as the number's text from the JSON, e.g.
+// "0.25". The value is expected to be a [json.Number]. If row is nil, key is
+// absent, or the value is not a [json.Number], it returns "".
+//
+// Note: intended to be used with a row decoded with [json.Decoder.UseNumber].
 func numericValue(row map[string]any, key string) string {
 	value, ok := row[key].(json.Number)
 	if !ok {

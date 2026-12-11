@@ -59,15 +59,16 @@ type projectConfig struct {
 	line int
 }
 
-// observesEntry names an observed node: a catalog node the plugin links to a
-// metrics node of the project, with an observed-by relation. Without a
-// TraceName, that metrics node covers all of the project's traces, so observed
-// nodes in one project get identical metrics. With a TraceName, it covers only
-// traces of that name.
+// observesEntry names an observed node: a catalog node from which the plugin
+// claims an observed_by relation to a metrics node of the project. Without a
+// TraceName, that metrics node's metric properties are computed from all of
+// the project's Langfuse traces, and every entry without a TraceName relates
+// to it. With a TraceName, they are computed only from traces with that name.
 type observesEntry struct {
 	Kind string `yaml:"kind"`
-	// Path is the node's catalog path. A first segment of clusterIDPlaceholder
-	// stands for the cluster id, e.g. "{cluster_id}/naira-deps/triage-agent".
+	// Path is the node's catalog path. If it starts with [clusterIDPlaceholder],
+	// e.g. "{cluster_id}/naira-deps/triage-agent", the plugin replaces that first
+	// segment with the id of the cluster it runs in.
 	Path      string `yaml:"path"`
 	TraceName string `yaml:"trace_name"`
 
@@ -75,12 +76,11 @@ type observesEntry struct {
 }
 
 // clusterIDPlaceholder, as the first segment of an observesEntry's Path, stands
-// for the cluster id: the kube-system namespace UID, which workload node paths
-// start with. It is new whenever a cluster is recreated, so a config cannot
-// hold it literally.
+// for the cluster id: the UID of the kube-system namespace. A config cannot
+// hold that id literally, because it changes whenever the cluster is recreated.
 const clusterIDPlaceholder = "{cluster_id}"
 
-// lineSetter records the line of the mapping a config struct was decoded from,
+// lineSetter records the line a config struct was decoded from,
 // for validation errors.
 type lineSetter interface{ setLine(line int) }
 
@@ -89,13 +89,14 @@ func (p *projectConfig) setLine(line int)  { p.line = line }
 func (o *observesEntry) setLine(line int)  { o.line = line }
 
 // decodeStrict decodes a mapping node into target, an addressable struct,
-// rejecting unknown and duplicate keys. Slices of structs are decoded the same
-// way, item by item. Every error is built here from lines and keys only: the
-// file holds secrets, and yaml.v3's own errors quote the offending value.
+// rejecting unknown and duplicate keys. Fields holding slices of structs are
+// decoded item by item, each item with decodeStrict. Every error is built here
+// from lines and keys only: the file holds secrets, and yaml.v3's own errors
+// quote the offending value.
 func decodeStrict(node *yaml.Node, target reflect.Value) error {
 	node = resolveAlias(node)
 	if node.Kind != yaml.MappingNode {
-		return fmt.Errorf("line %d: expected a mapping", node.Line)
+		return fmt.Errorf("line %d: expected a mapping, got %s", node.Line, node.ShortTag())
 	}
 	if setter, ok := target.Addr().Interface().(lineSetter); ok {
 		setter.setLine(node.Line)
@@ -163,9 +164,10 @@ func resolveAlias(node *yaml.Node) *yaml.Node {
 }
 
 // fieldIndexesByYAMLTag maps each YAML key of struct type t, taken from the
-// field's `yaml:"..."` tag, to the field's index in t. For projectConfig,
-// "api_base_url" maps to the index of APIBaseURL. Unexported fields and fields
-// tagged "-" are left out. Panics if two fields have the same key, a bug in t.
+// field's `yaml:"..."` tag, to the field's index in t. (For example, for
+// [projectConfig], "api_base_url" maps to the index of APIBaseURL.) Unexported
+// fields and fields tagged "-" are left out. Panics if two fields have the same
+// key, a bug in t.
 func fieldIndexesByYAMLTag(t reflect.Type) map[string]int {
 	fields := make(map[string]int, t.NumField())
 	for i := range t.NumField() {
@@ -243,7 +245,7 @@ func (c *langfuseConfig) validate() error {
 		report(c.line, "projects: field is required (use [] to disable collection)")
 	}
 
-	// The errors below point at a project or observes entry by its index and
+	// The errors below point at a "projects" or "observes" entry by its index and
 	// line (e.g. "line 7: projects[1]"), never by a value such as its id: an
 	// API key pasted into the wrong field would otherwise end up in the error.
 	projectIDs := make(map[string]int, len(c.Projects))
@@ -365,19 +367,13 @@ func pathProblems(path string) []string {
 	return problems
 }
 
-// startsWithClusterID reports whether path's first segment is
-// clusterIDPlaceholder.
-func startsWithClusterID(path string) bool {
-	first, _, _ := strings.Cut(path, "/")
-	return first == clusterIDPlaceholder
-}
-
-// needsClusterID reports whether any observes entry's path starts with
-// clusterIDPlaceholder.
+// needsClusterID reports whether any "observes" entry's path starts with
+// [clusterIDPlaceholder]. c must be a config returned by parseConfig, which
+// allows the placeholder only as the whole first segment.
 func (c *langfuseConfig) needsClusterID() bool {
 	for _, p := range c.Projects {
 		for _, o := range p.Observes {
-			if startsWithClusterID(o.Path) {
+			if strings.HasPrefix(o.Path, clusterIDPlaceholder) {
 				return true
 			}
 		}
@@ -385,11 +381,11 @@ func (c *langfuseConfig) needsClusterID() bool {
 	return false
 }
 
-// traceNames returns the distinct trace_name values of p's observes entries,
-// in order of first appearance. An entry without a trace_name contributes "",
-// which stands for all of the project's traces. A project with no observes
-// entries returns [""], as if it had one entry without a trace_name: the
-// project is still measured as a whole, just not linked to any node.
+// traceNames returns the distinct "trace_name" values of p's "observes"
+// entries, in order of first appearance. An entry without a "trace_name"
+// contributes "", a special value intended to represent all of the project's
+// traces. A project with no "observes" entries returns [""], as if it had one
+// entry without a "trace_name".
 func (p *projectConfig) traceNames() []string {
 	if len(p.Observes) == 0 {
 		return []string{""}

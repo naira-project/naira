@@ -99,12 +99,11 @@ func TestCollectEmitsMetricsNodeAndRelation(t *testing.T) {
 
 		nodes := nodesByID(response)
 
-		metricsID := pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "demo"}
+		metricsID := pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "demo"}
 		require.Contains(t, nodes, metricsID)
 		metrics := nodes[metricsID]
-		assert.Equal(t, "1.25", metrics["total_cost_usd"])
+		assert.Equal(t, "1.25", metrics["total_cost"])
 		assert.Equal(t, "842", metrics["avg_latency"])
-		assert.Equal(t, "ms", metrics["latency_unit"])
 		assert.Equal(t, "15204", metrics["observation_count"])
 		assert.Equal(t, "user_feedback", metrics["score_name"])
 		assert.Equal(t, "0.82", metrics["score_mean"])
@@ -150,7 +149,7 @@ func TestCollectDeclaresObservedNodes(t *testing.T) {
 	}
 }
 
-// A config with no observes entries never needs the cluster, so a bare
+// A config with no "observes" entries never needs the cluster, so a bare
 // deployment can run the plugin without granting it any RBAC.
 func TestCollectSkipsClusterLookupWithoutObserves(t *testing.T) {
 	server, _ := capturingServer(t, `{"data":[{"sum_totalCost":1}]}`)
@@ -202,12 +201,12 @@ projects:
 	assert.Equal(t, []pluginapi.RelationClaim{{
 		Kind: pluginapi.RelationKindObservedBy,
 		From: observedID,
-		To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "demo"},
+		To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "demo"},
 	}}, response.Relations)
 }
 
-// Without the cluster id no observes entry can name its node, so the collect
-// must fail and leave the previous snapshot standing.
+// Without the cluster id no "observes" entry can name its node, so the
+// collect must fail and leave the previous snapshot standing.
 func TestCollectFailsWhenClusterIDIsUnresolvable(t *testing.T) {
 	server, _ := capturingServer(t, `{"data":[]}`)
 	p := newTestPlugin(t, writeConfig(t, configFor(server.URL)))
@@ -261,8 +260,8 @@ projects:
 	require.NoError(t, err)
 
 	nodes := nodesByID(response)
-	assert.Contains(t, nodes, pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "support/triage-agent"})
-	assert.Contains(t, nodes, pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "support/escalation-agent"})
+	assert.Contains(t, nodes, pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "support/triage-agent"})
+	assert.Contains(t, nodes, pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "support/escalation-agent"})
 	assert.Len(t, response.Relations, 2)
 
 	// No score_name is configured, so only the observation query runs.
@@ -297,13 +296,13 @@ projects:
 	require.NoError(t, err, "a failing project must not discard the snapshot")
 
 	nodes := nodesByID(response)
-	broken := nodes[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "broken"}]
+	broken := nodes[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "broken"}]
 	assert.Equal(t, "true", broken["stale"])
 	assert.Contains(t, broken["last_error"], "500")
 	assert.Equal(t, failing.URL+"/project/cm0broken/traces", broken["traces_url"],
 		"a stale metrics node still has its traces_url")
 
-	assert.Equal(t, "3", nodes[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "healthy"}]["total_cost_usd"])
+	assert.Equal(t, "3", nodes[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "healthy"}]["total_cost"])
 }
 
 // The catalog replaces a plugin's whole claim per snapshot, so a transient
@@ -325,15 +324,15 @@ func TestCollectRetainsLastGoodMetricsWhenAProjectFails(t *testing.T) {
 
 		first, err := p.Collect(t.Context())
 		require.NoError(t, err)
-		metricsID := pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "demo"}
-		require.Equal(t, "4.5", nodesByID(first)[metricsID]["total_cost_usd"])
+		metricsID := pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "demo"}
+		require.Equal(t, "4.5", nodesByID(first)[metricsID]["total_cost"])
 
 		fail = true
 		second, err := p.Collect(t.Context())
 		require.NoError(t, err)
 
 		degraded := nodesByID(second)[metricsID]
-		assert.Equal(t, "4.5", degraded["total_cost_usd"], "the last good cost survives a failed collect")
+		assert.Equal(t, "4.5", degraded["total_cost"], "the last good cost survives a failed collect")
 		assert.Equal(t, "true", degraded["stale"])
 		assert.Equal(t, "2000-01-01T00:00:00Z", degraded["stale_since"])
 	})
@@ -355,8 +354,8 @@ func TestCollectKeepsObservationsWhenScoreQueryFails(t *testing.T) {
 	response, err := p.Collect(t.Context())
 	require.NoError(t, err)
 
-	metrics := nodesByID(response)[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "demo"}]
-	assert.Equal(t, "5.5", metrics["total_cost_usd"])
+	metrics := nodesByID(response)[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "demo"}]
+	assert.Equal(t, "5.5", metrics["total_cost"])
 	assert.NotContains(t, metrics, "stale", "the metrics node is not stale, only its score is missing")
 	assert.NotContains(t, metrics, "score_mean")
 }
@@ -383,14 +382,14 @@ func TestDedupeNodes(t *testing.T) {
 		{
 			name: "no duplicates, sorted by kind then path",
 			nodes: []pluginapi.NodeClaim{
-				{ID: pluginapi.NodeID{Kind: "langfuse_project", Path: "demo"}},
+				{ID: pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"}},
 				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/b"}},
 				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/a"}},
 			},
 			want: []pluginapi.NodeClaim{
 				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/a"}},
 				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/b"}},
-				{ID: pluginapi.NodeID{Kind: "langfuse_project", Path: "demo"}},
+				{ID: pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"}},
 			},
 		},
 		{
@@ -406,16 +405,16 @@ func TestDedupeNodes(t *testing.T) {
 		{
 			name: "claim with properties wins over bare claim before it",
 			nodes: []pluginapi.NodeClaim{
-				{ID: pluginapi.NodeID{Kind: "langfuse_project", Path: "demo"}},
+				{ID: pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"}},
 				{
-					ID:         pluginapi.NodeID{Kind: "langfuse_project", Path: "demo"},
-					Properties: pluginapi.PropertyMap{"total_cost_usd": "1.25"},
+					ID:         pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"},
+					Properties: pluginapi.PropertyMap{"total_cost": "1.25"},
 				},
 			},
 			want: []pluginapi.NodeClaim{
 				{
-					ID:         pluginapi.NodeID{Kind: "langfuse_project", Path: "demo"},
-					Properties: pluginapi.PropertyMap{"total_cost_usd": "1.25"},
+					ID:         pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"},
+					Properties: pluginapi.PropertyMap{"total_cost": "1.25"},
 				},
 			},
 		},
@@ -423,15 +422,15 @@ func TestDedupeNodes(t *testing.T) {
 			name: "claim with properties wins over bare claim after it",
 			nodes: []pluginapi.NodeClaim{
 				{
-					ID:         pluginapi.NodeID{Kind: "langfuse_project", Path: "demo"},
-					Properties: pluginapi.PropertyMap{"total_cost_usd": "1.25"},
+					ID:         pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"},
+					Properties: pluginapi.PropertyMap{"total_cost": "1.25"},
 				},
-				{ID: pluginapi.NodeID{Kind: "langfuse_project", Path: "demo"}},
+				{ID: pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"}},
 			},
 			want: []pluginapi.NodeClaim{
 				{
-					ID:         pluginapi.NodeID{Kind: "langfuse_project", Path: "demo"},
-					Properties: pluginapi.PropertyMap{"total_cost_usd": "1.25"},
+					ID:         pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"},
+					Properties: pluginapi.PropertyMap{"total_cost": "1.25"},
 				},
 			},
 		},

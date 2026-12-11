@@ -257,5 +257,5 @@ func TestTracesURL(t *testing.T) {
 
 func TestResultKeyMatchesAPINaming(t *testing.T) {
 	assert.Equal(t, "sum_totalCost", specTotalCost.resultKey())
-	assert.Equal(t, "avg_value", specScoreMean.resultKey())
+	assert.Equal(t, "avg_value", specAvgValue.resultKey())
 }

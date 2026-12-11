@@ -35,7 +35,8 @@ func TestParseConfigAcceptsSample(t *testing.T) {
 	require.Len(t, cfg.Projects, 1)
 	assert.Equal(t, "naira-demo", cfg.Projects[0].ID)
 	assert.Equal(t, 24*time.Hour, cfg.Projects[0].window)
-	// Two observes entries on the one project, each narrowed to its own trace name.
+	// Two "observes" entries on the one project, each narrowed to its own
+	// trace name.
 	assert.Equal(t, []string{"triage-agent", "escalation-agent"}, cfg.Projects[0].traceNames())
 }
 
@@ -182,6 +183,11 @@ projects:
 			name:     "projects not a list",
 			config:   "schema_version: 1\nprojects: sk-lf-supersecret\n",
 			wantErrs: []string{`line 2: field "projects": expected a list`},
+		},
+		{
+			name:     "project not a mapping",
+			config:   "schema_version: 1\nprojects:\n  - sk-lf-supersecret\n",
+			wantErrs: []string{"line 3: expected a mapping, got !!str"},
 		},
 		{
 			name:     "unsupported schema version",
@@ -439,7 +445,7 @@ func TestTraceNames(t *testing.T) {
 		want   []string
 	}{
 		{
-			// A project without observes entries should surface an unattached
+			// A project without "observes" entries should surface an unattached
 			// metrics node, not silently collect nothing.
 			name:   "no observes entries",
 			config: minimalConfig,

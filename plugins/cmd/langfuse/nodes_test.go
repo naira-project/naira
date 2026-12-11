@@ -11,36 +11,36 @@ import (
 // A ui_base_url edit must reach traces_url even while collects keep failing.
 func TestDegradeAppliesCurrentIdentityOverCache(t *testing.T) {
 	cache := newLastGood()
-	cache.record("demo", pluginapi.PropertyMap{
-		"project_id":     "cm0demo",
-		"host":           "https://langfuse.example.com",
-		"scope":          "",
-		"traces_url":     "https://langfuse.example.com/project/cm0demo/traces",
-		"total_cost_usd": "4.5",
+	cache.record(testProject("https://langfuse.example.com"), "", pluginapi.PropertyMap{
+		"project_id":   "cm0demo",
+		"api_base_url": "https://langfuse.example.com",
+		"trace_name":   "",
+		"traces_url":   "https://langfuse.example.com/project/cm0demo/traces",
+		"total_cost":   "4.5",
 	})
 
 	project := testProject("https://langfuse.example.com")
 	project.UIBaseURL = "https://ui.example.com"
 
 	assert.Equal(t, pluginapi.PropertyMap{
-		"project_id":     "cm0demo",
-		"host":           "https://langfuse.example.com",
-		"scope":          "",
-		"traces_url":     "https://ui.example.com/project/cm0demo/traces",
-		"total_cost_usd": "4.5",
-		"stale":          "true",
-		"stale_since":    "2026-09-24T12:00:00Z",
-		"last_error":     "boom",
+		"project_id":   "cm0demo",
+		"api_base_url": "https://langfuse.example.com",
+		"trace_name":   "",
+		"traces_url":   "https://ui.example.com/project/cm0demo/traces",
+		"total_cost":   "4.5",
+		"stale":        "true",
+		"stale_since":  "2026-09-24T12:00:00Z",
+		"last_error":   "boom",
 	}, cache.degrade(project, "", errors.New("boom"), testTo))
 }
 
 // Values measured on another Langfuse project must not pass as this one's.
 func TestDegradeDropsCacheFromAnotherSource(t *testing.T) {
 	cache := newLastGood()
-	cache.record("demo", pluginapi.PropertyMap{
-		"project_id":     "cm0demo",
-		"host":           "https://langfuse.example.com",
-		"total_cost_usd": "4.5",
+	cache.record(testProject("https://langfuse.example.com"), "", pluginapi.PropertyMap{
+		"project_id":   "cm0demo",
+		"api_base_url": "https://langfuse.example.com",
+		"total_cost":   "4.5",
 	})
 	cache.degrade(testProject("https://langfuse.example.com"), "", errors.New("first"), testFrom)
 
@@ -48,13 +48,13 @@ func TestDegradeDropsCacheFromAnotherSource(t *testing.T) {
 	moved.ProjectID = "cm0other"
 
 	assert.Equal(t, pluginapi.PropertyMap{
-		"project_id":  "cm0other",
-		"host":        "https://langfuse.example.com",
-		"scope":       "",
-		"traces_url":  "https://langfuse.example.com/project/cm0other/traces",
-		"stale":       "true",
-		"stale_since": "2026-09-24T12:00:00Z",
-		"last_error":  "second",
+		"project_id":   "cm0other",
+		"api_base_url": "https://langfuse.example.com",
+		"trace_name":   "",
+		"traces_url":   "https://langfuse.example.com/project/cm0other/traces",
+		"stale":        "true",
+		"stale_since":  "2026-09-24T12:00:00Z",
+		"last_error":   "second",
 	}, cache.degrade(moved, "", errors.New("second"), testTo))
 }
 

@@ -9,33 +9,29 @@ import (
 	"github.com/naira-project/naira/plugins/pkg/pluginapi"
 )
 
-const (
-	propertyKeyProjectID = "project_id"
-	propertyKeyHost      = "host"
-)
-
 // maxErrorLength is the maximum length, in runes, of the error message
 // clipError returns, not counting the trailing ellipsis it adds.
 const maxErrorLength = 300
 
-// metricsNodeID is the catalog identity of the metrics node for project and
-// traceName. An empty traceName means the metrics node covers all of the
-// project's traces. Observes entries with the same trace_name share this node,
-// and so share its metrics.
+// metricsNodeID is the catalog identity of a "langfuse_metrics" node for
+// project and traceName: its path is project's ID, followed by "/" and
+// traceName if traceName is not empty.
 func metricsNodeID(project projectConfig, traceName string) pluginapi.NodeID {
 	path := project.ID
 	if traceName != "" {
 		path += "/" + traceName
 	}
-	return pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: path}
+	return pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: path}
 }
 
 // observedNodeID is the catalog identity of the node entry observes: its Path,
-// with a leading clusterIDPlaceholder replaced by clusterID.
+// with a leading [clusterIDPlaceholder] replaced by clusterID. entry must come
+// from a config returned by parseConfig, which allows the placeholder only as
+// the whole first segment.
 func observedNodeID(clusterID string, entry observesEntry) pluginapi.NodeID {
-	path := entry.Path
-	if startsWithClusterID(path) {
-		path = clusterID + strings.TrimPrefix(path, clusterIDPlaceholder)
+	path, hadPlaceholder := strings.CutPrefix(entry.Path, clusterIDPlaceholder)
+	if hadPlaceholder {
+		path = clusterID + path
 	}
 	return pluginapi.NodeID{Kind: entry.Kind, Path: path}
 }
@@ -46,17 +42,16 @@ func observedNodeID(clusterID string, entry observesEntry) pluginapi.NodeID {
 // without calling Langfuse.
 func identityProperties(project projectConfig, traceName string) pluginapi.PropertyMap {
 	return pluginapi.PropertyMap{
-		propertyKeyProjectID: project.ProjectID,
-		propertyKeyHost:      project.APIBaseURL,
-		"scope":              traceName,
-		"traces_url":         tracesURL(project),
+		"project_id":   project.ProjectID,
+		"api_base_url": project.APIBaseURL,
+		"trace_name":   traceName,
+		"traces_url":   tracesURL(project),
 	}
 }
 
 // measuredProperties returns the properties of a metrics node whose metrics
 // were read: identityProperties plus the metrics, the window they cover and
-// the collection time. The catalog keeps no history, so a metric without its
-// window could not be interpreted.
+// the collection time.
 func measuredProperties(
 	project projectConfig,
 	traceName string,
@@ -66,11 +61,8 @@ func measuredProperties(
 ) pluginapi.PropertyMap {
 	properties := identityProperties(project, traceName)
 
-	properties["total_cost_usd"] = observations.TotalCost
+	properties["total_cost"] = observations.TotalCost
 	properties["avg_latency"] = observations.AvgLatency
-	// A property, not part of the metric name: the unit is the likeliest part
-	// of this schema to change between Langfuse versions.
-	properties["latency_unit"] = "ms"
 	properties["observation_count"] = observations.Count
 
 	properties["window"] = project.window.String()
@@ -91,72 +83,100 @@ func measuredProperties(
 // catalog replaces a plugin's whole claim each snapshot, so without this a
 // single failed collect would drop a metrics node's metrics until the next
 // successful one.
+//
+// TODO(langfuse): entries are never removed, so if project ids or trace names
+// in the config change often, the cache keeps growing until the plugin
+// restarts.
 type lastGood struct {
-	mu         sync.Mutex
-	properties map[string]pluginapi.PropertyMap
-	staleSince map[string]time.Time
+	mu    sync.Mutex
+	cache map[string]cachedProps
+}
+
+// cachedProps is lastGood's entry for one metrics node. apiBaseURL and
+// projectID are the source props were read from; props is nil if no read has
+// succeeded yet.
+type cachedProps struct {
+	staleSince time.Time
+	apiBaseURL string
+	projectID  string
+	props      pluginapi.PropertyMap
 }
 
 func newLastGood() *lastGood {
-	return &lastGood{
-		properties: make(map[string]pluginapi.PropertyMap),
-		staleSince: make(map[string]time.Time),
-	}
+	return &lastGood{cache: make(map[string]cachedProps)}
 }
 
-func (l *lastGood) record(path string, properties pluginapi.PropertyMap) {
+func (l *lastGood) record(project projectConfig, traceName string, props pluginapi.PropertyMap) {
+	path := metricsNodeID(project, traceName).Path
+	stored := make(pluginapi.PropertyMap, len(props))
+	for key, value := range props {
+		stored[key] = value
+	}
+
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	stored := make(pluginapi.PropertyMap, len(properties))
-	for key, value := range properties {
-		stored[key] = value
+	l.cache[path] = cachedProps{
+		apiBaseURL: project.APIBaseURL,
+		projectID:  project.ProjectID,
+		props:      stored,
 	}
-	l.properties[path] = stored
-	delete(l.staleSince, path)
 }
 
 // degrade returns the properties of a metrics node whose metrics could not be
-// read: the last good metrics marked stale, or identityProperties alone if
-// there are none. Identity properties always reflect the current config, and
-// metrics cached for another API base URL or project_id are dropped. The first
-// failure after a success sets stale_since; later ones preserve it.
+// read, marked stale. They are built from:
+//   - the metrics last recorded for this node, unless those were read from a
+//     different api_base_url or project_id than project has now;
+//   - [identityProperties] for project and traceName, overwriting the recorded
+//     ones, so config changes such as a new ui_base_url still show;
+//   - stale ("true"), stale_since and last_error.
+//
+// stale_since is the time of the first degrade since the last record, or since
+// the node's api_base_url or project_id changed.
 func (l *lastGood) degrade(
 	project projectConfig,
 	traceName string,
 	collectErr error,
 	now time.Time,
 ) pluginapi.PropertyMap {
-	path := metricsNodeID(project, traceName).Path
+	entry := l.markStale(metricsNodeID(project, traceName).Path, project, now)
 
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	cached := l.properties[path]
-	if cached != nil && (cached[propertyKeyHost] != project.APIBaseURL || cached[propertyKeyProjectID] != project.ProjectID) {
-		delete(l.properties, path)
-		delete(l.staleSince, path)
-		cached = nil
-	}
+	// Read without the lock: record stores a new map each time, and nothing
+	// modifies a stored one.
 	properties := make(pluginapi.PropertyMap)
-	for key, value := range cached {
+	for key, value := range entry.props {
 		properties[key] = value
 	}
 	for key, value := range identityProperties(project, traceName) {
 		properties[key] = value
 	}
 
-	since, ok := l.staleSince[path]
-	if !ok {
-		since = now
-		l.staleSince[path] = since
-	}
-
 	properties["stale"] = strconv.FormatBool(true)
-	properties["stale_since"] = formatTimestamp(since)
+	properties["stale_since"] = formatTimestamp(entry.staleSince)
 	properties["last_error"] = clipError(collectErr)
 
 	return properties
+}
+
+// markStale returns the entry for path, after resetting it if it was recorded
+// for a different api_base_url or project_id than project's, and setting its
+// staleSince to now if unset.
+func (l *lastGood) markStale(path string, project projectConfig, now time.Time) cachedProps {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	entry := l.cache[path]
+	if entry.apiBaseURL != project.APIBaseURL || entry.projectID != project.ProjectID {
+		entry = cachedProps{
+			apiBaseURL: project.APIBaseURL,
+			projectID:  project.ProjectID,
+		}
+	}
+	if entry.staleSince.IsZero() {
+		entry.staleSince = now
+	}
+	l.cache[path] = entry
+	return entry
 }
 
 func clipError(err error) string {
