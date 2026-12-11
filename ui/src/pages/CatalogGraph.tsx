@@ -11,9 +11,17 @@ import {
   useEdgesState,
   useNodesState,
 } from '@xyflow/react';
-import { ArrowRight, Focus, GitBranch, Network, Share2 } from 'lucide-react';
+import {
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  Focus,
+  GitBranch,
+  Network,
+  Share2,
+} from 'lucide-react';
 import type React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import '@xyflow/react/dist/style.css';
 
@@ -24,11 +32,17 @@ import { Button } from '../components/ui/button';
 import { Card, CardContent } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import {
-  type CatalogGraphEdge,
   type CatalogGraphNode,
   type CatalogGraphRoot,
   useCatalogGraph,
 } from '../hooks/useCatalogGraph';
+import {
+  buildDisplayEdges,
+  buildGraphGroups,
+  type DisplayEdge,
+  type GraphGroup,
+  hiddenMembers,
+} from '../lib/catalogGraphGroups';
 
 // TODO: how to make in a way that is not hardcoded?
 const typePalette: Record<string, { fill: string; stroke: string }> = {
@@ -41,13 +55,22 @@ const typePalette: Record<string, { fill: string; stroke: string }> = {
   'HelmChart.fluxcd': { fill: '#fef3c7', stroke: '#b45309' },
   git_repository: { fill: '#e0e7ff', stroke: '#3730a3' },
 };
+const DEFAULT_PALETTE = { fill: '#ffffff', stroke: '#94a3b8' };
+
+function paletteFor(kind: string) {
+  return typePalette[kind] ?? DEFAULT_PALETTE;
+}
 
 /** Depth of the graph slice loaded when the tab is first opened. */
 const DEFAULT_DEPTH = 2;
 /** Horizontal distance between two consecutive depth columns. */
-const COLUMN_SPACING = 300;
+const COLUMN_SPACING = 350;
 /** Vertical distance between two nodes of the same depth column. */
 const ROW_SPACING = 150;
+/** How far (px, right and down) each card peeks out from behind a collapsed group. */
+const STACK_OFFSETS = [16, 8] as const;
+
+type Point = { x: number; y: number };
 
 function graphNodeId(node: CatalogGraphNode) {
   return node.name;
@@ -60,10 +83,10 @@ const kindDetails: Record<string, React.ComponentType<{ node: CatalogGraphNode }
 
 function toFlowNode(
   node: CatalogGraphNode,
-  position: { x: number; y: number },
+  position: Point,
   onFocus: (node: CatalogGraphNode) => void,
 ): Node {
-  const palette = typePalette[node.kind] ?? { fill: '#ffffff', stroke: '#94a3b8' };
+  const palette = paletteFor(node.kind);
   const KindDetails = kindDetails[node.kind];
 
   const displayLabel = (
@@ -129,60 +152,144 @@ function toFlowNode(
   };
 }
 
-function layoutNodes(nodes: CatalogGraphNode[], onFocus: (node: CatalogGraphNode) => void): Node[] {
-  const grouped = new Map<number, CatalogGraphNode[]>();
-  const sortedDepths = Array.from(new Set(nodes.map((node) => node.depth))).sort(
-    (left, right) => left - right,
+/**
+ * A collapsed group: one node standing in for all of its members, drawn as a
+ * stack of cards. The front card is the node itself, so the handles (and the
+ * edges attached to them) sit on it; the cards behind are decoration.
+ */
+function toFlowGroupNode(
+  group: GraphGroup,
+  position: Point,
+  onExpand: (groupId: string) => void,
+): Node {
+  const stripe = { borderLeft: `6px solid ${paletteFor(group.memberKind).stroke}` };
+  const color = paletteFor(group.memberKind).stroke;
+
+  const label = (
+    <div className="relative">
+      {STACK_OFFSETS.map((offset) => (
+        <span
+          key={offset}
+          aria-hidden="true"
+          className="absolute inset-0 rounded-[10px] border border-slate-200 bg-white"
+          style={{ ...stripe, transform: `translate(${offset}px, ${offset}px)` }}
+        />
+      ))}
+      <button
+        type="button"
+        aria-label={`Expand ${group.members.length} ${group.memberKind} nodes connected by ${group.kind}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onExpand(group.id);
+        }}
+        className="relative block w-full cursor-pointer rounded-[10px] border border-slate-200 bg-white px-3.5 py-3 text-left shadow-[0_12px_28px_rgba(15,23,42,0.06)]"
+        style={stripe}
+      >
+        <span className="block text-[10px] font-bold uppercase tracking-wider" style={{ color }}>
+          {group.memberKind}
+        </span>
+        <span className="mt-1 block font-semibold text-sm text-[#17324d]">
+          {group.members.length} nodes
+        </span>
+        <span className="block text-xs font-normal text-muted-foreground">Click to expand</span>
+      </button>
+    </div>
   );
-  const depthOffsets = new Map(sortedDepths.map((depth, index) => [depth, index]));
 
-  for (const node of nodes) {
-    const current = grouped.get(node.depth) ?? [];
-    current.push(node);
-    grouped.set(node.depth, current);
-  }
-
-  const positioned: Node[] = [];
-
-  Array.from(grouped.entries())
-    .sort(([leftDepth], [rightDepth]) => leftDepth - rightDepth)
-    .forEach(([depth, groupNodes]) => {
-      const orderedNodes = [...groupNodes].sort((left, right) => {
-        if (left.kind === right.kind) {
-          return left.path.localeCompare(right.path);
-        }
-        return left.kind.localeCompare(right.kind);
-      });
-
-      // Centring the column keeps neighbours roughly level with each other
-      const columnOffset = ((orderedNodes.length - 1) * ROW_SPACING) / 2;
-
-      orderedNodes.forEach((node, index) => {
-        positioned.push(
-          toFlowNode(
-            node,
-            {
-              x: (depthOffsets.get(depth) ?? 0) * COLUMN_SPACING,
-              y: index * ROW_SPACING - columnOffset,
-            },
-            onFocus,
-          ),
-        );
-      });
-    });
-
-  return positioned;
+  return {
+    id: group.id,
+    position,
+    // Same handles as regular nodes, otherwise edges would attach top/bottom.
+    sourcePosition: Position.Right,
+    targetPosition: Position.Left,
+    data: { label },
+    selectable: false,
+    // The cards draw the node; React Flow's default frame must not show.
+    style: {
+      width: 220,
+      padding: 0,
+      border: 'none',
+      background: 'transparent',
+      boxShadow: 'none',
+    },
+  };
 }
 
-function toFlowEdge(edge: CatalogGraphEdge): Edge {
-  const color = edge.direction === 'incoming' ? '#7b4bb3' : '#3b6a8a';
-  const labelColor = edge.direction === 'incoming' ? '#5e3789' : '#24455f';
+type LayoutItem = {
+  depth: number;
+  kind: string;
+  sortKey: string;
+  toFlowNode: (position: Point) => Node;
+};
+
+function layoutNodes(
+  nodes: CatalogGraphNode[],
+  groups: GraphGroup[],
+  expandedGroupIds: Set<string>,
+  onFocus: (node: CatalogGraphNode) => void,
+  onExpandGroup: (groupId: string) => void,
+): Node[] {
+  const hidden = hiddenMembers(groups, expandedGroupIds);
+
+  const items: LayoutItem[] = [
+    ...nodes
+      .filter((node) => !hidden.has(node.name))
+      .map(
+        (node): LayoutItem => ({
+          depth: node.depth,
+          kind: node.kind,
+          sortKey: node.path,
+          toFlowNode: (position) => toFlowNode(node, position, onFocus),
+        }),
+      ),
+    ...groups
+      .filter((group) => !expandedGroupIds.has(group.id))
+      .map(
+        (group): LayoutItem => ({
+          depth: group.depth,
+          kind: group.memberKind,
+          sortKey: group.id,
+          toFlowNode: (position) => toFlowGroupNode(group, position, onExpandGroup),
+        }),
+      ),
+  ];
+
+  const columns = new Map<number, LayoutItem[]>();
+  for (const item of items) {
+    const column = columns.get(item.depth);
+    if (column) column.push(item);
+    else columns.set(item.depth, [item]);
+  }
+
+  return Array.from(columns.entries())
+    .sort(([leftDepth], [rightDepth]) => leftDepth - rightDepth)
+    .flatMap(([, column], columnIndex) => {
+      const ordered = column.sort(
+        (left, right) =>
+          left.kind.localeCompare(right.kind) || left.sortKey.localeCompare(right.sortKey),
+      );
+      // Centring the column keeps neighbours roughly level with each other
+      const columnOffset = ((ordered.length - 1) * ROW_SPACING) / 2;
+
+      return ordered.map((item, row) =>
+        item.toFlowNode({
+          x: columnIndex * COLUMN_SPACING,
+          y: row * ROW_SPACING - columnOffset,
+        }),
+      );
+    });
+}
+
+function toFlowEdge(edge: DisplayEdge): Edge {
+  const incoming = edge.direction === 'incoming';
+  const color = incoming ? '#7b4bb3' : '#3b6a8a';
+  const labelColor = incoming ? '#5e3789' : '#24455f';
 
   return {
     id: edge.id,
     source: edge.fromNode,
     target: edge.toNode,
-    label: edge.kind,
+    label: edge.count > 1 ? `${edge.kind} · ${edge.count}` : edge.kind,
     animated: false,
     markerEnd: {
       type: MarkerType.ArrowClosed,
@@ -216,7 +323,17 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
   const navigate = useNavigate();
   const [depth, setDepth] = useState(DEFAULT_DEPTH);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(() => new Set());
   const { graph, loading, error } = useCatalogGraph(rootNode, depth);
+  const groups = useMemo(
+    () => buildGraphGroups(graph.nodes, graph.edges),
+    [graph.nodes, graph.edges],
+  );
+  const displayEdges = useMemo(
+    () => buildDisplayEdges(graph.edges, groups, expandedGroupIds),
+    [graph.edges, groups, expandedGroupIds],
+  );
+  const anyGroupExpanded = groups.some((group) => expandedGroupIds.has(group.id));
 
   // The state of nodes/edges is controlled by React Flow, allowing the
   // user to drag them. The layout is recalculated from scratch on every
@@ -234,19 +351,35 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
     [navigate],
   );
 
-  useEffect(() => {
-    setFlowNodes(layoutNodes(graph.nodes, handleFocusNode));
-    setFlowEdges(graph.edges.map(toFlowEdge));
-  }, [graph, setFlowNodes, setFlowEdges, handleFocusNode]);
-
-  // Auto-fit view after each layout change (e.g., depth change).
-  useEffect(() => {
-    requestAnimationFrame(() => {
-      instanceRef.current?.fitView({
-        maxZoom: 1, // Prevents from zooming in too much in default view
-      });
-    });
+  // An expanded group disappears from the graph, so single groups can only be
+  // expanded; collapsing is done for all of them at once from the toolbar.
+  const handleExpandGroup = useCallback((groupId: string) => {
+    setExpandedGroupIds((current) => new Set(current).add(groupId));
   }, []);
+
+  const handleToggleAllGroups = () => {
+    setExpandedGroupIds(anyGroupExpanded ? new Set() : new Set(groups.map((group) => group.id)));
+  };
+
+  useEffect(() => {
+    setFlowNodes(
+      layoutNodes(graph.nodes, groups, expandedGroupIds, handleFocusNode, handleExpandGroup),
+    );
+    setFlowEdges(displayEdges.map(toFlowEdge));
+
+    // Let React Flow measure the new nodes before fitting.
+    const frame = requestAnimationFrame(() => instanceRef.current?.fitView({ maxZoom: 1 }));
+    return () => cancelAnimationFrame(frame);
+  }, [
+    graph.nodes,
+    groups,
+    expandedGroupIds,
+    displayEdges,
+    setFlowNodes,
+    setFlowEdges,
+    handleFocusNode,
+    handleExpandGroup,
+  ]);
 
   const selectedNode =
     graph.nodes.find((node) => graphNodeId(node) === selectedNodeId) ?? graph.nodes[0] ?? null;
@@ -277,6 +410,13 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
             className="w-16 h-8"
           />
         </div>
+
+        {groups.length > 0 && (
+          <Button type="button" variant="outline" size="xs" onClick={handleToggleAllGroups}>
+            {anyGroupExpanded ? <ChevronDown /> : <ChevronRight />}
+            {anyGroupExpanded ? 'Collapse groups' : 'Expand groups'}
+          </Button>
+        )}
 
         <div className="flex-1 min-w-4" />
 
@@ -342,11 +482,11 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
                 zoomable
                 nodeColor={(node) => {
                   const typedNode = graph.nodes.find((item) => graphNodeId(item) === node.id);
-                  const palette = typePalette[typedNode?.kind ?? ''] ?? {
-                    fill: '#ced6de',
-                    stroke: '#94a3b8',
-                  };
-                  return typedNode?.isRoot ? '#0f5c61' : palette.stroke;
+                  if (typedNode) {
+                    return typedNode.isRoot ? '#0f5c61' : paletteFor(typedNode.kind).stroke;
+                  }
+                  const group = groups.find((item) => item.id === node.id);
+                  return paletteFor(group?.memberKind ?? '').stroke;
                 }}
               />
               <Controls showInteractive={false} />
