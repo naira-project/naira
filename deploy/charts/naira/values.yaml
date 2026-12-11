@@ -98,7 +98,10 @@ catalog:
   #   rbac.rules  ClusterRole rules, only for plugins that read the cluster
   #   config      {mountPath, existingConfigMap | data}: files mounted as a directory
   #   secret      {mountPath, existingSecret | data}: as config, from a Secret
-  #               (data renders one: development only)
+  #               (data renders one: development only). Until that Secret
+  #               exists, the catalog pod, with every plugin, does not start.
+  #               Changes reach the mounted files without a restart; a plugin
+  #               that reads them only at startup needs one.
   plugins:
     litellm:
       enabled: true

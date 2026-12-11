@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/naira-project/naira/plugins/pkg/pluginapi"
@@ -24,8 +25,8 @@ func testLogger() *log.Logger { return log.New(io.Discard, "", 0) }
 // otherwise read from a cluster.
 const testClusterID = "11111111-2222-3333-4444-555555555555"
 
-// testAppPath is the node path the catalog holds for the app bound in configFor.
-var testAppPath = testClusterID + "/naira-deps/rag-assistant"
+// testObservedPath is the catalog's node path for the node observed in configFor.
+var testObservedPath = testClusterID + "/naira-deps/rag-assistant"
 
 func writeConfig(t *testing.T, content string) string {
 	t.Helper()
@@ -38,7 +39,6 @@ func newTestPlugin(t *testing.T, configPath string) *Plugin {
 	t.Helper()
 	p, err := New(config{ConfigPath: configPath, HTTPTimeout: time.Second}, testLogger())
 	require.NoError(t, err)
-	p.now = func() time.Time { return testTo }
 	p.lookupClusterID = func(context.Context) (string, error) { return testClusterID, nil }
 	return p
 }
@@ -57,15 +57,14 @@ func configFor(host string) string {
 schema_version: 1
 projects:
   - id: demo
-    host: %s
+    api_base_url: %s
     project_id: cm0demo
     public_key: pk-lf-demo
     secret_key: sk-lf-demo
     score_name: user_feedback
     observes:
       - kind: deployment
-        namespace: naira-deps
-        name: rag-assistant
+        path: "{cluster_id}/naira-deps/rag-assistant"
 `, host)
 }
 
@@ -81,7 +80,7 @@ func TestCollectFailsWhenConfigIsMissing(t *testing.T) {
 	assert.ErrorContains(t, err, "reading langfuse config")
 }
 
-// An invalid file must fail the run so the catalog keeps the previous snapshot
+// An invalid file must fail the collect so the catalog keeps the previous snapshot
 // rather than pruning every node this plugin owns.
 func TestCollectFailsWhenConfigIsInvalid(t *testing.T) {
 	p := newTestPlugin(t, writeConfig(t, "schema_version: 99\nprojects: []\n"))
@@ -91,43 +90,44 @@ func TestCollectFailsWhenConfigIsInvalid(t *testing.T) {
 }
 
 func TestCollectEmitsMetricsNodeAndRelation(t *testing.T) {
-	server, _ := capturingServer(t, `{"data":[{"sum_totalCost":1.25,"avg_latency":842,"count_count":15204,"avg_value":0.82}]}`)
-	p := newTestPlugin(t, writeConfig(t, configFor(server.URL)))
+	synctest.Test(t, func(t *testing.T) {
+		server, _ := capturingServer(t, `{"data":[{"sum_totalCost":1.25,"avg_latency":842,"count_count":15204,"avg_value":0.82}]}`)
+		p := newTestPlugin(t, writeConfig(t, configFor(server.URL)))
 
-	response, err := p.Collect(t.Context())
-	require.NoError(t, err)
+		response, err := p.Collect(t.Context())
+		require.NoError(t, err)
 
-	nodes := nodesByID(response)
+		nodes := nodesByID(response)
 
-	metricsID := pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "demo"}
-	require.Contains(t, nodes, metricsID)
-	metrics := nodes[metricsID]
-	assert.Equal(t, "1.25", metrics[propertyKeyTotalCost])
-	assert.Equal(t, "842", metrics[propertyKeyAvgLatency])
-	assert.Equal(t, "ms", metrics[propertyKeyLatencyUnit])
-	assert.Equal(t, "15204", metrics[propertyKeyObservationCount])
-	assert.Equal(t, "user_feedback", metrics[propertyKeyScoreName])
-	assert.Equal(t, "0.82", metrics[propertyKeyScoreMean])
-	assert.Equal(t, server.URL+"/project/cm0demo/traces", metrics[propertyKeyTracesURL])
-	assert.NotContains(t, metrics, propertyKeyStale)
+		metricsID := pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "demo"}
+		require.Contains(t, nodes, metricsID)
+		metrics := nodes[metricsID]
+		assert.Equal(t, "1.25", metrics["total_cost"])
+		assert.Equal(t, "842", metrics["avg_latency"])
+		assert.Equal(t, "15204", metrics["observation_count"])
+		assert.Equal(t, "user_feedback", metrics["score_name"])
+		assert.Equal(t, "0.82", metrics["score_mean"])
+		assert.Equal(t, server.URL+"/project/cm0demo/traces", metrics["traces_url"])
+		assert.NotContains(t, metrics, "stale")
 
-	// Without the window and the collection time a cost figure cannot be read.
-	assert.Equal(t, "24h0m0s", metrics[propertyKeyWindow])
-	assert.Equal(t, "2026-09-23T12:00:00Z", metrics[propertyKeyWindowStart])
-	assert.Equal(t, "2026-09-24T12:00:00Z", metrics[propertyKeyCollectedAt])
+		// Without the window and the collection time a metric cannot be interpreted.
+		assert.Equal(t, "24h0m0s", metrics["window"])
+		assert.Equal(t, "1999-12-31T00:00:00Z", metrics["window_start"])
+		assert.Equal(t, "2000-01-01T00:00:00Z", metrics["collected_at"])
 
-	require.Len(t, response.Relations, 1)
-	assert.Equal(t, pluginapi.RelationClaim{
-		Kind: pluginapi.RelationKindObservedBy,
-		From: pluginapi.NodeID{Kind: "deployment", Path: testAppPath},
-		To:   metricsID,
-	}, response.Relations[0])
+		require.Len(t, response.Relations, 1)
+		assert.Equal(t, pluginapi.RelationClaim{
+			Kind: pluginapi.RelationKindObservedBy,
+			From: pluginapi.NodeID{Kind: "deployment", Path: testObservedPath},
+			To:   metricsID,
+		}, response.Relations[0])
+	})
 }
 
 // The catalog rejects a snapshot whose relations reach undeclared nodes, so
-// every bound app must be claimed even though this plugin knows nothing else
+// every observed node must be claimed even though this plugin knows nothing else
 // about it.
-func TestCollectDeclaresBoundAppNodes(t *testing.T) {
+func TestCollectDeclaresObservedNodes(t *testing.T) {
 	server, _ := capturingServer(t, `{"data":[]}`)
 	p := newTestPlugin(t, writeConfig(t, configFor(server.URL)))
 
@@ -135,9 +135,9 @@ func TestCollectDeclaresBoundAppNodes(t *testing.T) {
 	require.NoError(t, err)
 
 	nodes := nodesByID(response)
-	appID := pluginapi.NodeID{Kind: "deployment", Path: testAppPath}
-	require.Contains(t, nodes, appID)
-	assert.Empty(t, nodes[appID], "the app claim carries no properties of its own")
+	observedID := pluginapi.NodeID{Kind: "deployment", Path: testObservedPath}
+	require.Contains(t, nodes, observedID)
+	assert.Empty(t, nodes[observedID], "the observed node claim carries no properties of its own")
 
 	declared := make(map[pluginapi.NodeID]bool, len(response.Nodes))
 	for _, node := range response.Nodes {
@@ -149,21 +149,21 @@ func TestCollectDeclaresBoundAppNodes(t *testing.T) {
 	}
 }
 
-// A config with no bindings never needs the cluster, so a bare deployment can
-// run the plugin without granting it any RBAC.
-func TestCollectSkipsClusterLookupWithoutBindings(t *testing.T) {
+// A config with no "observes" entries never needs the cluster, so a bare
+// deployment can run the plugin without granting it any RBAC.
+func TestCollectSkipsClusterLookupWithoutObserves(t *testing.T) {
 	server, _ := capturingServer(t, `{"data":[{"sum_totalCost":1}]}`)
 	p := newTestPlugin(t, writeConfig(t, fmt.Sprintf(`
 schema_version: 1
 projects:
   - id: demo
-    host: %s
+    api_base_url: %s
     project_id: cm0demo
     public_key: pk-lf-demo
     secret_key: sk-lf-demo
 `, server.URL)))
 	p.lookupClusterID = func(context.Context) (string, error) {
-		t.Error("cluster id resolved for a config with no bindings")
+		t.Error("cluster id resolved for a config with no observes entries")
 		return "", nil
 	}
 
@@ -172,43 +172,41 @@ projects:
 	assert.Empty(t, response.Relations)
 }
 
-// litellm keys application nodes by its PATH_PREFIX, not the cluster id, so a
-// prefixed binding must land on that node and need no cluster access.
-func TestCollectBindsByPathPrefixWithoutClusterLookup(t *testing.T) {
+// A literal path, without {cluster_id}, must land on that node and need no
+// cluster access.
+func TestCollectObservesLiteralPathWithoutClusterLookup(t *testing.T) {
 	server, _ := capturingServer(t, `{"data":[]}`)
 	p := newTestPlugin(t, writeConfig(t, fmt.Sprintf(`
 schema_version: 1
 projects:
   - id: demo
-    host: %s
+    api_base_url: %s
     project_id: cm0demo
     public_key: pk-lf-demo
     secret_key: sk-lf-demo
     observes:
       - kind: application
-        path_prefix: litellm
-        namespace: naira-deps
-        name: rag-assistant
+        path: litellm/naira-deps/rag-assistant
 `, server.URL)))
 	p.lookupClusterID = func(context.Context) (string, error) {
-		t.Error("cluster id resolved though every binding has a path_prefix")
+		t.Error("cluster id resolved though no path starts with {cluster_id}")
 		return "", nil
 	}
 
 	response, err := p.Collect(t.Context())
 	require.NoError(t, err)
 
-	appID := pluginapi.NodeID{Kind: "application", Path: "litellm/naira-deps/rag-assistant"}
-	assert.Contains(t, nodesByID(response), appID)
+	observedID := pluginapi.NodeID{Kind: "application", Path: "litellm/naira-deps/rag-assistant"}
+	assert.Contains(t, nodesByID(response), observedID)
 	assert.Equal(t, []pluginapi.RelationClaim{{
 		Kind: pluginapi.RelationKindObservedBy,
-		From: appID,
-		To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "demo"},
+		From: observedID,
+		To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "demo"},
 	}}, response.Relations)
 }
 
-// Without the cluster id no binding can name its node, so the run must fail
-// and leave the previous snapshot standing.
+// Without the cluster id no "observes" entry can name its node, so the
+// collect must fail and leave the previous snapshot standing.
 func TestCollectFailsWhenClusterIDIsUnresolvable(t *testing.T) {
 	server, _ := capturingServer(t, `{"data":[]}`)
 	p := newTestPlugin(t, writeConfig(t, configFor(server.URL)))
@@ -239,24 +237,22 @@ func TestCollectResolvesClusterIDOnce(t *testing.T) {
 	assert.Equal(t, 1, calls)
 }
 
-func TestCollectMeasuresScopesApart(t *testing.T) {
+func TestCollectMeasuresTraceNamesApart(t *testing.T) {
 	server, queries := capturingServer(t, `{"data":[{"sum_totalCost":2}]}`)
 	p := newTestPlugin(t, writeConfig(t, fmt.Sprintf(`
 schema_version: 1
 projects:
   - id: support
-    host: %s
+    api_base_url: %s
     project_id: cm0support
     public_key: pk-lf-demo
     secret_key: sk-lf-demo
     observes:
       - kind: deployment
-        namespace: ns
-        name: triage
+        path: "{cluster_id}/ns/triage"
         trace_name: triage-agent
       - kind: deployment
-        namespace: ns
-        name: escalation
+        path: "{cluster_id}/ns/escalation"
         trace_name: escalation-agent
 `, server.URL)))
 
@@ -264,17 +260,17 @@ projects:
 	require.NoError(t, err)
 
 	nodes := nodesByID(response)
-	assert.Contains(t, nodes, pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "support/triage-agent"})
-	assert.Contains(t, nodes, pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "support/escalation-agent"})
+	assert.Contains(t, nodes, pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "support/triage-agent"})
+	assert.Contains(t, nodes, pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "support/escalation-agent"})
 	assert.Len(t, response.Relations, 2)
 
 	// No score_name is configured, so only the observation query runs.
 	assert.Len(t, *queries, 2)
 }
 
-// One unreachable project must not fail the run: a returned error discards the
-// whole snapshot, blanking every other project's metrics too.
-func TestCollectDegradesFailingProjectWithoutFailingRun(t *testing.T) {
+// One unreachable project must not fail the collect: a returned error discards
+// the whole snapshot, dropping every other project's metrics too.
+func TestCollectDegradesFailingProjectWithoutFailingCollect(t *testing.T) {
 	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
@@ -285,12 +281,12 @@ func TestCollectDegradesFailingProjectWithoutFailingRun(t *testing.T) {
 schema_version: 1
 projects:
   - id: broken
-    host: %s
+    api_base_url: %s
     project_id: cm0broken
     public_key: pk-lf-demo
     secret_key: sk-lf-demo
   - id: healthy
-    host: %s
+    api_base_url: %s
     project_id: cm0healthy
     public_key: pk-lf-demo
     secret_key: sk-lf-demo
@@ -300,49 +296,52 @@ projects:
 	require.NoError(t, err, "a failing project must not discard the snapshot")
 
 	nodes := nodesByID(response)
-	broken := nodes[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "broken"}]
-	assert.Equal(t, "true", broken[propertyKeyStale])
-	assert.Contains(t, broken[propertyKeyLastError], "500")
-	assert.Equal(t, failing.URL+"/project/cm0broken/traces", broken[propertyKeyTracesURL],
-		"a stale node still deep-links, so the user can check Langfuse directly")
+	broken := nodes[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "broken"}]
+	assert.Equal(t, "true", broken["stale"])
+	assert.Contains(t, broken["last_error"], "500")
+	assert.Equal(t, failing.URL+"/project/cm0broken/traces", broken["traces_url"],
+		"a stale metrics node still has its traces_url")
 
-	assert.Equal(t, "3", nodes[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "healthy"}][propertyKeyTotalCost])
+	assert.Equal(t, "3", nodes[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "healthy"}]["total_cost"])
 }
 
 // The catalog replaces a plugin's whole claim per snapshot, so a transient
-// failure would blank the widget unless the last good values are re-emitted.
-func TestCollectRetainsLastGoodValuesWhenAProjectFails(t *testing.T) {
-	var fail bool
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if fail {
-			w.WriteHeader(http.StatusBadGateway)
-			return
-		}
-		_, _ = w.Write([]byte(`{"data":[{"sum_totalCost":4.5}]}`))
-	}))
-	t.Cleanup(server.Close)
+// failure would drop a metrics node's metrics unless the last good ones are
+// re-emitted.
+func TestCollectRetainsLastGoodMetricsWhenAProjectFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var fail bool
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if fail {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":[{"sum_totalCost":4.5}]}`))
+		}))
+		t.Cleanup(server.Close)
 
-	p := newTestPlugin(t, writeConfig(t, configFor(server.URL)))
+		p := newTestPlugin(t, writeConfig(t, configFor(server.URL)))
 
-	first, err := p.Collect(t.Context())
-	require.NoError(t, err)
-	metricsID := pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "demo"}
-	require.Equal(t, "4.5", nodesByID(first)[metricsID][propertyKeyTotalCost])
+		first, err := p.Collect(t.Context())
+		require.NoError(t, err)
+		metricsID := pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "demo"}
+		require.Equal(t, "4.5", nodesByID(first)[metricsID]["total_cost"])
 
-	fail = true
-	second, err := p.Collect(t.Context())
-	require.NoError(t, err)
+		fail = true
+		second, err := p.Collect(t.Context())
+		require.NoError(t, err)
 
-	degraded := nodesByID(second)[metricsID]
-	assert.Equal(t, "4.5", degraded[propertyKeyTotalCost], "the last good cost survives a failed collect")
-	assert.Equal(t, "true", degraded[propertyKeyStale])
-	assert.Equal(t, "2026-09-24T12:00:00Z", degraded[propertyKeyStaleSince])
+		degraded := nodesByID(second)[metricsID]
+		assert.Equal(t, "4.5", degraded["total_cost"], "the last good cost survives a failed collect")
+		assert.Equal(t, "true", degraded["stale"])
+		assert.Equal(t, "2000-01-01T00:00:00Z", degraded["stale_since"])
+	})
 }
 
-// A score query failing must not throw away the cost and latency that landed.
+// A score query failing must not throw away the cost and latency already read.
 func TestCollectKeepsObservationsWhenScoreQueryFails(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if query := r.URL.Query().Get("query"); query != "" && containsView(query, viewScoresNumeric) {
+		if query := r.URL.Query().Get("query"); query != "" && containsView(query, "scores-numeric") {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
@@ -355,10 +354,10 @@ func TestCollectKeepsObservationsWhenScoreQueryFails(t *testing.T) {
 	response, err := p.Collect(t.Context())
 	require.NoError(t, err)
 
-	metrics := nodesByID(response)[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseProject, Path: "demo"}]
-	assert.Equal(t, "5.5", metrics[propertyKeyTotalCost])
-	assert.NotContains(t, metrics, propertyKeyStale, "the scope is not stale, only its score is missing")
-	assert.NotContains(t, metrics, propertyKeyScoreMean)
+	metrics := nodesByID(response)[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "demo"}]
+	assert.Equal(t, "5.5", metrics["total_cost"])
+	assert.NotContains(t, metrics, "stale", "the metrics node is not stale, only its score is missing")
+	assert.NotContains(t, metrics, "score_mean")
 }
 
 func containsView(query, view string) bool {
@@ -372,6 +371,81 @@ func jsonContains(haystack, needle string) bool {
 		}
 	}
 	return false
+}
+
+func TestDedupeNodes(t *testing.T) {
+	tests := []struct {
+		name  string
+		nodes []pluginapi.NodeClaim
+		want  []pluginapi.NodeClaim
+	}{
+		{
+			name: "no duplicates, sorted by kind then path",
+			nodes: []pluginapi.NodeClaim{
+				{ID: pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"}},
+				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/b"}},
+				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/a"}},
+			},
+			want: []pluginapi.NodeClaim{
+				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/a"}},
+				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/b"}},
+				{ID: pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"}},
+			},
+		},
+		{
+			name: "same bare claim twice",
+			nodes: []pluginapi.NodeClaim{
+				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/a"}},
+				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/a"}},
+			},
+			want: []pluginapi.NodeClaim{
+				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/a"}},
+			},
+		},
+		{
+			name: "claim with properties wins over bare claim before it",
+			nodes: []pluginapi.NodeClaim{
+				{ID: pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"}},
+				{
+					ID:         pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"},
+					Properties: pluginapi.PropertyMap{"total_cost": "1.25"},
+				},
+			},
+			want: []pluginapi.NodeClaim{
+				{
+					ID:         pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"},
+					Properties: pluginapi.PropertyMap{"total_cost": "1.25"},
+				},
+			},
+		},
+		{
+			name: "claim with properties wins over bare claim after it",
+			nodes: []pluginapi.NodeClaim{
+				{
+					ID:         pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"},
+					Properties: pluginapi.PropertyMap{"total_cost": "1.25"},
+				},
+				{ID: pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"}},
+			},
+			want: []pluginapi.NodeClaim{
+				{
+					ID:         pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"},
+					Properties: pluginapi.PropertyMap{"total_cost": "1.25"},
+				},
+			},
+		},
+		{
+			name:  "empty",
+			nodes: nil,
+			want:  nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, dedupeNodes(tt.nodes))
+		})
+	}
 }
 
 func TestCollectWithoutProjectsEmitsNothing(t *testing.T) {

@@ -515,6 +515,14 @@ must_fail "plugin name over 56 characters" \
   --set "catalog.plugins.${LONG}.enabled=true" \
   --set "catalog.plugins.${LONG}.port=50099" \
   --set "catalog.plugins.${LONG}.image.repository=x"
+# 50 characters: "plugin-" and "-secret" around the name go over the 63 of a volume name.
+MID=$(printf 'a%.0s' {1..50})
+must_fail "plugin name over 49 characters with a secret" \
+  "secret volume name" \
+  --set "catalog.plugins.${MID}.enabled=true" \
+  --set "catalog.plugins.${MID}.port=50099" \
+  --set "catalog.plugins.${MID}.image.repository=x" \
+  --set "catalog.plugins.${MID}.secret.existingSecret=x"
 
 # ── Pod hardening and scheduling ─────────────────────────────────────────────
 check "catalog runs as the distroless uid" \
