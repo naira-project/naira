@@ -59,3 +59,76 @@ Multiple plugins can independently report the **same node or relation** (identif
     ]
   }
   ```
+
+## Agents
+
+Agents follow [ADR-014](https://github.com/naira-project/architecture/blob/main/adr/014-agents-catalog-and-discovery.md). Each source reports its own agent node. Agents from different sources are related through shared anchor nodes, never merged.
+
+### Kinds
+
+| Kind | Path | Meaning |
+| --- | --- | --- |
+| `agent` | `<PATH_PREFIX>/<source-native identifier>` | An agent as declared by one source. |
+| `agent_card` | Normalized Agent Card URL, no prefix | An [A2A Agent Card](https://agent2agent.info/docs/concepts/agentcard/) document. Build the ID with `pluginapi.AgentCardNodeID`, so every plugin that knows the URL emits the same node. |
+
+### Relations
+
+| Relation | From | To | Emit when |
+| --- | --- | --- | --- |
+| `runs_as` | `agent` | `deployment` | the source knows the workload; use the shared `deployment` path `<cluster ID>/<namespace>/<name>` |
+| `described_by` | `agent` | `agent_card` | the source carries a card URL |
+| `uses_model` | `agent` | `model` | the source declares the model |
+| `uses_mcp_server` | `agent` | `mcp_server` | the source declares the MCP server |
+
+Every relation endpoint must be a node in the same collect response. A plugin that emits `described_by` therefore also emits the `agent_card` node, with no properties. It does not need to fetch the card; only an A2A plugin adds the card's content as properties.
+
+### Properties
+
+Shared properties on `agent`, all optional except `name`:
+
+| Property | Meaning |
+| --- | --- |
+| `name` | Display name of the agent |
+| `provider` | Organization or team that provides the agent |
+| `version` | Agent version as the source reports it |
+| `framework` | Agent framework, for example `crewai` or `langgraph` |
+| `endpoint` | URL the agent is reachable at |
+
+Put any other source-specific property in your plugin's claim under its own key.
+
+### Rules
+
+- Declare, do not infer: emit an `agent` only when the source explicitly names an agent (a label, a card, an agent resource or a registry record).
+- Never merge or relate agents by name. Two agents are the same agent only when they share a `deployment` or an `agent_card` node.
+
+### Example
+
+```go
+card, err := pluginapi.AgentCardNodeID("https://agents.example.com/.well-known/agent-card.json")
+if err != nil {
+	return pluginapi.CollectResponse{}, fmt.Errorf("building Agent Card node ID: %w", err)
+}
+agent := pluginapi.NodeID{
+	Kind: pluginapi.NodeKindAgent,
+	Path: "kagent/default/support-bot",
+}
+return pluginapi.CollectResponse{
+	Nodes: []pluginapi.NodeClaim{
+		{
+			ID: agent,
+			Properties: pluginapi.PropertyMap{
+				"name":      "support-bot",
+				"framework": "adk",
+			},
+		},
+		{ID: card},
+	},
+	Relations: []pluginapi.RelationClaim{
+		{
+			Kind: pluginapi.RelationKindDescribedBy,
+			From: agent,
+			To:   card,
+		},
+	},
+}, nil
+```
