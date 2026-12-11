@@ -17,11 +17,15 @@ import { useWorkspaces } from '../hooks/useWorkspaces';
 import type { Registration, Workspace } from '../lib/workspacesApi';
 
 export default function WorkspacesPage() {
-  const { token, isReady } = useOpenMFPContext();
+  const { token, userId, isReady } = useOpenMFPContext();
   const pageId = useId();
-  const [session, setSession] = useState({ token, version: 0 });
-  // Reset private UI state and query keys on credential changes without putting the token in a key.
-  if (session.token !== token) setSession({ token, version: session.version + 1 });
+  const account = token ? userId || null : null;
+  // If the portal doesn't identify the account, a token change may mean an account switch.
+  const fallbackToken = account ? null : token;
+  const [session, setSession] = useState({ account, fallbackToken, version: 0 });
+  if (session.account !== account || session.fallbackToken !== fallbackToken) {
+    setSession({ account, fallbackToken, version: session.version + 1 });
+  }
   const scope = `${pageId}:${session.version}`;
 
   return (

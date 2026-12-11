@@ -3,11 +3,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import WorkspacesPage from './WorkspacesPage';
 
-const session = vi.hoisted(() => ({ token: 'oidc-token', isReady: true }));
+const session = vi.hoisted(() => ({ token: 'oidc-token', userId: 'alice', isReady: true }));
 vi.mock('../hooks/useOpenMFPContext', () => ({ useOpenMFPContext: () => session }));
 
 afterEach(() => {
   session.token = 'oidc-token';
+  session.userId = 'alice';
   vi.unstubAllGlobals();
 });
 
@@ -156,18 +157,52 @@ test('confirms workspace deletion and switches to the remaining workspace', asyn
   client.clear();
 });
 
-test('does not show the previous account’s workspaces or unsaved form after session changes', async () => {
-  // Given two identities on the same page and query client, neither may see the other's private state.
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string, options: RequestInit) => {
-      if (url !== '/v1/workspaces') return Response.json({ registrations: [] });
-      const alice = new Headers(options.headers).get('Authorization') === 'Bearer oidc-token';
-      return Response.json({
-        workspaces: alice ? [{ id: 'a', name: 'Alice only' }] : [{ id: 'b', name: 'Bob only' }],
-      });
-    }),
-  );
+test.each(['account switch', 'token change without an account ID'])(
+  'discards private workspace state on %s',
+  async (change) => {
+    if (change === 'token change without an account ID') session.userId = '';
+    // Given two identities on the same page and query client, neither may see the other's private state.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, options: RequestInit) => {
+        if (url !== '/v1/workspaces') return Response.json({ registrations: [] });
+        const alice = new Headers(options.headers).get('Authorization') === 'Bearer oidc-token';
+        return Response.json({
+          workspaces: alice ? [{ id: 'a', name: 'Alice only' }] : [{ id: 'b', name: 'Bob only' }],
+        });
+      }),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <WorkspacesPage />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page());
+    await screen.findByRole('heading', { name: 'Workspace: Alice only' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add cluster' }));
+    fireEvent.change(screen.getByLabelText('Kubeconfig'), {
+      target: { value: 'unsaved-kubeconfig' },
+    });
+
+    session.token = 'other-token';
+    if (change === 'account switch') session.userId = 'bob';
+    rerender(page());
+    expect(screen.queryByText('Alice only')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Kubeconfig')).not.toBeInTheDocument();
+    await screen.findByRole('heading', { name: 'Workspace: Bob only' });
+    client.clear();
+  },
+);
+
+test('keeps the cluster draft after token refresh and submits it with the new token', async () => {
+  const workspace = { id: 'development', name: 'Development' };
+  const fetchMock = vi.fn(async (url: string, options: RequestInit) => {
+    if (url === '/v1/workspaces') return Response.json({ workspaces: [workspace] });
+    if (options.method === 'POST') return Response.json({}, { status: 201 });
+    return Response.json({ registrations: [] });
+  });
+  vi.stubGlobal('fetch', fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const page = () => (
     <QueryClientProvider client={client}>
@@ -175,17 +210,29 @@ test('does not show the previous account’s workspaces or unsaved form after se
     </QueryClientProvider>
   );
   const { rerender } = render(page());
-  await screen.findByRole('heading', { name: 'Workspace: Alice only' });
+  await screen.findByRole('heading', { name: 'Workspace: Development' });
   fireEvent.click(screen.getByRole('button', { name: 'Add cluster' }));
+  fireEvent.change(screen.getByLabelText('Cluster name'), { target: { value: 'lab' } });
   fireEvent.change(screen.getByLabelText('Kubeconfig'), {
     target: { value: 'unsaved-kubeconfig' },
   });
 
-  // When the session changes, discard the old view and unsaved credentials before displaying the new list.
-  session.token = 'other-token';
+  session.token = 'refreshed-token';
   rerender(page());
-  expect(screen.queryByText('Alice only')).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Kubeconfig')).not.toBeInTheDocument();
-  await screen.findByRole('heading', { name: 'Workspace: Bob only' });
+  expect(screen.getByLabelText('Cluster name')).toHaveValue('lab');
+  expect(screen.getByLabelText('Kubeconfig')).toHaveValue('unsaved-kubeconfig');
+  fireEvent.submit(screen.getByRole('form', { name: 'Cluster registration' }));
+
+  expect(fetchMock).toHaveBeenCalledWith(
+    '/v1/workspaces/development/registrations',
+    expect.objectContaining({
+      method: 'POST',
+      headers: { Authorization: 'Bearer refreshed-token', 'Content-Type': 'application/json' },
+      body: '{"name":"lab","kubeconfig":"unsaved-kubeconfig","kubernetes":{"context":""}}',
+    }),
+  );
+  await waitFor(() => {
+    expect(screen.queryByRole('form', { name: 'Cluster registration' })).not.toBeInTheDocument();
+  });
   client.clear();
 });
