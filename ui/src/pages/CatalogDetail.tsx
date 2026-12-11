@@ -1,9 +1,11 @@
 import { ArrowLeft, ScrollText } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import AgentCardDetails, { useAgentCards } from '../components/AgentCardDetails';
 import PluginPropertiesPanels from '../components/PluginPropertiesPanels';
 import { PersesDashboard } from '../components/perses/PersesDashboard';
 import RelatedNodes from '../components/RelatedNodes';
+import ReportedBy from '../components/ReportedBy';
 import RadarRingBadges from '../components/radar/RadarRingBadges';
 import { Button } from '../components/ui/button';
 import { relatedNodesConfigForKind } from '../config/detailTabs';
@@ -37,6 +39,7 @@ export default function CatalogDetail() {
   const relatedConfig = relatedNodesConfigForKind(decodedKind);
   const { logs } = useRuntimeConfig();
   const logsUrl = node ? endpointLogsUrl(node, logs) : undefined;
+  const agentCards = useAgentCards(node);
   const landingTab = GRAPH_TAB;
   const [activeTab, setActiveTab] = useState<string>(landingTab);
 
@@ -75,6 +78,7 @@ export default function CatalogDetail() {
               <h1 className="truncate text-sm font-semibold text-foreground" title={node.name}>
                 {node.name}
               </h1>
+              <ReportedBy node={node} />
             </>
           )}
 
@@ -119,12 +123,11 @@ export default function CatalogDetail() {
               {/* Tab content */}
               <div>
                 {currentTab === GRAPH_TAB && (
-                  <div className="h-[500px]">
-                    <CatalogGraph
-                      rootNode={{ name: node.name }}
-                      toolbarAddon={<RadarRingBadges node={node} />}
-                    />
-                  </div>
+                  <CatalogGraph
+                    rootNode={{ name: node.name }}
+                    toolbarAddon={<RadarRingBadges node={node} />}
+                    belowCanvas={agentCards.length > 0 && <AgentCardDetails cards={agentCards} />}
+                  />
                 )}
 
                 {currentTab === PROPERTIES_TAB && (

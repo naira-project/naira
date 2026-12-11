@@ -1,18 +1,18 @@
 import { Layers } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import GenericTable from '@/components/GenericTable';
-import KindSelector from '../components/KindSelector';
+import KindFilter from '../components/KindFilter';
 import PluginTabs from '../components/PluginTabs';
 import EmptyState from '../components/states/EmptyState';
 import PluginSyncState from '../components/states/PluginSyncState';
 import { Button } from '../components/ui/button';
-import { useCatalogNodes } from '../hooks/useCatalogNodes';
+import { useCatalogNodesOfKinds } from '../hooks/useCatalogNodes';
 import { useKinds } from '../hooks/useKinds';
 import { usePluginsStatus } from '../hooks/usePluginOperations';
 import { useRelationSummaries } from '../hooks/useRelationSummaries';
 import type { NodeResource } from '../lib/catalogApi';
-import { derivePlugins } from '../lib/kindUtils';
+import { derivePlugins, kindLabel } from '../lib/kindUtils';
 
 interface CatalogViewProps {
   viewpointKinds?: string[];
@@ -37,20 +37,26 @@ export default function CatalogView({
 }: CatalogViewProps) {
   const navigate = useNavigate();
 
-  // Kind discovery & selection
-  const { kinds, kindsLoading, kindsError, activeKind, setActiveKind, refreshKinds } =
-    useKinds(viewpointKinds);
+  const { kinds, kindsLoading, kindsError, refreshKinds } = useKinds(viewpointKinds);
 
-  // Fetch nodes for the active kind
-  const { nodes, loading: nodesLoading, error: nodesError } = useCatalogNodes(activeKind ?? '');
+  // Kinds the user filtered out; every other discovered kind is shown.
+  const [hiddenKinds, setHiddenKinds] = useState<string[]>([]);
+  const selectedKinds = useMemo(
+    () => kinds.filter((kind) => !hiddenKinds.includes(kind)),
+    [kinds, hiddenKinds],
+  );
+  const toggleKind = (kind: string) =>
+    setHiddenKinds((hidden) =>
+      hidden.includes(kind) ? hidden.filter((k) => k !== kind) : [...hidden, kind],
+    );
 
-  // Per-plugin tab, shown below the kind selector. Resets whenever the kind changes.
-  const [activePlugin, setActivePlugin] = useState<string | null>(null);
-  useEffect(() => {
-    setActivePlugin(null);
-  }, []);
+  const { nodes, loading: nodesLoading, error: nodesError } = useCatalogNodesOfKinds(selectedKinds);
 
+  // Per-plugin tab, shown above the table. A plugin whose nodes the kind filter
+  // hides has no tab, so its selection no longer applies.
+  const [selectedPlugin, setSelectedPlugin] = useState<string | null>(null);
   const plugins = useMemo(() => derivePlugins(nodes), [nodes]);
+  const activePlugin = selectedPlugin && plugins.includes(selectedPlugin) ? selectedPlugin : null;
   const filteredNodes = useMemo(
     () =>
       activePlugin
@@ -80,10 +86,7 @@ export default function CatalogView({
   );
 
   const handleSelect = (node: NodeResource) => {
-    if (!activeKind) {
-      return;
-    }
-    navigate(`/catalog/${encodeURIComponent(activeKind)}/${encodeURIComponent(node.path)}`);
+    navigate(`/catalog/${encodeURIComponent(node.kind)}/${encodeURIComponent(node.path)}`);
   };
 
   return (
@@ -126,22 +129,16 @@ export default function CatalogView({
                   <p className="text-sm">No kinds available.</p>
                 </div>
               )}
-              {(!viewpointKinds || viewpointKinds.length > 1) && (
-                <KindSelector
-                  kinds={kinds}
-                  activeKind={activeKind}
-                  onSelect={setActiveKind}
-                  loading={kindsLoading}
-                />
-              )}
             </div>
           )}
 
           {/* Node table area */}
-          {activeKind && (
+          {kinds.length > 0 && (
             <div>
               <div className="mb-3 flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-foreground">{activeKind}</h2>
+                <h2 className="text-sm font-semibold text-foreground">
+                  {selectedKinds.map(kindLabel).join(', ') || 'No kind selected'}
+                </h2>
                 {nodesLoading && <span className="text-xs text-muted-foreground">Loading…</span>}
                 {!nodesLoading && !nodesError && (
                   <span className="text-xs text-muted-foreground">
@@ -155,7 +152,7 @@ export default function CatalogView({
                   <PluginTabs
                     plugins={plugins}
                     activePlugin={activePlugin}
-                    onSelect={setActivePlugin}
+                    onSelect={setSelectedPlugin}
                   />
                 </div>
               )}
@@ -165,10 +162,24 @@ export default function CatalogView({
               {!nodesLoading && !nodesError && (
                 <GenericTable
                   nodes={filteredNodes}
-                  kind={activeKind}
+                  kinds={selectedKinds}
                   onSelect={handleSelect}
                   relationSummaries={relationSummaries}
                   columns={viewpointColumns}
+                  toolbarAddon={
+                    kinds.length > 1 && (
+                      <KindFilter
+                        kinds={kinds}
+                        selectedKinds={selectedKinds}
+                        onToggle={toggleKind}
+                      />
+                    )
+                  }
+                  emptyText={
+                    selectedKinds.length === 0
+                      ? 'No kind selected. Select a kind in the filter to see its entries.'
+                      : undefined
+                  }
                 />
               )}
             </div>

@@ -1,4 +1,5 @@
 import type { NodeResource } from '../lib/catalogApi';
+import { kindLabel } from '../lib/kindUtils';
 import PropertiesPanel from './PropertiesPanel';
 
 interface PluginPropertiesPanelsProps {
@@ -25,7 +26,7 @@ export default function PluginPropertiesPanels({ node }: PluginPropertiesPanelsP
         <PropertiesPanel
           key={claim.plugin}
           props={claim.props}
-          title={`${node.kind} Properties · ${claim.plugin}`}
+          title={`${kindLabel(node.kind)} Properties · ${claim.plugin}`}
         />
       ))}
     </div>

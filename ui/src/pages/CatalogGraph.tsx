@@ -29,6 +29,7 @@ import {
   type CatalogGraphRoot,
   useCatalogGraph,
 } from '../hooks/useCatalogGraph';
+import { cn } from '../lib/utils';
 
 // TODO: how to make in a way that is not hardcoded?
 const typePalette: Record<string, { fill: string; stroke: string }> = {
@@ -210,9 +211,11 @@ type CatalogGraphProps = {
   rootNode: CatalogGraphRoot;
   /** Rendered in the toolbar, right before the graph stats. */
   toolbarAddon?: React.ReactNode;
+  /** Rendered below the canvas, beside the node details; the canvas gets lower to make room. */
+  belowCanvas?: React.ReactNode;
 };
 
-export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphProps) {
+export default function CatalogGraph({ rootNode, toolbarAddon, belowCanvas }: CatalogGraphProps) {
   const navigate = useNavigate();
   const [depth, setDepth] = useState(DEFAULT_DEPTH);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -306,54 +309,58 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <Card className="min-h-0 overflow-hidden rounded-[20px] border-gray-200">
-          <div className="relative h-[580px]">
-            {loading && (
-              <div className="absolute inset-0 z-20 flex items-center justify-center bg-card/85">
-                <p className="text-sm text-muted-foreground">Loading graph...</p>
-              </div>
-            )}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <Card className="min-h-0 overflow-hidden rounded-[20px] border-gray-200">
+            <div className={cn('relative', belowCanvas ? 'h-[380px]' : 'h-[580px]')}>
+              {loading && (
+                <div className="absolute inset-0 z-20 flex items-center justify-center bg-card/85">
+                  <p className="text-sm text-muted-foreground">Loading graph...</p>
+                </div>
+              )}
 
-            {error && !loading && (
-              <div className="absolute inset-0 z-20 flex items-center justify-center bg-card/90">
-                <p className="text-sm font-medium text-red-500">{error}</p>
-              </div>
-            )}
+              {error && !loading && (
+                <div className="absolute inset-0 z-20 flex items-center justify-center bg-card/90">
+                  <p className="text-sm font-medium text-red-500">{error}</p>
+                </div>
+              )}
 
-            <ReactFlow
-              nodes={flowNodes}
-              edges={flowEdges}
-              onNodesChange={onNodesChange}
-              onEdgesChange={onEdgesChange}
-              onInit={(instance) => {
-                instanceRef.current = instance;
-              }}
-              fitView
-              onNodeClick={handleNodeClick}
-              nodesDraggable
-              nodesConnectable={false}
-              elementsSelectable
-              proOptions={{ hideAttribution: true }}
-              defaultEdgeOptions={{ markerEnd: { type: MarkerType.ArrowClosed } }}
-            >
-              <MiniMap
-                pannable
-                zoomable
-                nodeColor={(node) => {
-                  const typedNode = graph.nodes.find((item) => graphNodeId(item) === node.id);
-                  const palette = typePalette[typedNode?.kind ?? ''] ?? {
-                    fill: '#ced6de',
-                    stroke: '#94a3b8',
-                  };
-                  return typedNode?.isRoot ? '#0f5c61' : palette.stroke;
+              <ReactFlow
+                nodes={flowNodes}
+                edges={flowEdges}
+                onNodesChange={onNodesChange}
+                onEdgesChange={onEdgesChange}
+                onInit={(instance) => {
+                  instanceRef.current = instance;
                 }}
-              />
-              <Controls showInteractive={false} />
-              <Background color="#d7e2ec" gap={20} size={1.2} />
-            </ReactFlow>
-          </div>
-        </Card>
+                fitView
+                onNodeClick={handleNodeClick}
+                nodesDraggable
+                nodesConnectable={false}
+                elementsSelectable
+                proOptions={{ hideAttribution: true }}
+                defaultEdgeOptions={{ markerEnd: { type: MarkerType.ArrowClosed } }}
+              >
+                <MiniMap
+                  pannable
+                  zoomable
+                  nodeColor={(node) => {
+                    const typedNode = graph.nodes.find((item) => graphNodeId(item) === node.id);
+                    const palette = typePalette[typedNode?.kind ?? ''] ?? {
+                      fill: '#ced6de',
+                      stroke: '#94a3b8',
+                    };
+                    return typedNode?.isRoot ? '#0f5c61' : palette.stroke;
+                  }}
+                />
+                <Controls showInteractive={false} />
+                <Background color="#d7e2ec" gap={20} size={1.2} />
+              </ReactFlow>
+            </div>
+          </Card>
+
+          {belowCanvas}
+        </div>
 
         <div className="space-y-4">
           <Card className="rounded-[20px] border-gray-200">
