@@ -29,7 +29,7 @@ func main() {
 	if err != nil {
 		logger.Fatalf("invalid configuration: %v", err)
 	}
-	clusterRegistry, err := clusters.New(config.ClusterCredentialSecrets, config.ClusterCredentialNamespace)
+	clusterRegistry, err := clusters.New(config.ClusterCredentialNamespace)
 	if err != nil {
 		logger.Fatalf("failed to configure cluster registry: %v", err)
 	}

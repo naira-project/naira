@@ -57,7 +57,7 @@ func withAuth(req *http.Request, bearerToken string) *http.Request {
 
 func newTestClusterRegistry(t *testing.T) *clusters.Registry {
 	t.Helper()
-	registry, err := clusters.New(nil, "")
+	registry, err := clusters.New("")
 	require.NoError(t, err)
 	return registry
 }

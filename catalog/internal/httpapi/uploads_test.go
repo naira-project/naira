@@ -27,23 +27,26 @@ const uploadBody = `{"name":"uploaded","kubeconfig":"apiVersion: v1\nkind: Confi
 
 func newUploadTestAPI(t *testing.T, client *fake.Clientset, probe connectiontest.ProbeFunc) (string, func(string, string, string) *httptest.ResponseRecorder) {
 	t.Helper()
-	store := clusterregistry.NewMemoryStore()
-	registrations := clusterregistry.NewService(store)
-	managed := connectiontest.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
-	registry := &clusters.Registry{
-		Registrations:   registrations,
-		ConnectionTests: connectiontest.NewService(registrations, store, probe),
-		Uploads:         clusters.NewUploadService(registrations, store, managed, probe),
-	}
+	registry := newUploadTestRegistry(clusterregistry.NewMemoryStore(), client, probe)
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{Client: workspaceTokenDecoder{}, Issuer: testIssuer}, registry)
 	require.NoError(t, err)
-	workspace, err := registrations.CreateWorkspace(t.Context(), clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}, "Private workspace")
+	workspace, err := registry.Registrations.CreateWorkspace(t.Context(), clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}, "Private workspace")
 	require.NoError(t, err)
 	return "/v1/workspaces/" + workspace.ID + "/registrations", func(method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, withAuth(req, "alice"))
 		return rec
+	}
+}
+
+func newUploadTestRegistry(store *clusterregistry.MemoryStore, client *fake.Clientset, probe connectiontest.ProbeFunc) *clusters.Registry {
+	registrations := clusterregistry.NewService(store)
+	managed := clusters.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
+	return &clusters.Registry{
+		Registrations:   registrations,
+		ConnectionTests: connectiontest.NewService(registrations, store, probe),
+		Uploads:         clusters.NewUploadService(registrations, store, managed, probe),
 	}
 }
 
@@ -110,15 +113,13 @@ func TestKubeconfigUploadRejectsInvalidRequests(t *testing.T) {
 	require.NotEmpty(t, url)
 	for _, tt := range []struct{ name, method, body string }{
 		{"create with invalid kubeconfig", http.MethodPost, `{"name":"invalid","kubeconfig":"private-invalid-config"}`},
-		{"create with upload and operator reference", http.MethodPost, strings.Replace(uploadBody, `"name":"uploaded"`, `"name":"uploaded","credentialRef":"other-reference"`, 1)},
+		{"create with a credential reference", http.MethodPost, `{"name":"invalid","credentialRef":"other-reference"}`},
+		{"create with an explicit endpoint", http.MethodPost, `{"name":"invalid","kubernetes":{"apiEndpoint":"https://other.example.com"},"kubeconfig":"unused"}`},
 		{"create with oversized request", http.MethodPost, `{"name":"oversized","kubeconfig":"` + strings.Repeat("a", 4<<20) + `"}`},
 		{"create with managed reference", http.MethodPost, `{"name":"invalid","credentialRef":"managed-kubeconfig:00000000-0000-0000-0000-000000000001","kubernetes":{"apiEndpoint":"https://target.example.com"}}`},
 		{"update context without credentials", http.MethodPut, `{"name":"invalid","kubernetes":{"context":"other"}}`},
-		{"replace with upload and operator reference", http.MethodPut, `{"name":"invalid","credentialRef":"other-reference","kubeconfig":"unused"}`},
+		{"replace with a credential reference", http.MethodPut, `{"name":"invalid","credentialRef":"other-reference"}`},
 		{"replace with upload and explicit endpoint", http.MethodPut, `{"name":"invalid","kubernetes":{"apiEndpoint":"https://other.example.com"},"kubeconfig":"unused"}`},
-		{"update reference without endpoint", http.MethodPut, `{"name":"invalid","credentialRef":"other-reference"}`},
-		{"update endpoint without reference", http.MethodPut, `{"name":"invalid","kubernetes":{"apiEndpoint":"https://other.example.com"}}`},
-		{"switch upload to operator reference", http.MethodPut, `{"name":"invalid","credentialRef":"other-reference","kubernetes":{"apiEndpoint":"https://other.example.com"}}`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			requestPath := path

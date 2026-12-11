@@ -80,8 +80,7 @@ OpenMetadata from the test-dependencies chart.
 
 ## Plugins
 
-For manual tests of registered cluster connections and credential allowlists,
-see [connection tests](../../../../docs/workspaces.md#manual-connection-tests).
+For cluster registration and kubeconfig storage, see [Workspaces & Clusters](../../../../docs/workspaces.md).
 
 One entry in `catalog.plugins` drives the sidecar, its RBAC and its config
 file. Plugin `env` string values are rendered with `tpl`, so a literal `{{`

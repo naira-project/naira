@@ -18,6 +18,7 @@ import (
 	"github.com/naira-project/naira/catalog/internal/clusters"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 type cancelAfterRegistrationBody struct {
@@ -44,14 +45,9 @@ func TestRegistrationSurvivesClientDisconnect(t *testing.T) {
 func testRegistrationDisconnect(t *testing.T, when string) {
 	t.Helper()
 	store := clusterregistry.NewMemoryStore()
-	registrations := clusterregistry.NewService(store)
-	caller := clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}
-	workspace, err := registrations.CreateWorkspace(t.Context(), caller, "Private workspace")
-	require.NoError(t, err)
-
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	connectionTests := connectiontest.NewService(registrations, store, func(probeCtx context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
+	registry := newUploadTestRegistry(store, fake.NewClientset(), func(probeCtx context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
 		// Given a probe in progress, the registration is already visible and pending.
 		stored, err := store.GetCluster(probeCtx, cluster.Workspace, cluster.ID)
 		assert.NoError(t, err)
@@ -73,20 +69,16 @@ func testRegistrationDisconnect(t *testing.T, when string) {
 			}},
 		}
 	})
+	caller := clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}
+	workspace, err := registry.Registrations.CreateWorkspace(t.Context(), caller, "Private workspace")
+	require.NoError(t, err)
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{
 		Client: workspaceTokenDecoder{},
 		Issuer: testIssuer,
-	}, &clusters.Registry{
-		Registrations:   registrations,
-		ConnectionTests: connectionTests,
-	})
+	}, registry)
 	require.NoError(t, err)
 	path := "/v1/workspaces/" + workspace.ID + "/registrations"
-	body := strings.NewReader(`{
-		"name":"target",
-		"credentialRef":"approved-reference",
-		"kubernetes":{"apiEndpoint":"https://cluster.example.com"}
-	}`)
+	body := strings.NewReader(uploadBody)
 	req := httptest.NewRequestWithContext(ctx, http.MethodPost, path, body)
 	if when == "after reading the body" {
 		req.Body = io.NopCloser(cancelAfterRegistrationBody{Reader: body, cancel: cancel})
@@ -102,7 +94,7 @@ func testRegistrationDisconnect(t *testing.T, when string) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 	assert.Equal(t, clusterregistry.ValidationReady, created.ValidationStatus)
 	assert.Equal(t, path+"/"+created.ID.String(), rec.Header().Get("Location"))
-	stored, err := registrations.GetCluster(t.Context(), caller, workspace.Workspace, created.ID)
+	stored, err := registry.Registrations.GetCluster(t.Context(), caller, workspace.Workspace, created.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "installation-a", stored.Kubernetes.KubeSystemUID)
 	assert.Equal(t, clusterregistry.ValidationReady, stored.ValidationStatus)

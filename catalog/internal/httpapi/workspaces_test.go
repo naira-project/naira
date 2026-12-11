@@ -18,6 +18,7 @@ import (
 	"github.com/naira-project/naira/catalog/internal/clusters"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 type workspaceTokenDecoder struct{}
@@ -37,7 +38,9 @@ func (workspaceTokenDecoder) DecodeAccessToken(_ context.Context, token, _ strin
 }
 
 func TestWorkspaceRegistrationAPI(t *testing.T) {
-	clusterRegistry := newTestClusterRegistry(t)
+	clusterRegistry := newUploadTestRegistry(clusterregistry.NewMemoryStore(), fake.NewClientset(), func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
+		return clusterregistry.ValidationResult{Checks: []clusterregistry.AccessCheck{{Name: "connection", Code: "TIMEOUT"}}}
+	})
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{
 		Client: workspaceTokenDecoder{},
 		Issuer: testIssuer,
@@ -72,7 +75,7 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 	bobCreated := request("bob", http.MethodPost, collection, `{"name":"Private workspace"}`)
 	require.Equal(t, http.StatusCreated, bobCreated.Code)
 	assert.NotEqual(t, base, bobCreated.Header().Get("Location"))
-	const createBody = `{"name":"cluster-a","credentialRef":"private-reference","kubernetes":{"apiEndpoint":"https://cluster.example.com","context":"production"}}`
+	const createBody = uploadBody
 	// When callers lack a valid identity, none of the management routes let them through.
 	for _, token := range []string{"", "invalid", "wrong-issuer", "missing-subject"} {
 		for _, attempt := range []struct {
@@ -107,8 +110,7 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 	for _, body := range []string{
 		`{`, `null`, `{}`, createBody + ` {}`,
 		`{"name":"cluster-a","credentialRef":"private-reference"}`,
-		`{"name":"cluster-a","credentialRef":"private-reference","kubernetes":null}`,
-		`{"name":"cluster-a","credentialRef":"private-reference","kubernetes":{}}`,
+		`{"name":"cluster-a"}`,
 		`{"name":"` + strings.Repeat("x", 1<<20) + `"}`,
 	} {
 		assert.Equal(t, http.StatusBadRequest, request("alice", http.MethodPost, base+"/registrations", body).Code)
@@ -125,8 +127,8 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 	assert.Equal(t, workspace.ID, registration.WorkspaceID)
 	assert.Equal(t, clusterregistry.ValidationFailed, registration.ValidationStatus)
 	require.NotNil(t, registration.LastValidation)
-	assert.Equal(t, "CREDENTIAL_UNAVAILABLE", registration.LastValidation.Checks[0].Code)
-	assert.NotContains(t, rec.Body.String(), "private-reference")
+	assert.Equal(t, "TIMEOUT", registration.LastValidation.Checks[0].Code)
+	assert.NotContains(t, rec.Body.String(), "private-upload-token")
 	assert.NotContains(t, rec.Body.String(), "credentialRef")
 	assert.NotContains(t, rec.Body.String(), `"kind"`)
 	path := base + "/registrations/" + registration.ID.String()
@@ -172,20 +174,18 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, request("alice", http.MethodGet, base+"/registrations/"+uuid.NewString(), "").Code)
 	assert.Equal(t, http.StatusBadRequest, request("alice", http.MethodGet, base+"/registrations/invalid", "").Code)
 	// When Alice updates the registration, bad input leaves it unchanged and a valid edit keeps its identity.
-	const updateBody = `{"name":"renamed","credentialRef":"replacement-reference","kubernetes":{"apiEndpoint":"https://replacement.example.com"}}`
+	const updateBody = `{"name":"renamed"}`
 	for _, field := range []string{`"kind":"github"`, `"workspaceId":"other"`} {
 		assert.Equal(t, http.StatusBadRequest, request("alice", http.MethodPut, path, strings.TrimSuffix(updateBody, "}")+","+field+"}").Code)
 	}
 	for _, invalidConnection := range []string{
 		`{"name":"renamed","credentialRef":"replacement-reference"}`,
-		`{"name":"renamed","credentialRef":"replacement-reference","kubernetes":null}`,
-		`{"name":"renamed","credentialRef":"replacement-reference","kubernetes":{}}`,
+		`{"name":"renamed","kubernetes":{"context":"other"}}`,
 	} {
 		assert.Equal(t, http.StatusBadRequest, request("alice", http.MethodPut, path, invalidConnection).Code)
 		unchanged, err := clusterRegistry.Registrations.GetCluster(t.Context(), clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}, clusterregistry.Workspace{ID: workspace.ID}, registration.ID)
 		require.NoError(t, err)
 		assert.Equal(t, registration, registrationResponse(unchanged))
-		assert.Equal(t, "private-reference", unchanged.CredentialRef)
 	}
 	rec = request("alice", http.MethodPut, path, updateBody)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
@@ -195,17 +195,16 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 	assert.Equal(t, workspace.ID, stored.Workspace.ID)
 	assert.Equal(t, registration.CreatedAt, stored.CreatedAt)
 	assert.Equal(t, "renamed", stored.Name)
-	assert.Equal(t, "replacement-reference", stored.CredentialRef)
 	rec = request("alice", http.MethodGet, path, "")
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "renamed")
-	assert.NotContains(t, rec.Body.String(), "replacement-reference")
+	assert.NotContains(t, rec.Body.String(), "credentialRef")
 	// When Alice deletes only the registration, she can reuse its name in the same workspace.
 	assert.Equal(t, http.StatusNoContent, request("alice", http.MethodDelete, path, "").Code)
 	assert.Equal(t, http.StatusNotFound, request("alice", http.MethodGet, path, "").Code)
 	assert.Equal(t, http.StatusNotFound, request("alice", http.MethodDelete, path, "").Code)
 	assert.JSONEq(t, `{"registrations":[]}`, request("alice", http.MethodGet, base+"/registrations", "").Body.String())
-	assert.Equal(t, http.StatusCreated, request("alice", http.MethodPost, base+"/registrations", updateBody).Code)
+	assert.Equal(t, http.StatusCreated, request("alice", http.MethodPost, base+"/registrations", strings.Replace(createBody, `"uploaded"`, `"renamed"`, 1)).Code)
 	assert.Equal(t, http.StatusCreated, request("alice", http.MethodPost, base+"/registrations", createBody).Code)
 	// When Alice deletes the workspace itself, the whole scope disappears, but Bob's is untouched.
 	assert.Equal(t, http.StatusUnauthorized, request("", http.MethodDelete, base, "").Code)
@@ -220,7 +219,7 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, request("alice", http.MethodGet, base+"/registrations", "").Code)
 	assert.JSONEq(t, `{"workspaces":[]}`, request("alice", http.MethodGet, collection, "").Body.String())
 	assert.JSONEq(t, `{"workspaces":[`+bobCreated.Body.String()+`]}`, request("bob", http.MethodGet, collection, "").Body.String())
-	assert.Contains(t, request("bob", http.MethodGet, bobBase+"/registrations", "").Body.String(), "cluster-a")
+	assert.Contains(t, request("bob", http.MethodGet, bobBase+"/registrations", "").Body.String(), "uploaded")
 }
 
 func TestRenameRegistrationWithoutUploads(t *testing.T) {
@@ -243,7 +242,7 @@ func TestRenameRegistrationWithoutUploads(t *testing.T) {
 	cluster, err := registrations.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
 		Workspace:     workspace,
 		Name:          "original",
-		CredentialRef: "operator-reference",
+		CredentialRef: "managed-kubeconfig:00000000-0000-0000-0000-000000000001",
 		Kubernetes: clusterregistry.KubernetesConnection{
 			APIEndpoint: "https://cluster.example.com",
 			Context:     "reader",
