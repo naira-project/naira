@@ -75,9 +75,19 @@ func TestAgentCardNodeID(t *testing.T) {
 			wantErr: "user info is not allowed",
 		},
 		{
-			name:    "user info with http is rejected without leaking the password",
+			name:    "user info with http is rejected",
 			rawURL:  "http://user:secret@agents.example.com/.well-known/agent-card.json",
-			wantErr: "invalid Agent Card URL: user info is not allowed",
+			wantErr: "user info is not allowed",
+		},
+		{
+			name:    "user info in an unparsable URL is rejected",
+			rawURL:  "https://user:secret@agents.example.com/%zz",
+			wantErr: "parsing Agent Card URL",
+		},
+		{
+			name:    "token in the query of an http URL is rejected",
+			rawURL:  "http://agents.example.com/.well-known/agent-card.json?api_key=secret",
+			wantErr: "scheme must be https",
 		},
 		{
 			name:    "empty host is rejected",
@@ -94,11 +104,15 @@ func TestAgentCardNodeID(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := AgentCardNodeID(tt.rawURL)
 			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.NotContains(t, err.Error(), "secret", "error must not leak credentials")
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, NodeID{Kind: "agent_card", Path: tt.wantPath}, got)
+			assert.Equal(t, NodeID{
+				Kind: "agent_card",
+				Path: tt.wantPath,
+			}, got)
 		})
 	}
 }

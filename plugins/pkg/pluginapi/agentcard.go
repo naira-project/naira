@@ -23,23 +23,27 @@ import (
 // plugins outside this module cannot import an internal package.
 //
 // The URL must be absolute, use https and carry no user info; anything else is
-// rejected instead of guessed.
+// rejected instead of guessed. Errors never contain the URL, because its user
+// info or query can carry credentials.
 func AgentCardNodeID(rawURL string) (NodeID, error) {
 	cardURL, err := url.Parse(rawURL)
 	if err != nil {
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			// url.Error repeats the whole URL; keep only the cause.
+			err = urlErr.Err
+		}
 		return NodeID{}, fmt.Errorf("parsing Agent Card URL: %w", err)
 	}
-	// Checked first and without the URL in the message, so that a password never
-	// ends up in an error chain.
 	if cardURL.User != nil {
 		return NodeID{}, errors.New("invalid Agent Card URL: user info is not allowed")
 	}
 	if cardURL.Scheme != "https" {
-		return NodeID{}, fmt.Errorf("invalid Agent Card URL %q: scheme must be https", rawURL)
+		return NodeID{}, errors.New("invalid Agent Card URL: scheme must be https")
 	}
 	host := strings.ToLower(cardURL.Hostname())
 	if host == "" {
-		return NodeID{}, fmt.Errorf("invalid Agent Card URL %q: host is empty", rawURL)
+		return NodeID{}, errors.New("invalid Agent Card URL: host is empty")
 	}
 
 	switch port := cardURL.Port(); {
