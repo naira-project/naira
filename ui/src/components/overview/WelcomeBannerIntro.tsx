@@ -16,7 +16,7 @@ export function WelcomeBannerIntro() {
         placeholder="Search assets, projects...."
         aria-label="Search assets and projects"
         startAdornment={<img src={searchIcon} alt="" className="-ml-2.5 max-w-none" />}
-        className="h-9 w-[451px] max-w-full shrink-0 rounded-md border border-alice-blue bg-white py-[5px] pr-2.5 pl-[45px] text-xs leading-6 shadow-none placeholder:text-[rgba(152,166,187,0.75)] md:text-xs"
+        className="h-9 w-[451px] max-w-full shrink-0 rounded-md border border-alice-blue bg-white py-[5px] pr-2.5 pl-[45px] text-xs leading-6 shadow-none focus-visible:border-[#1769E8] focus-visible:bg-white focus-visible:ring-0 placeholder:text-[rgba(152,166,187,0.75)] md:text-xs"
       />
     </div>
   );

@@ -5,7 +5,7 @@ import { WelcomeBannerTagline } from '../components/overview/WelcomeBannerTaglin
 export default function NewOverview() {
   return (
     <div className="p-4">
-      <section className="flex h-[198px] items-center gap-2.5 rounded-[10px] bg-solitude px-2.5 py-1">
+      <section className="flex h-[198px] items-center justify-center gap-2.5 rounded-[10px] bg-solitude py-1 pr-2.5 pl-5">
         <WelcomeBannerIntro />
         <div className="flex min-w-0 flex-1 items-center self-stretch">
           <WelcomeBannerIllustration />
