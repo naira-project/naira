@@ -239,6 +239,20 @@ catalog:
         AWS_SECRET_ACCESS_KEY: {secretKeyRef: {key: BEDROCK_AWS_SECRET_ACCESS_KEY}}
         METRICS_LOOKBACK: "24h"
 
+    openai-api-models:
+      # Off by default: requires a catalog Secret containing LITELLM_API_KEY.
+      enabled: false
+      image: {repository: naira-plugin-openai-api-models, tag: ""}
+      port: 50061
+      schedule: "0 0 * * *"
+      # Note: using the same pathPrefix and BASE_URL as with the litellm plugin
+      # showcases how data from different plugins accessing the same API can be
+      # merged into a single node in the catalog.
+      pathPrefix: litellm
+      env:
+        OPENAI_API_MODELS_BASE_URL: http://litellm.naira-deps.svc.cluster.local:4000
+        OPENAI_API_MODELS_API_KEY: {secretKeyRef: {key: LITELLM_API_KEY}}
+
 ui:
   enabled: true
   replicas: 1
