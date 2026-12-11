@@ -1,3 +1,12 @@
+{{- define "naira.clusterCredentialNamespace" -}}
+{{- $name := printf "%s-cluster-credentials" .Release.Namespace -}}
+{{- if gt (len $name) 63 -}}
+{{- printf "%s-%s-cluster-credentials" (.Release.Namespace | trunc 34 | trimSuffix "-") (.Release.Namespace | sha256sum | trunc 8) -}}
+{{- else -}}
+{{- $name -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "naira.labels" -}}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}

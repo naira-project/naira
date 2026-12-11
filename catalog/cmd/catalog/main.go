@@ -14,6 +14,7 @@ import (
 	"github.com/Nerzal/gocloak/v13"
 	"github.com/naira-project/naira/catalog/internal/auth/keycloak"
 	"github.com/naira-project/naira/catalog/internal/catalog"
+	"github.com/naira-project/naira/catalog/internal/clusters"
 	"github.com/naira-project/naira/catalog/internal/httpapi"
 	"github.com/naira-project/naira/catalog/internal/operations"
 	"github.com/naira-project/naira/catalog/internal/pluginmanager"
@@ -27,6 +28,10 @@ func main() {
 	config, err := loadConfig()
 	if err != nil {
 		logger.Fatalf("invalid configuration: %v", err)
+	}
+	clusterRegistry, err := clusters.New(config.ClusterCredentialSecrets, config.ClusterCredentialNamespace)
+	if err != nil {
+		logger.Fatalf("failed to configure cluster registry: %v", err)
 	}
 
 	registeredPlugins, cleanup, err := pluginmanager.Register(config.Plugins, config.PluginConnectionTimeout, logger)
@@ -50,7 +55,7 @@ func main() {
 		Client: keycloakClient,
 		Realm:  config.KeycloakRealm,
 		Issuer: config.KeycloakIssuer,
-	})
+	}, clusterRegistry)
 	if err != nil {
 		logger.Fatalf("failed to create router: %v", err)
 	}

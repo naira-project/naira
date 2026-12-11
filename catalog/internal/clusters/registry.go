@@ -1,0 +1,119 @@
+// Package clusters configures cluster registrations and connection testing.
+package clusters
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+
+	"github.com/google/uuid"
+	"github.com/naira-project/naira/catalog/internal/clusterregistry"
+	"github.com/naira-project/naira/catalog/internal/clusterregistry/connectiontest"
+	"github.com/naira-project/naira/plugins/pkg/kubeaccess"
+	corev1 "k8s.io/client-go/kubernetes/typed/core/v1"
+)
+
+// Registry groups cluster management and connection tests sharing one store.
+// Both services must be non-nil and use the same backing store.
+type Registry struct {
+	Registrations   *clusterregistry.Service
+	ConnectionTests *connectiontest.Service
+	Uploads         *UploadService
+}
+
+// DeleteCluster removes the registration and attempts to clean up its uploaded kubeconfig.
+func (r *Registry) DeleteCluster(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID) error {
+	deleted, err := r.Registrations.DeleteCluster(ctx, caller, workspace, id)
+	if err != nil {
+		return fmt.Errorf("delete registration: %w", err)
+	}
+	if r.Uploads != nil {
+		r.Uploads.cleanupManagedCredentials(ctx, deleted)
+	}
+	return nil
+}
+
+// DeleteWorkspace removes an owned workspace and all its cluster registrations.
+// Uploaded credentials are cleaned up on a best-effort basis.
+func (r *Registry) DeleteWorkspace(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace) error {
+	// Use the committed deletion, not an earlier snapshot that might miss concurrent uploads.
+	deleted, err := r.Registrations.DeleteWorkspace(ctx, caller, workspace)
+	if err != nil {
+		return fmt.Errorf("delete workspace: %w", err)
+	}
+	if r.Uploads != nil {
+		r.Uploads.cleanupManagedCredentials(ctx, deleted...)
+	}
+	return nil
+}
+
+// New creates an in-memory registry with workspace-scoped credential allowlists.
+// Nonempty allowlists or an upload namespace require in-cluster configuration.
+// An empty upload namespace disables uploads; otherwise it must be dedicated to Naira-managed credentials.
+// Restarts lose registrations, not the uploaded Secrets stored in Kubernetes.
+func New(credentialSecrets map[string][]string, uploadNamespace string) (*Registry, error) {
+	needsSecretClient := uploadNamespace != ""
+	for _, references := range credentialSecrets {
+		if len(references) > 0 {
+			needsSecretClient = true
+			break
+		}
+	}
+	var nairaSecrets corev1.SecretsGetter
+	if needsSecretClient {
+		var err error
+		nairaSecrets, err = newNairaSecretClient()
+		if err != nil {
+			return nil, fmt.Errorf("create Naira's Secret client: %w", err)
+		}
+	}
+	registry, err := newRegistry(credentialSecrets, nairaSecrets, uploadNamespace)
+	if err != nil {
+		return nil, fmt.Errorf("initialize cluster services: %w", err)
+	}
+	return registry, nil
+}
+
+func newRegistry(credentialSecrets map[string][]string, nairaSecrets corev1.SecretsGetter, uploadNamespace string) (*Registry, error) {
+	registry, err := registryWithStore(clusterregistry.NewMemoryStore(), credentialSecrets, nairaSecrets, uploadNamespace)
+	if err != nil {
+		return nil, fmt.Errorf("configure in-memory registry: %w", err)
+	}
+	return registry, nil
+}
+
+func registryWithStore(store clusterregistry.Store, credentialSecrets map[string][]string, nairaSecrets corev1.SecretsGetter, uploadNamespace string) (*Registry, error) {
+	kubeconfigs, err := connectiontest.NewSecretKubeconfigSource(nairaSecrets, credentialSecrets)
+	if err != nil {
+		return nil, fmt.Errorf("configure cluster credentials: %w", err)
+	}
+	registrations := clusterregistry.NewService(store)
+	tester := connectiontest.NewKubernetesTester(kubeconfigs.LoadKubeconfig)
+	probe := tester.ProbeConnection
+	var uploads *UploadService
+	if uploadNamespace != "" {
+		if nairaSecrets == nil {
+			return nil, fmt.Errorf("initialize uploaded credentials: %w", connectiontest.ErrManagedUnavailable)
+		}
+		managed := connectiontest.NewManagedKubeconfigStore(nairaSecrets.Secrets(uploadNamespace))
+		policy := kubeaccess.TargetPolicy{BlockedEndpoints: []string{"https://kubernetes.default.svc"}}
+		if host := os.Getenv("KUBERNETES_SERVICE_HOST"); host != "" {
+			policy.BlockedEndpoints = append(policy.BlockedEndpoints, "https://"+net.JoinHostPort(host, "443"))
+		}
+		managedTester := connectiontest.NewKubernetesTester(managed.LoadKubeconfig, policy)
+		uploads = NewUploadService(registrations, store, managed, managedTester.ProbeConnection)
+		// Operator-approved targets are trusted; uploads require extra network restrictions.
+		probe = func(ctx context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
+			if connectiontest.IsManagedReference(cluster.CredentialRef) {
+				return managedTester.ProbeConnection(ctx, cluster)
+			}
+			return tester.ProbeConnection(ctx, cluster)
+		}
+	}
+	return &Registry{
+		Registrations:   registrations,
+		ConnectionTests: connectiontest.NewService(registrations, store, probe),
+		Uploads:         uploads,
+	}, nil
+}

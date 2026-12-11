@@ -10,13 +10,18 @@ import (
 
 	"github.com/naira-project/naira/catalog/internal/auth/keycloak"
 	"github.com/naira-project/naira/catalog/internal/catalog"
+	"github.com/naira-project/naira/catalog/internal/clusters"
 	"github.com/naira-project/naira/catalog/internal/pluginrun"
 )
 
-// NewRouter wires up the catalog HTTP API.
-// catalogReader serves read-only graph queries (nodes/relations);
-// runner drives and reports on asynchronous plugin runs (plugins/operations).
-func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plugins catalog.PluginConfigsByName, logger *log.Logger, kc keycloak.Config) (http.Handler, error) {
+// NewRouter constructs the Catalog HTTP API with authenticated routes for
+// read-only graph queries (nodes and relations), starting and tracking
+// asynchronous plugin runs, and managing clusters and their cluster registrations.
+func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plugins catalog.PluginConfigsByName, logger *log.Logger, kc keycloak.Config, clusterRegistry *clusters.Registry) (http.Handler, error) {
+	if clusterRegistry == nil || clusterRegistry.Registrations == nil || clusterRegistry.ConnectionTests == nil {
+		return nil, fmt.Errorf("cluster registry with registration and connection test services is required")
+	}
+
 	authMiddleware, err := keycloak.NewAuthMiddleware(kc)
 	if err != nil {
 		return nil, fmt.Errorf("creating auth middleware: %w", err)
@@ -39,6 +44,8 @@ func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plug
 		r.Get("/auth/verify", func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
 		})
+
+		registerWorkspaceRoutes(r, clusterRegistry, logger)
 
 		r.Get("/plugins", newListPluginsHandler(plugins, logger))
 		r.Get("/plugins/{plugin}", newGetPluginHandler(plugins))
