@@ -4,7 +4,16 @@
 @import '@fontsource/inter/800.css';
 
 :root {
+  --sapToolHeader_Border_Radius: 0;
   --luigi__left-sidenav--width: clamp(220px, 18vw, 320px);
+  --naira-nav-row-height: 44px;
+  --naira-nav-divider-width: 1px;
+}
+
+/* Luigi's layout is absolutely positioned without offsets, so the browser's
+   default body margin would shift it away from the window edges. */
+body {
+  margin: 0;
 }
 
 /* Leave the collapsed (snapped) sidebar to Luigi's own sizing. */
@@ -17,10 +26,26 @@
   display: none;
 }
 
-/*Doubled class beats Luigi's .fd-shellbar and responsive-padding rules. */
+/* Header and sidebar are flush with the window and each other: drop the
+   tool layout's outer padding and the row gap below the header. The column
+   gap between sidebar and content stays. */
+.btp-layout .fd-tool-layout.fd-tool-layout {
+  padding: 0;
+  row-gap: 0;
+}
+
+/* Doubled classes (here and on .fd-shellbar) raise specificity to beat
+   Luigi's own rules without !important.
+   Only the content keeps the 10px gap under the header. */
+.fd-tool-layout .lui-main-content .iframeContainer.iframeContainer {
+  top: 10px;
+}
+
 .fd-shellbar.fd-shellbar {
   padding: 4px 20px;
-  border-radius: 8px 8px 0 0;
+  border-radius: 0;
+  box-shadow: none;
+  border-bottom: 1px solid #f5f7fa;
 }
 
 /* Sign-in / profile icon in the top bar. */
@@ -64,26 +89,42 @@
   }
 }
 
+/* The fold toggle at the bottom of the sidebar replaces the burger menu. */
+.fd-shellbar .lui-burger {
+  display: none;
+}
+
 .fd-navigation__container--top {
   padding-inline: 0;
 }
 
+.fd-navigation:not(.fd-navigation--snapped) .fd-navigation__container--top {
+  padding-top: 10px;
+}
+
 .fd-navigation__list {
-  --fdNavigation_Item_Spacing: 10px;
+  /* Figma rows (10px padding + 24px line) are stacked without gaps. */
+  --fdNavigation_Item_Spacing: 0;
   /* Fundamental Styles clamps the icon box (min/max width and height) to this. */
   --fdNavigation_Link_Icon_Size: 24px;
 }
 
-/* Items inside a group sit flush. */
-.fd-navigation__list .fd-navigation__list {
+/* A list item is a flex column gapped by the inherited spacing. */
+.fd-navigation__list > .fd-navigation__list-item {
   --fdNavigation_Item_Spacing: 0;
+}
+
+/* Luigi ends the list with a spacer. Keep a minimum gap above the fold
+   footer even when the sidebar is taller than the window and scrolls. */
+.fd-navigation__list > .lui-spacer {
+  min-height: 48px;
 }
 
 .fd-navigation:not(.fd-navigation--snapped)
   .fd-navigation__list-item.lui-nav-entry:has(
     .fd-navigation__link[data-testid='coming-soon_morecomingsoon']
   ) {
-  margin-top: 10px;
+  margin-top: 0;
 }
 
 /* Collapsed: groups are hidden, so drop the 10px separator they leave behind
@@ -105,7 +146,7 @@
 
   .fd-navigation__container--top
     > .fd-navigation__list
-    > .lui-nav-entry:nth-child(2) {
+    > .lui-nav-entry:has(.fd-navigation__link[data-testid='plugins_plugins']) {
     border-top: 0;
   }
 }
@@ -115,11 +156,19 @@
 .fd-navigation__item--group {
   display: flex;
   width: 100%;
-  /* Figma exports 151.167px right padding; it is the frame's fill width. */
-  padding: 13px 10px 13px 20.833px;
+  box-sizing: border-box;
+  height: calc(var(--naira-nav-row-height) + var(--naira-nav-divider-width));
+  min-height: 0;
+  flex-shrink: 0;
+  padding: 10px 10px 10px 20px;
   align-items: center;
 
   .fd-navigation__link {
+    /* Fundamental's link min-height (line height token) would inflate the
+       title; the row is 10px padding + one 24px line. */
+    height: 24px;
+    min-height: 0;
+    padding-block: 0;
     padding-inline: 0;
     pointer-events: none;
     cursor: default;
@@ -143,15 +192,17 @@
 .fd-navigation__item--group,
 .fd-navigation__container--top
   > .fd-navigation__list
-  > .lui-nav-entry:nth-child(2) {
-  border-top: 1px solid rgba(195, 191, 191, 0.22);
+  > .lui-nav-entry:has(.fd-navigation__link[data-testid='plugins_plugins']) {
+  border-top: var(--naira-nav-divider-width) solid rgba(195, 191, 191, 0.22);
 }
 
 .fd-navigation__list-item.lui-nav-entry {
   display: flex;
   flex-direction: row;
   width: 100%;
-  height: 36px;
+  height: var(--naira-nav-row-height);
+  /* The list is height: 100% and would squeeze rows when the sidebar is short. */
+  flex-shrink: 0;
   padding: 0;
   align-items: center;
   gap: 10px;
@@ -258,7 +309,19 @@
   outline: none;
 }
 
-/* Collapsed sidebar: icons only, centered. */
+/* Plugins carries the divider above it, so it adds the border to the row. */
+.fd-navigation:not(.fd-navigation--snapped)
+  .fd-navigation__container--top
+  > .fd-navigation__list
+  > .lui-nav-entry:has(.fd-navigation__link[data-testid='plugins_plugins']) {
+  height: calc(var(--naira-nav-row-height) + var(--naira-nav-divider-width));
+}
+
+/* Collapsed sidebar: icons only, centered, compact rows. */
+.fd-navigation--snapped .fd-navigation__list-item.lui-nav-entry {
+  height: 36px;
+}
+
 .fd-navigation--snapped .fd-navigation__list-item.lui-nav-entry .fd-navigation__link {
   padding-inline: 0;
   justify-content: center;
@@ -293,8 +356,52 @@
   }
 }
 
+/* Luigi's btp layout renders no footer, so the fold toggle is a shell-owned
+   footer below the navigation. Its icon points left to fold and is flipped
+   when collapsed. */
+/* Luigi's container scrolls, so a sticky footer stays at its bottom edge. */
+.naira-fold-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: block;
+  box-sizing: border-box;
+  flex: none;
+  width: 100%;
+  height: 51px;
+  background: #fff;
+  border-top: 1px solid var(--Inactive-Gray, #f5f7fa);
+  border-right: 1px solid var(--Inactive-Gray, #f5f7fa);
+}
+
+.naira-fold-toggle {
+  position: absolute;
+  top: 13.5px;
+  right: 10px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: url('/assets/icons/fold.svg') center / contain no-repeat;
+  cursor: pointer;
+}
+
+.naira-fold-toggle:hover,
+.naira-fold-toggle:focus-visible {
+  background-image: url('/assets/icons/fold-hover.svg');
+}
+
+body.semiCollapsed .naira-fold-toggle {
+  right: calc(50% - 12px);
+  transform: scaleX(-1);
+}
+
+/* Luigi's own min-width (16rem) is wider than the sidebar container and would
+   paint the nav over the content, so the nav is tied to its container. */
 .fd-navigation.fd-navigation--vertical:not(.fd-navigation--snapped) {
-  width: var(--luigi__left-sidenav--width);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   background: #fff;
   box-shadow: var(--sds-size-depth-0, 0) var(--sds-size-depth-025, 2px)
     var(--sds-size-depth-100, 8px) var(--sds-size-depth-0, 0)
