@@ -7,131 +7,207 @@ import {
   MIN_GROUP_SIZE,
 } from './catalogGraphGroups';
 
-function node(name: string, kind = 'model', depth = 1, isRoot = false): CatalogGraphNode {
+// ---------------------------------------------------------------------------
+// Test helpers
+// ---------------------------------------------------------------------------
+
+const BIG_GROUP = MIN_GROUP_SIZE + 1; // comfortably above the threshold
+const TOO_SMALL = MIN_GROUP_SIZE - 1; // one short of forming a group
+
+function makeNode(
+  name: string,
+  { kind = 'model', depth = 1, isRoot = false } = {},
+): CatalogGraphNode {
   return { id: name, name, kind, path: name, label: name, depth, isRoot };
 }
 
-function edge(from: string, to: string, kind = 'uses'): CatalogGraphEdge {
-  return { id: `outgoing:${from}>${to}`, kind, fromNode: from, toNode: to, direction: 'outgoing' };
+function makeEdge(
+  from: string,
+  to: string,
+  { kind = 'uses', direction = 'outgoing' as 'outgoing' | 'incoming', id = '' } = {},
+): CatalogGraphEdge {
+  return {
+    id: id || `${direction}:${from}>${to}`,
+    kind,
+    fromNode: from,
+    toNode: to,
+    direction,
+  };
 }
 
-function connectedNodes(parent: string, prefix: string, count: number, kind = 'model', depth = 1) {
-  const members = Array.from({ length: count }, (_, i) => node(`${prefix}${i}`, kind, depth));
-  return { members, edges: members.map((member) => edge(parent, member.name)) };
+/**
+ * Creates `count` nodes named `<prefix>0`, `<prefix>1`, ... that are all
+ * connected to `parent` by an outgoing "uses" edge.
+ */
+function childrenOf(
+  parent: string,
+  prefix: string,
+  count: number,
+  { kind = 'model', depth = 1 } = {},
+) {
+  const nodes = Array.from({ length: count }, (_, i) => makeNode(`${prefix}${i}`, { kind, depth }));
+  const edges = nodes.map((child) => makeEdge(parent, child.name));
+  return { nodes, edges };
 }
 
-const root = node('root', 'service', 0, true);
+const root = makeNode('root', { kind: 'service', depth: 0, isRoot: true });
+
+// ---------------------------------------------------------------------------
+// buildGraphGroups
+// ---------------------------------------------------------------------------
 
 describe('buildGraphGroups', () => {
-  it('groups at least MIN_GROUP_SIZE connected nodes', () => {
-    const { members, edges } = connectedNodes('root', 'm', MIN_GROUP_SIZE);
-    const groups = buildGraphGroups([root, ...members], edges);
+  it('creates a group when enough nodes share the same parent, relation and kind', () => {
+    const models = childrenOf('root', 'model', MIN_GROUP_SIZE);
+
+    const groups = buildGraphGroups([root, ...models.nodes], models.edges);
 
     expect(groups).toHaveLength(1);
-    expect(groups[0]).toMatchObject({ kind: 'uses', memberKind: 'model', depth: 1 });
+    expect(groups[0].kind).toBe('uses');
+    expect(groups[0].memberKind).toBe('model');
+    expect(groups[0].depth).toBe(1);
     expect(groups[0].members).toHaveLength(MIN_GROUP_SIZE);
   });
 
-  it('leaves smaller groups unchanged', () => {
-    const { members, edges } = connectedNodes('root', 'm', MIN_GROUP_SIZE - 1);
-    expect(buildGraphGroups([root, ...members], edges)).toEqual([]);
+  it('does not create a group when there are too few nodes', () => {
+    const models = childrenOf('root', 'model', TOO_SMALL);
+
+    const groups = buildGraphGroups([root, ...models.nodes], models.edges);
+
+    expect(groups).toEqual([]);
   });
 
-  it('never puts a node into two groups; the bigger group wins', () => {
-    const big = connectedNodes('root', 'm', 6);
-    const other = node('other', 'service');
-    const overlapping = big.members
-      .slice(0, MIN_GROUP_SIZE)
-      .map((member) => edge('other', member.name, 'owns'));
+  it('does not count the same node twice when two parallel edges lead to it', () => {
+    // TOO_SMALL distinct nodes + a duplicate edge to one of them
+    // must still be below the threshold.
+    const models = childrenOf('root', 'model', TOO_SMALL);
+    const duplicateEdge = makeEdge('root', 'model0', { id: 'duplicate' });
 
-    const groups = buildGraphGroups([root, other, ...big.members], [...big.edges, ...overlapping]);
+    const groups = buildGraphGroups([root, ...models.nodes], [...models.edges, duplicateEdge]);
+
+    expect(groups).toEqual([]);
+  });
+
+  it('puts a node in only one group, and the bigger group wins', () => {
+    // root --uses--> 6 models
+    // other --owns--> the first 5 of those same models
+    const other = makeNode('other', { kind: 'service' });
+    const models = childrenOf('root', 'model', BIG_GROUP);
+    const ownedByOther = models.nodes
+      .slice(0, MIN_GROUP_SIZE)
+      .map((model) => makeEdge('other', model.name, { kind: 'owns' }));
+
+    const groups = buildGraphGroups(
+      [root, other, ...models.nodes],
+      [...models.edges, ...ownedByOther],
+    );
 
     expect(groups.map((group) => group.kind)).toEqual(['uses']);
+    expect(groups[0].members).toHaveLength(BIG_GROUP);
   });
 
-  it('counts a member once when parallel relations point at it', () => {
-    const { members, edges } = connectedNodes('root', 'm', MIN_GROUP_SIZE - 1);
-    const parallel = { ...edge('root', 'm0'), id: 'outgoing:parallel' };
-    expect(buildGraphGroups([root, ...members], [...edges, parallel])).toEqual([]);
-  });
-
-  it('groups incoming relations in the members’ own column', () => {
-    const members = Array.from({ length: MIN_GROUP_SIZE }, (_, i) =>
-      node(`c${i}`, 'application', -1),
+  it('groups incoming relations in the same column as the members', () => {
+    // 5 applications (depth -1) --uses--> root
+    const applications = Array.from({ length: MIN_GROUP_SIZE }, (_, i) =>
+      makeNode(`app${i}`, { kind: 'application', depth: -1 }),
     );
-    const edges = members.map((member) => ({
-      ...edge(member.name, 'root'),
-      id: `incoming:${member.name}`,
-      direction: 'incoming' as const,
-    }));
+    const incomingEdges = applications.map((app) =>
+      makeEdge(app.name, 'root', { direction: 'incoming' }),
+    );
 
-    const [group] = buildGraphGroups([root, ...members], edges);
-    expect(group).toMatchObject({ memberKind: 'application', depth: -1 });
+    const [group] = buildGraphGroups([root, ...applications], incomingEdges);
+
+    expect(group.memberKind).toBe('application');
+    expect(group.depth).toBe(-1);
     expect(group.members).toHaveLength(MIN_GROUP_SIZE);
   });
 });
 
+// ---------------------------------------------------------------------------
+// hiddenMembers
+// ---------------------------------------------------------------------------
+
 describe('hiddenMembers', () => {
-  const { members, edges } = connectedNodes('root', 'm', 6);
-  const groups = buildGraphGroups([root, ...members], edges);
+  const models = childrenOf('root', 'model', BIG_GROUP);
+  const groups = buildGraphGroups([root, ...models.nodes], models.edges);
+  const groupId = groups[0].id;
 
-  it('maps members of collapsed groups to their group id', () => {
-    const hidden = hiddenMembers(groups, new Set());
+  it('hides every member of a collapsed group, pointing to the group id', () => {
+    const collapsed = new Set<string>();
 
-    expect(hidden.size).toBe(6);
-    expect(hidden.get('m0')).toBe(groups[0].id);
+    const hidden = hiddenMembers(groups, collapsed);
+
+    expect(hidden.size).toBe(BIG_GROUP);
+    expect(hidden.get('model0')).toBe(groupId);
   });
 
-  it('hides nothing once the group is expanded', () => {
-    expect(hiddenMembers(groups, new Set([groups[0].id])).size).toBe(0);
+  it('hides nothing when the group is expanded', () => {
+    const expanded = new Set([groupId]);
+
+    const hidden = hiddenMembers(groups, expanded);
+
+    expect(hidden.size).toBe(0);
   });
 });
 
+// ---------------------------------------------------------------------------
+// buildDisplayEdges
+// ---------------------------------------------------------------------------
+
 describe('buildDisplayEdges', () => {
-  const { members, edges } = connectedNodes('root', 'm', 6);
-  const groups = buildGraphGroups([root, ...members], edges);
+  const models = childrenOf('root', 'model', BIG_GROUP);
+  const groups = buildGraphGroups([root, ...models.nodes], models.edges);
+  const groupId = groups[0].id;
 
-  it('collapses a group into one counted edge', () => {
-    const display = buildDisplayEdges(edges, groups, new Set());
+  it('replaces all edges to a collapsed group with one edge carrying a count', () => {
+    const edges = buildDisplayEdges(models.edges, groups, new Set());
 
-    expect(display).toHaveLength(1);
-    expect(display[0]).toMatchObject({
+    expect(edges).toHaveLength(1);
+    expect(edges[0]).toMatchObject({
       fromNode: 'root',
-      toNode: groups[0].id,
+      toNode: groupId,
       kind: 'uses',
-      count: 6,
+      count: BIG_GROUP,
     });
   });
 
-  it('shows every edge once the group is expanded', () => {
-    const display = buildDisplayEdges(edges, groups, new Set([groups[0].id]));
+  it('keeps every edge separate when the group is expanded', () => {
+    const edges = buildDisplayEdges(models.edges, groups, new Set([groupId]));
 
-    expect(display).toHaveLength(6);
-    expect(display.every((item) => item.count === 1)).toBe(true);
+    expect(edges).toHaveLength(BIG_GROUP);
+    expect(edges.every((edge) => edge.count === 1)).toBe(true);
   });
 
-  it('merges parallel relations even when nothing is grouped', () => {
-    const parallel = { ...edge('root', 'x'), id: 'outgoing:parallel' };
-    const display = buildDisplayEdges([edge('root', 'x'), parallel], [], new Set());
+  it('merges parallel edges even when there are no groups at all', () => {
+    const original = makeEdge('root', 'x');
+    const parallel = makeEdge('root', 'x', { id: 'parallel' });
 
-    expect(display).toEqual([
-      expect.objectContaining({ fromNode: 'root', toNode: 'x', kind: 'uses', count: 2 }),
-    ]);
+    const edges = buildDisplayEdges([original, parallel], [], new Set());
+
+    expect(edges).toHaveLength(1);
+    expect(edges[0]).toMatchObject({ fromNode: 'root', toNode: 'x', kind: 'uses', count: 2 });
   });
 
-  it('attaches a nested group to the group that hides its anchor', () => {
-    const parents = connectedNodes('root', 'a', 5);
-    const children = connectedNodes('a0', 'b', 5, 'dataset', 2);
-    const allEdges = [...parents.edges, ...children.edges];
+  it('connects a nested group to the group that hides its parent node', () => {
+    // root --> model0..model4 (group A)
+    //           model0 --> dataset0..dataset4 (group B)
+    // model0 is hidden inside group A, so group B must hang off group A.
+    const modelsLevel = childrenOf('root', 'model', MIN_GROUP_SIZE);
+    const datasetsLevel = childrenOf('model0', 'dataset', MIN_GROUP_SIZE, {
+      kind: 'dataset',
+      depth: 2,
+    });
+    const allEdges = [...modelsLevel.edges, ...datasetsLevel.edges];
     const nestedGroups = buildGraphGroups(
-      [root, ...parents.members, ...children.members],
+      [root, ...modelsLevel.nodes, ...datasetsLevel.nodes],
       allEdges,
     );
-    const parentGroup = nestedGroups.find((group) => group.memberKind === 'model');
-    const childGroup = nestedGroups.find((group) => group.memberKind === 'dataset');
+    const modelGroup = nestedGroups.find((group) => group.memberKind === 'model');
+    const datasetGroup = nestedGroups.find((group) => group.memberKind === 'dataset');
 
-    const display = buildDisplayEdges(allEdges, nestedGroups, new Set());
+    const edges = buildDisplayEdges(allEdges, nestedGroups, new Set());
 
-    expect(display.find((item) => item.toNode === childGroup?.id)?.fromNode).toBe(parentGroup?.id);
+    const edgeIntoDatasets = edges.find((edge) => edge.toNode === datasetGroup?.id);
+    expect(edgeIntoDatasets?.fromNode).toBe(modelGroup?.id);
   });
 });
