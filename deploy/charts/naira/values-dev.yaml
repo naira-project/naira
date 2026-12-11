@@ -92,10 +92,10 @@ catalog:
             schema_version: 1
             projects:
               - id: naira-demo
-                host: http://langfuse-web.naira-deps.svc.cluster.local:3000
+                api_base_url: http://langfuse-web.naira-deps.svc.cluster.local:3000
                 # The Tiltfile forwards langfuse-web to 3003; a browser cannot
                 # reach the in-cluster address the plugin calls.
-                ui_host: http://localhost:3003
+                ui_base_url: http://localhost:3003
                 project_id: naira-demo
                 public_key: pk-lf-naira-dev
                 secret_key: sk-lf-naira-dev
@@ -103,12 +103,10 @@ catalog:
                 score_name: user_feedback
                 observes:
                   - kind: deployment
-                    namespace: naira-deps
-                    name: triage-agent
+                    path: "{cluster_id}/naira-deps/triage-agent"
                     trace_name: triage-agent
                   - kind: deployment
-                    namespace: naira-deps
-                    name: escalation-agent
+                    path: "{cluster_id}/naira-deps/escalation-agent"
                     trace_name: escalation-agent
     bedrock:
       enabled: false

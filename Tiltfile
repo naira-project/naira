@@ -124,7 +124,7 @@ for tag, svc, ports in [
     ('vllm', 'vllm', '8000:8000'),
     ('openmetadata', 'openmetadata', '8585:8585'),
     # 3003, not 3000: the portal has that one. Equals the langfuse plugin's
-    # ui_host in values-dev.yaml.
+    # ui_base_url in values-dev.yaml.
     ('langfuse', 'langfuse-web', '3003:3000'),
     ('monitoring', 'test-dependencies-grafana', '3002:80'),
     ('monitoring', 'test-dependencies-kube-pro-prometheus', '9090:9090'),
