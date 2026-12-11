@@ -1,3 +1,8 @@
+## Issue
+
+<!-- Required: "Closes #123" or "Refs owner/repo#123". No issue? Add the `no-issue` label. -->
+Closes #
+
 ## Description
 
 <!-- What does this PR do? Why is it needed? What was changed regarding infrastructure? Please link the related Issues. -->
