@@ -12,15 +12,13 @@ import (
 )
 
 var ErrUnavailable = errors.New("connection validation is not configured")
-var ErrRotationRejected = errors.New("replacement connection did not pass validation")
 
 // RotationError describes a rejected candidate without changing the saved report.
 type RotationError struct {
 	Report clusterregistry.ValidationResult
 }
 
-func (e *RotationError) Error() string { return ErrRotationRejected.Error() }
-func (e *RotationError) Unwrap() error { return ErrRotationRejected }
+func (e *RotationError) Error() string { return "replacement connection did not pass validation" }
 
 const connectionTestTimeout = 30 * time.Second
 

@@ -13,6 +13,8 @@ import (
 	"github.com/naira-project/naira/plugins/pkg/kubeaccess"
 )
 
+const credentialCleanupTimeout = 8 * time.Second
+
 // UploadService stores uploaded kubeconfigs separately from cluster metadata.
 type UploadService struct {
 	registrations *clusterregistry.Service
@@ -31,8 +33,8 @@ func NewUploadService(registrations *clusterregistry.Service, store clusterregis
 	}
 }
 
-// CreateClusterWithKubeconfig validates offline, stores credentials and creates a pending registration.
-func (s *UploadService) CreateClusterWithKubeconfig(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, name string, data []byte, contextName string) (clusterregistry.Cluster, error) {
+// CreateCluster validates the kubeconfig offline, stores it and creates a pending registration.
+func (s *UploadService) CreateCluster(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, name string, data []byte, contextName string) (clusterregistry.Cluster, error) {
 	if err := s.registrations.CheckWorkspaceAccess(ctx, caller, workspace); err != nil {
 		return clusterregistry.Cluster{}, fmt.Errorf("authorize credential upload: %w", err)
 	}
@@ -69,7 +71,7 @@ func (s *UploadService) CreateClusterWithKubeconfig(ctx context.Context, caller 
 
 func (s *UploadService) rollbackKubeconfig(ctx context.Context, workspace clusterregistry.Workspace, reference string, cause error) error {
 	// Client disconnects must not cancel cleanup of credentials already written.
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), credentialCleanupTimeout)
 	defer cancel()
 	if err := s.kubeconfigs.DeleteKubeconfig(cleanupCtx, workspace, reference); err != nil {
 		return fmt.Errorf("save registration and clean credentials: %w", errors.Join(cause, err))
@@ -124,7 +126,7 @@ func (s *UploadService) ReplaceKubeconfig(ctx context.Context, caller clusterreg
 func (s *UploadService) cleanupManagedCredentials(ctx context.Context, clusters ...clusterregistry.Cluster) {
 	// Each retired reference is unique and cannot become active again.
 	// Bound the whole batch independently of the request that committed the deletion.
-	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), credentialCleanupTimeout)
 	defer cancel()
 	for _, cluster := range clusters {
 		if err := s.kubeconfigs.DeleteKubeconfig(cleanupCtx, cluster.Workspace, cluster.CredentialRef); err != nil {

@@ -16,7 +16,7 @@ import (
 
 const managedPrefix = "managed-kubeconfig:"
 
-var ErrManagedUnavailable = errors.New("managed kubeconfig storage is not configured")
+var ErrKubeconfigStoreUnavailable = errors.New("managed kubeconfig storage is not configured")
 var errCredentialUnavailable = errors.New("credential is unavailable")
 
 // ManagedKubeconfigStore stores uploaded credentials in a dedicated namespace.
@@ -32,7 +32,7 @@ func NewManagedKubeconfigStore(nairaSecrets typedcorev1.SecretInterface) *Manage
 // CreateKubeconfig writes an immutable Secret with a generated name. It never overwrites existing credentials.
 func (s *ManagedKubeconfigStore) CreateKubeconfig(ctx context.Context, workspace clusterregistry.Workspace, clusterID uuid.UUID, data []byte) (string, error) {
 	if s == nil || s.nairaSecrets == nil {
-		return "", fmt.Errorf("initialize credential storage: %w", ErrManagedUnavailable)
+		return "", fmt.Errorf("initialize credential storage: %w", ErrKubeconfigStoreUnavailable)
 	}
 	if err := workspace.Validate(); err != nil {
 		return "", fmt.Errorf("validate credential workspace: %w", err)
@@ -84,7 +84,7 @@ func (s *ManagedKubeconfigStore) LoadKubeconfig(ctx context.Context, workspace c
 
 func (s *ManagedKubeconfigStore) getManagedSecret(ctx context.Context, workspace clusterregistry.Workspace, reference string) (*corev1.Secret, error) {
 	if s == nil || s.nairaSecrets == nil {
-		return nil, fmt.Errorf("initialize credential storage: %w", ErrManagedUnavailable)
+		return nil, fmt.Errorf("initialize credential storage: %w", ErrKubeconfigStoreUnavailable)
 	}
 	if err := workspace.Validate(); err != nil {
 		return nil, fmt.Errorf("validate credential workspace: %w", err)

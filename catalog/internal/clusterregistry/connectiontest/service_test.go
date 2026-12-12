@@ -55,7 +55,7 @@ func validationFixture(t *testing.T, probe ProbeFunc) (*clusterregistry.MemorySt
 	cluster, err := registry.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
 		Name:          "production",
 		Workspace:     workspace.Workspace,
-		CredentialRef: "approved-reference",
+		CredentialRef: "credential-a",
 		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
 	})
 	require.NoError(t, err)
@@ -63,13 +63,7 @@ func validationFixture(t *testing.T, probe ProbeFunc) (*clusterregistry.MemorySt
 }
 
 func TestConnectionResultsAndContinuity(t *testing.T) {
-	// Relevant stored state across successive tests of the same registration:
-	//   Probe outcome          ValidationStatus  Kubernetes.KubeSystemUID  LastValidation.KubeSystemUID
-	//   installation-a / OK    READY             installation-a            installation-a
-	//   credential unavailable FAILED            installation-a            ""
-	//   installation-b / OK    FAILED            installation-a            installation-b
-	// The third report also contains checks[{Name: "continuity", Code: "CLUSTER_CHANGED"}].
-	// Replacing the credential then clears LastValidation, but keeps the trusted installation-a UID.
+	// Given a registration with no trusted installation UID yet.
 	report := clusterregistry.ValidationResult{
 		KubeSystemUID: "installation-a",
 		Checks: []clusterregistry.AccessCheck{{
@@ -79,6 +73,7 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 		}},
 	}
 	store, service, caller, cluster := validationFixture(t, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult { return report })
+
 	// When the first probe succeeds, its observed UID becomes the trusted identity.
 	result, err := service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
@@ -90,6 +85,7 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	assert.Equal(t, "installation-a", got.Kubernetes.KubeSystemUID)
 	assert.Equal(t, result, *got.LastValidation)
 	assert.Equal(t, result.CheckedAt, *got.LastValidationAt)
+
 	// Then mutating either returned copy leaves the persisted report intact.
 	result.Checks[0].Message = "mutated outside store"
 	got.LastValidation.Checks[0].Message = "mutated read"
@@ -98,6 +94,7 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	assert.Empty(t, list[0].LastValidation.Checks[0].Message)
 	list[0].LastValidation.Checks[0].Message = "mutated list"
 
+	// When credentials become unavailable, the failure must not erase the trusted UID.
 	report.Checks = []clusterregistry.AccessCheck{{
 		Name:    "credential",
 		Code:    "CREDENTIAL_UNAVAILABLE",
@@ -112,7 +109,7 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	assert.Equal(t, "installation-a", got.Kubernetes.KubeSystemUID)
 	assert.Equal(t, clusterregistry.ValidationFailed, got.ValidationStatus)
 
-	// When a different installation responds, successful checks cannot override continuity.
+	// When a different installation responds, passing access checks cannot replace the trusted UID.
 	report.KubeSystemUID = "installation-b"
 	report.Checks = []clusterregistry.AccessCheck{{
 		Name:   "connection",
@@ -129,14 +126,15 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	assert.Equal(t, "installation-a", got.Kubernetes.KubeSystemUID)
 	assert.Empty(t, got.LastValidation.Checks[0].Message)
 
+	// Then a successful probe of the original installation restores readiness.
 	report.KubeSystemUID = "installation-a"
 	result, err = service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, clusterregistry.ValidationReady, result.Status)
 }
 
-func TestConnectionTestRejectsStaleRevision(t *testing.T) {
-	// Given a probe paused in flight, update the registration before releasing its old result.
+func TestStaleProbeCannotOverwriteRegistration(t *testing.T) {
+	// Given a probe paused on the original revision.
 	started, finish := make(chan struct{}), make(chan struct{})
 	store, service, caller, cluster := validationFixture(t, func(ctx context.Context, _ clusterregistry.Cluster) clusterregistry.ValidationResult {
 		_, hasDeadline := ctx.Deadline()
@@ -157,8 +155,11 @@ func TestConnectionTestRejectsStaleRevision(t *testing.T) {
 		done <- err
 	}()
 	<-started
+
+	// When the registration is renamed before the probe finishes.
 	editErr := service.registry.RenameCluster(t.Context(), caller, cluster.Workspace, cluster.ID, "changed")
 	close(finish)
+
 	// Then a result for the stale revision must never overwrite the newer registration.
 	require.ErrorIs(t, <-done, clusterregistry.ErrValidationConflict)
 	require.NoError(t, editErr)

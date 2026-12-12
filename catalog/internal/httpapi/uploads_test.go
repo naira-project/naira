@@ -25,9 +25,8 @@ import (
 
 const uploadBody = `{"name":"uploaded","kubeconfig":"apiVersion: v1\nkind: Config\ncurrent-context: reader\nclusters:\n- name: target\n  cluster:\n    server: https://target.example.com\nusers:\n- name: reader\n  user:\n    token: private-upload-token\ncontexts:\n- name: reader\n  context:\n    cluster: target\n    user: reader\n"}`
 
-func newUploadTestAPI(t *testing.T, client *fake.Clientset, probe connectiontest.ProbeFunc) (string, func(string, string, string) *httptest.ResponseRecorder) {
+func newUploadTestAPI(t *testing.T, registry *clusters.Registry) (string, func(string, string, string) *httptest.ResponseRecorder) {
 	t.Helper()
-	registry := newUploadTestRegistry(clusterregistry.NewMemoryStore(), client, probe)
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{Client: workspaceTokenDecoder{}, Issuer: testIssuer}, registry)
 	require.NoError(t, err)
 	workspace, err := registry.Registrations.CreateWorkspace(t.Context(), clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}, "Private workspace")
@@ -40,7 +39,7 @@ func newUploadTestAPI(t *testing.T, client *fake.Clientset, probe connectiontest
 	}
 }
 
-func newUploadTestRegistry(store *clusterregistry.MemoryStore, client *fake.Clientset, probe connectiontest.ProbeFunc) *clusters.Registry {
+func newUploadTestRegistry(store clusterregistry.Store, client *fake.Clientset, probe connectiontest.ProbeFunc) *clusters.Registry {
 	registrations := clusterregistry.NewService(store)
 	managed := clusters.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
 	return &clusters.Registry{
@@ -57,14 +56,35 @@ func successfulUploadCheck(uid string) clusterregistry.ValidationResult {
 	}
 }
 
+type registrationReadCounter struct {
+	*clusterregistry.MemoryStore
+	reads int
+}
+
+func (s *registrationReadCounter) GetCluster(ctx context.Context, workspace clusterregistry.Workspace, id uuid.UUID) (clusterregistry.Cluster, error) {
+	s.reads++
+	cluster, err := s.MemoryStore.GetCluster(ctx, workspace, id)
+	if err != nil {
+		return clusterregistry.Cluster{}, fmt.Errorf("get registration: %w", err)
+	}
+	return cluster, nil
+}
+
 func TestKubeconfigUploadReturnsFailedInitialCheckWithoutCredentials(t *testing.T) {
-	path, call := newUploadTestAPI(t, fake.NewClientset(), func(_ context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
+	// Given a valid kubeconfig for an unreachable target.
+	store := &registrationReadCounter{MemoryStore: clusterregistry.NewMemoryStore()}
+	registry := newUploadTestRegistry(store, fake.NewClientset(), func(_ context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
 		if cluster.Name == "recovered" {
 			return successfulUploadCheck("original-installation")
 		}
 		return clusterregistry.ValidationResult{Checks: []clusterregistry.AccessCheck{{Name: "connection", Code: "TIMEOUT"}}}
 	})
+	path, call := newUploadTestAPI(t, registry)
+
+	// When the initial check times out after the upload succeeds.
 	created := call(http.MethodPost, path, uploadBody)
+
+	// Then the saved registration exposes the failure, not the credentials.
 	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 	var registration registrationResource
 	require.NoError(t, json.Unmarshal(created.Body.Bytes(), &registration))
@@ -90,8 +110,12 @@ func TestKubeconfigUploadReturnsFailedInitialCheckWithoutCredentials(t *testing.
 	require.Equal(t, http.StatusOK, get.Code)
 	assert.JSONEq(t, created.Body.String(), get.Body.String())
 
-	// An unverified registration can save a replacement and run another initial check.
+	// When credentials are replaced before any installation has been verified.
+	store.reads = 0
 	require.Equal(t, http.StatusNoContent, call(http.MethodPut, url, strings.Replace(uploadBody, `"uploaded"`, `"recovered"`, 1)).Code)
+	assert.Equal(t, 1, store.reads, "PUT needs the current revision, but no refresh for a 204 response")
+
+	// Then the new check establishes the installation UID without changing the registration ID.
 	get = call(http.MethodGet, url, "")
 	require.Equal(t, http.StatusOK, get.Code)
 	var recovered registrationResource
@@ -106,7 +130,7 @@ func TestKubeconfigUploadReturnsFailedInitialCheckWithoutCredentials(t *testing.
 }
 
 func TestKubeconfigUploadRejectsInvalidRequests(t *testing.T) {
-	path, call := newUploadTestAPI(t, fake.NewClientset(), nil)
+	path, call := newUploadTestAPI(t, newUploadTestRegistry(clusterregistry.NewMemoryStore(), fake.NewClientset(), nil))
 	created := call(http.MethodPost, path, uploadBody)
 	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 	url := created.Header().Get("Location")
@@ -134,17 +158,23 @@ func TestKubeconfigUploadRejectsInvalidRequests(t *testing.T) {
 }
 
 func TestKubeconfigRotationReturnsSafeRejectionReport(t *testing.T) {
-	path, call := newUploadTestAPI(t, fake.NewClientset(), func(_ context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
+	// Given a registration with a trusted installation UID.
+	registry := newUploadTestRegistry(clusterregistry.NewMemoryStore(), fake.NewClientset(), func(_ context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
 		if cluster.Name == "rejected" {
 			return successfulUploadCheck("different-installation")
 		}
 		return successfulUploadCheck("original-installation")
 	})
+	path, call := newUploadTestAPI(t, registry)
 	created := call(http.MethodPost, path, uploadBody)
 	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 	url := created.Header().Get("Location")
 	require.NotEmpty(t, url)
+
+	// When the replacement connects successfully to a different installation.
 	rejected := call(http.MethodPut, url, strings.Replace(uploadBody, `"uploaded"`, `"rejected"`, 1))
+
+	// Then explain the rejection without exposing the candidate's UID or credentials.
 	require.Equal(t, http.StatusUnprocessableEntity, rejected.Code, rejected.Body.String())
 	var report struct {
 		Error      string                           `json:"error"`
@@ -163,10 +193,12 @@ func TestKubeconfigRotationReturnsSafeRejectionReport(t *testing.T) {
 }
 
 func TestKubeconfigManagementCommitsDespiteCleanupFailure(t *testing.T) {
+	// Given a verified registration whose retired Secrets cannot be deleted.
 	client := fake.NewClientset()
-	path, call := newUploadTestAPI(t, client, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
+	registry := newUploadTestRegistry(clusterregistry.NewMemoryStore(), client, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
 		return successfulUploadCheck("original-installation")
 	})
+	path, call := newUploadTestAPI(t, registry)
 	created := call(http.MethodPost, path, uploadBody)
 	require.Equal(t, http.StatusCreated, created.Code, created.Body.String())
 	url := created.Header().Get("Location")
@@ -176,7 +208,11 @@ func TestKubeconfigManagementCommitsDespiteCleanupFailure(t *testing.T) {
 		cleanupAttempts++
 		return true, nil, errors.New("delete failed")
 	})
+
+	// When rotation commits before cleanup fails.
 	replaced := call(http.MethodPut, url, strings.Replace(uploadBody, `"uploaded"`, `"replaced"`, 1))
+
+	// Then the replacement remains active and a later deletion can still commit.
 	require.Equal(t, http.StatusNoContent, replaced.Code, replaced.Body.String())
 	get := call(http.MethodGet, url, "")
 	require.Equal(t, http.StatusOK, get.Code)

@@ -76,7 +76,7 @@ func TestMemoryStoreCreateGetAndList(t *testing.T) {
 }
 
 func TestMemoryStoreDeleteWorkspaceRacesWithClusterCreation(t *testing.T) {
-	// Given two workspaces, race a new registration in A against deletion of A.
+	// Given two workspaces with one registration each.
 	store := newStoreWithWorkspaces(t)
 	workspace := Workspace{ID: "workspace-a"}
 	first, err := NewCluster(CreateParams{
@@ -95,6 +95,7 @@ func TestMemoryStoreDeleteWorkspaceRacesWithClusterCreation(t *testing.T) {
 	other.Workspace = Workspace{ID: "workspace-b"}
 	require.NoError(t, store.CreateCluster(t.Context(), other))
 
+	// When another registration races with deletion of workspace A.
 	start := make(chan struct{})
 	created := make(chan error, 1)
 	go func() {
@@ -237,7 +238,7 @@ func TestMemoryStoreRejectsInvalidWorkspace(t *testing.T) {
 }
 
 func TestMemoryStoreConnectionChangeClearsFailedValidation(t *testing.T) {
-	// A registration that has never been verified may save new settings before probing again.
+	// Given a failed check that never established a trusted installation UID.
 	createdAt := time.Now().UTC().Add(-time.Hour)
 	validatedAt := createdAt.Add(time.Minute)
 	base := Cluster{
@@ -260,6 +261,8 @@ func TestMemoryStoreConnectionChangeClearsFailedValidation(t *testing.T) {
 	}
 	store := newStoreWithWorkspaces(t)
 	require.NoError(t, store.CreateCluster(t.Context(), base))
+
+	// When the credentials change before another probe runs.
 	params := UpdateParams{
 		Name:          base.Name,
 		CredentialRef: "replacement-reference",
@@ -267,6 +270,8 @@ func TestMemoryStoreConnectionChangeClearsFailedValidation(t *testing.T) {
 	}
 	updated, err := store.UpdateClusterConnection(t.Context(), base.Workspace, base.ID, base.UpdatedAt, params, nil)
 	require.NoError(t, err)
+
+	// Then the new revision is pending, without the previous failure report.
 	got, err := store.GetCluster(t.Context(), base.Workspace, base.ID)
 	require.NoError(t, err)
 	assert.True(t, got.UpdatedAt.After(base.UpdatedAt), "a connection edit advances the revision")
@@ -430,6 +435,7 @@ func TestMemoryStoreCanceledContext(t *testing.T) {
 }
 
 func TestMemoryStoreConcurrentCreate(t *testing.T) {
+	// Given distinct registration IDs competing for one name in the same workspace.
 	store := newStoreWithWorkspaces(t)
 	const writers = 20
 	results := make(chan error, writers)
@@ -448,9 +454,13 @@ func TestMemoryStoreConcurrentCreate(t *testing.T) {
 			results <- store.CreateCluster(t.Context(), cluster)
 		})
 	}
+
+	// When all writers try to register at once.
 	close(start)
 	wg.Wait()
 	close(results)
+
+	// Then exactly one succeeds and the others see a name conflict.
 	successes := 0
 	for err := range results {
 		if err == nil {
@@ -466,6 +476,7 @@ func TestMemoryStoreConcurrentCreate(t *testing.T) {
 }
 
 func TestMemoryStoreConcurrentRenameAndRead(t *testing.T) {
+	// Given registrations with distinct names in one workspace.
 	store := newStoreWithWorkspaces(t)
 	const writers = 20
 	results := make(chan error, writers)
@@ -482,6 +493,7 @@ func TestMemoryStoreConcurrentRenameAndRead(t *testing.T) {
 		require.NoError(t, store.CreateCluster(t.Context(), cluster))
 		wg.Go(func() {
 			<-start
+			// When writers race for the same name and mutate their own read results.
 			results <- store.RenameCluster(t.Context(), cluster.Workspace, cluster.ID, "shared-name")
 			got, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 			if assert.NoError(t, err) {
@@ -489,6 +501,7 @@ func TestMemoryStoreConcurrentRenameAndRead(t *testing.T) {
 			}
 			list, err := store.ListClusters(t.Context(), cluster.Workspace)
 			if assert.NoError(t, err) {
+				// Then no reader sees another reader's local changes.
 				for _, item := range list {
 					assert.Empty(t, item.Kubernetes.KubeSystemUID)
 					item.Kubernetes.KubeSystemUID = "local-only"
@@ -499,6 +512,8 @@ func TestMemoryStoreConcurrentRenameAndRead(t *testing.T) {
 	close(start)
 	wg.Wait()
 	close(results)
+
+	// Then only one rename succeeds and every registration survives.
 	successes := 0
 	for err := range results {
 		if err == nil {
@@ -518,7 +533,7 @@ func TestSaveValidationRejectsInvalidState(t *testing.T) {
 	cluster, err := NewCluster(CreateParams{
 		Name:          "production",
 		Workspace:     Workspace{ID: "workspace-a"},
-		CredentialRef: "approved-reference",
+		CredentialRef: "credential-a",
 		Kubernetes:    KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
 	})
 	require.NoError(t, err)
@@ -584,7 +599,7 @@ func TestMemoryStoreRenamePreservesValidation(t *testing.T) {
 	cluster, err := NewCluster(CreateParams{
 		Name:          "production",
 		Workspace:     Workspace{ID: "workspace-a"},
-		CredentialRef: "approved-reference",
+		CredentialRef: "credential-a",
 		Kubernetes:    KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
 	})
 	require.NoError(t, err)
