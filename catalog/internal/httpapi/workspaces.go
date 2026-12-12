@@ -140,11 +140,9 @@ func managementHandler(next routeHandler) http.HandlerFunc {
 				status = http.StatusUnauthorized
 			case errors.Is(err, clusterregistry.ErrNotFound), errors.Is(err, clusterregistry.ErrWorkspaceNotFound):
 				status = http.StatusNotFound
-			case errors.Is(err, clusterregistry.ErrAlreadyExists):
+			case errors.Is(err, clusterregistry.ErrAlreadyExists), errors.Is(err, clusterregistry.ErrValidationConflict):
 				status = http.StatusConflict
-			case errors.Is(err, clusterregistry.ErrValidationConflict):
-				status = http.StatusConflict
-			case errors.Is(err, connectiontest.ErrUnavailable), errors.Is(err, clusters.ErrManagedUnavailable):
+			case errors.Is(err, connectiontest.ErrUnavailable), errors.Is(err, clusters.ErrKubeconfigStoreUnavailable):
 				status = http.StatusServiceUnavailable
 			case errors.Is(err, clusterregistry.ErrInvalidCluster), errors.Is(err, clusterregistry.ErrInvalidWorkspace), errors.Is(err, errInvalidManagementRequest), errors.Is(err, kubeaccess.ErrInvalidKubeconfig):
 				status = http.StatusBadRequest
@@ -251,7 +249,7 @@ func newCreateRegistrationHandler(registry *clusters.Registry, logger *log.Logge
 			return fmt.Errorf("registration requires a kubeconfig: %w", errInvalidManagementRequest)
 		}
 		if registry.Uploads == nil {
-			return fmt.Errorf("initialize uploads: %w", clusters.ErrManagedUnavailable)
+			return fmt.Errorf("initialize uploads: %w", clusters.ErrKubeconfigStoreUnavailable)
 		}
 		caller := requestCaller(r)
 		workspace := clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}
@@ -260,36 +258,24 @@ func newCreateRegistrationHandler(registry *clusters.Registry, logger *log.Logge
 		defer cancel()
 		data := []byte(input.Kubeconfig)
 		defer clear(data)
-		registration, err := registry.Uploads.CreateClusterWithKubeconfig(saveCtx, caller, workspace, input.Name, data, input.Kubernetes.Context)
+		registration, err := registry.Uploads.CreateCluster(saveCtx, caller, workspace, input.Name, data, input.Kubernetes.Context)
 		clear(data)
 		cancel()
 		input.Kubeconfig = ""
 		if err != nil {
 			return fmt.Errorf("create registration: %w", err)
 		}
-		registration = testPendingRegistration(r.Context(), registry, logger, caller, registration)
+		registry.ValidatePendingRegistration(r.Context(), registration, logger)
+		// A failed refresh must not turn a committed registration into an HTTP error.
+		readCtx, stop := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer stop()
+		if current, err := registry.Registrations.GetCluster(readCtx, caller, workspace, registration.ID); err == nil {
+			registration = current
+		}
 		w.Header().Set("Location", "/v1/workspaces/"+registration.Workspace.ID+"/registrations/"+registration.ID.String())
 		writeJSON(w, http.StatusCreated, registrationResponse(registration))
 		return nil
 	})
-}
-
-func testPendingRegistration(ctx context.Context, registry *clusters.Registry, logger *log.Logger, caller clusterregistry.Caller, registration clusterregistry.Cluster) clusterregistry.Cluster {
-	if registration.ValidationStatus != clusterregistry.ValidationPending {
-		return registration
-	}
-	// The write already succeeded. A disconnected client must not interrupt the
-	// bounded probe, and a failure to record it must not undo the saved change.
-	testCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 35*time.Second)
-	defer stop()
-	if err := registry.ConnectionTests.TestSavedRevision(testCtx, registration); err != nil &&
-		!errors.Is(err, connectiontest.ErrUnavailable) && logger != nil {
-		logger.Printf("connection test not recorded for registration %s: %v", registration.ID, err)
-	}
-	if current, err := registry.Registrations.GetCluster(testCtx, caller, registration.Workspace, registration.ID); err == nil {
-		return current
-	}
-	return registration
 }
 
 // newGetRegistrationHandler returns one cluster registration without credential references.
@@ -339,7 +325,7 @@ func newUpdateRegistrationHandler(registry *clusters.Registry, logger *log.Logge
 		workspace := clusterregistry.Workspace{ID: chi.URLParam(r, "workspaceID")}
 		if input.Kubeconfig != "" {
 			if registry.Uploads == nil {
-				return fmt.Errorf("replace kubeconfig: %w", clusters.ErrManagedUnavailable)
+				return fmt.Errorf("replace kubeconfig: %w", clusters.ErrKubeconfigStoreUnavailable)
 			}
 			data := []byte(input.Kubeconfig)
 			input.Kubeconfig = ""
@@ -349,7 +335,7 @@ func newUpdateRegistrationHandler(registry *clusters.Registry, logger *log.Logge
 			if err != nil {
 				return fmt.Errorf("replace kubeconfig: %w", err)
 			}
-			testPendingRegistration(ctx, registry, logger, caller, updated)
+			registry.ValidatePendingRegistration(ctx, updated, logger)
 		} else {
 			if input.Kubernetes.Context != "" {
 				return fmt.Errorf("context changes require connection credentials: %w", errInvalidManagementRequest)

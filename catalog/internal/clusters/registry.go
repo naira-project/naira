@@ -3,9 +3,12 @@ package clusters
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/naira-project/naira/catalog/internal/clusterregistry"
@@ -14,12 +17,29 @@ import (
 	corev1 "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
-// Registry groups cluster management and connection tests sharing one store.
-// Both services must be non-nil and use the same backing store.
+// Registry groups registration, validation and credential management.
+// Registrations and ConnectionTests are required and must share a store.
+// A nil Uploads disables kubeconfig uploads.
 type Registry struct {
 	Registrations   *clusterregistry.Service
 	ConnectionTests *connectiontest.Service
 	Uploads         *UploadService
+}
+
+// ValidatePendingRegistration checks a pending revision after an authorized write.
+// Supply the saved registration, never request data. Failure to record the result
+// does not invalidate the write.
+func (r *Registry) ValidatePendingRegistration(ctx context.Context, registration clusterregistry.Cluster, logger *log.Logger) {
+	if registration.ValidationStatus != clusterregistry.ValidationPending {
+		return
+	}
+	// Allow the probe and its result to finish even if the client disconnects.
+	testCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 35*time.Second)
+	defer cancel()
+	err := r.ConnectionTests.TestSavedRevision(testCtx, registration)
+	if err != nil && !errors.Is(err, connectiontest.ErrUnavailable) && logger != nil {
+		logger.Printf("connection test not recorded for registration %s: %v", registration.ID, err)
+	}
 }
 
 // DeleteCluster removes the registration and attempts to clean up its uploaded kubeconfig.

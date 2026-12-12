@@ -409,7 +409,7 @@ func TestClusterApplyValidation(t *testing.T) {
 		ID:            uuid.New(),
 		Name:          "production",
 		Workspace:     Workspace{ID: "workspace-a"},
-		CredentialRef: "approved-reference",
+		CredentialRef: "credential-a",
 		Kubernetes: KubernetesDetails{
 			Connection: KubernetesConnection{APIEndpoint: "https://production.example.com"},
 		},
