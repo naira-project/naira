@@ -28,10 +28,7 @@ func NewSnapshotCommitter(pool *pgxpool.Pool) *SnapshotCommitter {
 }
 
 // SnapshotResult reports the number of graph objects upserted by a snapshot.
-type SnapshotResult struct {
-	NodesUpserted     int
-	RelationsUpserted int
-}
+type SnapshotResult = catalog.SnapshotResult
 
 // CompleteSnapshotOperation writes a plugin snapshot into the graph and moves
 // the operation operationName from RUNNING to SUCCEEDED, in one transaction.

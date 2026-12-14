@@ -62,10 +62,9 @@ func waitForState(t *testing.T, store operations.Store, name string, state opera
 }
 
 func TestRunPluginAsyncCreatesPendingOperation(t *testing.T) {
-	store := catalog.NewMemoryStore()
-	opStore := operations.NewMemoryStore()
+	store := newMemorySnapshotStore()
 	block := make(chan struct{})
-	runner := NewRunner(t.Context(), store, opStore, map[string]Plugin{
+	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
 		"mlflow": blockingStubPlugin{block: block},
 	}, 5*time.Minute, nil)
 
@@ -81,9 +80,8 @@ func TestRunPluginAsyncCreatesPendingOperation(t *testing.T) {
 }
 
 func TestRunPluginAsyncSucceeds(t *testing.T) {
-	store := catalog.NewMemoryStore()
-	opStore := operations.NewMemoryStore()
-	runner := NewRunner(t.Context(), store, opStore, map[string]Plugin{
+	store := newMemorySnapshotStore()
+	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
 		"mlflow": stubPlugin{response: catalog.CollectResponse{
 			Nodes: []catalog.NodeClaim{{
 				ID:         catalog.NodeID{Kind: "model", Path: "mlflow/demo-model"},
@@ -95,7 +93,7 @@ func TestRunPluginAsyncSucceeds(t *testing.T) {
 	op, err := runner.RunPluginAsync(t.Context(), "mlflow")
 	require.NoError(t, err)
 
-	completed := waitForState(t, opStore, op.Name, operations.StateSucceeded)
+	completed := waitForState(t, store, op.Name, operations.StateSucceeded)
 	assert.NotNil(t, completed.EndTime)
 	assert.Nil(t, completed.Error)
 	assert.Equal(t, 1, completed.NodesUpserted)
@@ -103,23 +101,23 @@ func TestRunPluginAsyncSucceeds(t *testing.T) {
 }
 
 func TestRunPluginAsyncFails(t *testing.T) {
-	store := catalog.NewMemoryStore()
-	opStore := operations.NewMemoryStore()
-	runner := NewRunner(t.Context(), store, opStore, map[string]Plugin{
+	store := newMemorySnapshotStore()
+	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
 		"mlflow": stubPlugin{err: errors.New("connection refused")},
 	}, 5*time.Minute, nil)
 
 	op, err := runner.RunPluginAsync(t.Context(), "mlflow")
 	require.NoError(t, err)
 
-	completed := waitForState(t, opStore, op.Name, operations.StateFailed)
+	completed := waitForState(t, store, op.Name, operations.StateFailed)
 	require.NotNil(t, completed.Error)
 	assert.Contains(t, completed.Error.Message, "connection refused")
 	assert.NotNil(t, completed.EndTime)
 }
 
 func TestRunPluginAsyncRejectsUnknownPlugin(t *testing.T) {
-	runner := NewRunner(t.Context(), catalog.NewMemoryStore(), operations.NewMemoryStore(), nil, 5*time.Minute, nil)
+	store := newMemorySnapshotStore()
+	runner := NewRunner(t.Context(), store, store, nil, 5*time.Minute, nil)
 
 	_, err := runner.RunPluginAsync(t.Context(), "missing")
 	require.Error(t, err)
@@ -127,10 +125,9 @@ func TestRunPluginAsyncRejectsUnknownPlugin(t *testing.T) {
 }
 
 func TestRunPluginAsyncRejectsParallelRun(t *testing.T) {
-	store := catalog.NewMemoryStore()
-	opStore := operations.NewMemoryStore()
+	store := newMemorySnapshotStore()
 	block := make(chan struct{})
-	runner := NewRunner(t.Context(), store, opStore, map[string]Plugin{
+	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
 		"mlflow": blockingStubPlugin{block: block},
 	}, 5*time.Minute, nil)
 
@@ -138,7 +135,7 @@ func TestRunPluginAsyncRejectsParallelRun(t *testing.T) {
 	require.NoError(t, err)
 
 	// Wait until the first run is in flight (RUNNING), then try again.
-	waitForState(t, opStore, first.Name, operations.StateRunning)
+	waitForState(t, store, first.Name, operations.StateRunning)
 
 	_, err = runner.RunPluginAsync(t.Context(), "mlflow")
 	require.Error(t, err)
@@ -149,9 +146,8 @@ func TestRunPluginAsyncRejectsParallelRun(t *testing.T) {
 }
 
 func TestRunAllPluginsAsyncReturnsOperations(t *testing.T) {
-	store := catalog.NewMemoryStore()
-	opStore := operations.NewMemoryStore()
-	runner := NewRunner(t.Context(), store, opStore, map[string]Plugin{
+	store := newMemorySnapshotStore()
+	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
 		"mlflow":  stubPlugin{},
 		"litellm": stubPlugin{},
 	}, 5*time.Minute, nil)
@@ -164,7 +160,8 @@ func TestRunAllPluginsAsyncReturnsOperations(t *testing.T) {
 }
 
 func TestListPluginsReturnsSortedNames(t *testing.T) {
-	runner := NewRunner(t.Context(), catalog.NewMemoryStore(), operations.NewMemoryStore(), map[string]Plugin{
+	store := newMemorySnapshotStore()
+	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
 		"mlflow":  stubPlugin{},
 		"litellm": stubPlugin{},
 		"fluxcd":  stubPlugin{},
@@ -174,7 +171,8 @@ func TestListPluginsReturnsSortedNames(t *testing.T) {
 }
 
 func TestGetOperationNotFound(t *testing.T) {
-	runner := NewRunner(t.Context(), catalog.NewMemoryStore(), operations.NewMemoryStore(), nil, 5*time.Minute, nil)
+	store := newMemorySnapshotStore()
+	runner := NewRunner(t.Context(), store, store, nil, 5*time.Minute, nil)
 
 	_, err := runner.GetOperation(t.Context(), "operations/missing")
 	require.Error(t, err)

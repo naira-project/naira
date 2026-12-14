@@ -650,6 +650,16 @@ check "db-init targets the subchart Service as the admin user" \
 check "db-init reads each database password from its Secret" \
   "catalog-db" \
   "$(yq "$DB_JOB | .env[] | select(.name == \"DB_PASSWORD_0\") | .valueFrom.secretKeyRef.name" <<<"$out")"
+check "catalog reads the DSN from its database Secret" \
+  "POSTGRES_DSN catalog-db dsn" \
+  "$(yq 'select(.kind == "Deployment" and .metadata.name == "catalog")
+         | .spec.template.spec.containers[0].env[] | select(.name == "POSTGRES_DSN")
+         | .name + " " + .valueFrom.secretKeyRef.name + " " + .valueFrom.secretKeyRef.key' <<<"$out")"
+check "catalog DSN percent-encodes database passwords" \
+  "true" \
+  "$(render --set database.databases.catalog.secret.existingSecret= --set database.databases.catalog.secret.create=true --set-string 'database.databases.catalog.secret.password=p@ss:/ word' \
+    | yq -r 'select(.kind == "Secret" and .metadata.name == "catalog-db") | .stringData.dsn' \
+    | grep -q 'p%40ss%3A%2F%20word' && echo true || echo false)"
 check "db-init gets sslmode, retries and a deadline" \
   "prefer 60 900" \
   "$(yq ea '[select(.kind == "Job")] | .[0]
@@ -663,6 +673,11 @@ check "dev: litellm Secret has username and password" \
   "litellm litellm-local-password" \
   "$(render_raw "${DEV[@]}" \
     | yq 'select(.kind == "Secret" and .metadata.name == "litellm-db") | .stringData.username + " " + .stringData.password')"
+check "dev: catalog Secret has a PostgreSQL DSN" \
+  "postgres://catalog:***@postgres.naira.svc.cluster.local:5432/catalog?sslmode=prefer" \
+  "$(render_raw "${DEV[@]}" \
+    | yq 'select(.kind == "Secret" and .metadata.name == "catalog-db") | .stringData.dsn' \
+    | sed -E 's/:[^:@]+@/:***@/')"
 
 out=$(render --set postgresql.enabled=false --set database.host=pg.example.com)
 check "external server: no StatefulSet, db-init uses database.host" \
@@ -670,7 +685,7 @@ check "external server: no StatefulSet, db-init uses database.host" \
   "$(yq ea '[select(.kind == "StatefulSet")] | length' <<<"$out") $(yq "$DB_JOB | .env[] | select(.name == \"PGHOST\") | .value" <<<"$out")"
 check "no databases and no subchart: no db-init, no Secret needed" \
   "0" \
-  "$(render_raw --set postgresql.enabled=false --set database.databases.catalog.enabled=false \
+  "$(render_raw --set catalog.enabled=false --set postgresql.enabled=false --set database.databases.catalog.enabled=false \
       -f "$CHART/ci/default-values.yaml" --set database.admin.secret.existingSecret= \
     | yq ea '[select(.kind == "Job" or (.kind == "ConfigMap" and .metadata.name == "db-init"))] | length')"
 

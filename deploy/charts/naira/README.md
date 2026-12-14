@@ -20,7 +20,9 @@ helm install naira deploy/charts/naira -n idp-system --create-namespace \
 
 plus Secrets supplied by the operator: `portal-oidc` (key `client-secret`),
 `postgres-admin` (key `postgres-password`) and `catalog-db` (keys `username`,
-`password`). A catalog Secret is needed only if an enabled plugin reads from it;
+`password`, `dsn`). The `dsn` value is used by the catalog Deployment as
+`POSTGRES_DSN`; the chart-generated catalog Secret includes it automatically.
+A catalog Secret is needed only if an enabled plugin reads from it;
 its required keys depend on the enabled plugins (see the table below).
 
 Run `helm dependency build deploy/charts/naira` first in a checkout; the

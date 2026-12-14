@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/naira-project/naira/catalog/internal/catalog"
@@ -21,6 +22,7 @@ type config struct {
 	KeycloakBaseURL         string
 	KeycloakRealm           string
 	KeycloakIssuer          string
+	PostgresDSN             string
 }
 
 type envConfig struct {
@@ -33,6 +35,7 @@ type envConfig struct {
 	KeycloakBaseURL         string        `env:"KEYCLOAK_BASE_URL"`
 	KeycloakRealm           string        `env:"KEYCLOAK_REALM"`
 	KeycloakIssuer          string        `env:"KEYCLOAK_ISSUER"`
+	PostgresDSN             string        `env:"POSTGRES_DSN"`
 }
 
 type pluginConfig struct {
@@ -48,6 +51,9 @@ func loadConfig() (config, error) {
 	var raw envConfig
 	if err := env.Load(&raw, nil); err != nil {
 		return config{}, fmt.Errorf("load environment configuration: %w", err)
+	}
+	if strings.TrimSpace(raw.PostgresDSN) == "" {
+		return config{}, fmt.Errorf("POSTGRES_DSN is required")
 	}
 
 	plugins, err := loadAndValidatePluginConfig(raw.PluginConfigFile)
@@ -65,6 +71,7 @@ func loadConfig() (config, error) {
 		KeycloakBaseURL:         raw.KeycloakBaseURL,
 		KeycloakRealm:           raw.KeycloakRealm,
 		KeycloakIssuer:          raw.KeycloakIssuer,
+		PostgresDSN:             raw.PostgresDSN,
 	}, nil
 }
 

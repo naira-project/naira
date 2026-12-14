@@ -13,9 +13,8 @@ import (
 
 	"github.com/Nerzal/gocloak/v13"
 	"github.com/naira-project/naira/catalog/internal/auth/keycloak"
-	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/httpapi"
-	"github.com/naira-project/naira/catalog/internal/operations"
+	"github.com/naira-project/naira/catalog/internal/pgstore"
 	"github.com/naira-project/naira/catalog/internal/pluginmanager"
 	"github.com/naira-project/naira/catalog/internal/pluginrun"
 	"github.com/naira-project/naira/catalog/internal/scheduling"
@@ -39,14 +38,22 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	store := catalog.NewMemoryStore()
-	runner := pluginrun.NewRunner(ctx, store, operations.NewMemoryStore(), registeredPlugins, config.PluginTimeout, logger)
+	pgPool, err := pgstore.Connect(ctx, config.PostgresDSN)
+	if err != nil {
+		logger.Fatalf("failed to connect to postgres: %v", err)
+	}
+	defer pgPool.Close()
+
+	graphReader := pgstore.NewGraphReader(pgPool)
+	operationStore := pgstore.NewOperations(pgPool)
+	snapshotCommitter := pgstore.NewSnapshotCommitter(pgPool)
+	runner := pluginrun.NewRunner(ctx, snapshotCommitter, operationStore, registeredPlugins, config.PluginTimeout, logger)
 	scheduler, err := scheduling.NewConfiguredScheduler(config.Plugins, runner.RunPluginAsync, logger)
 	if err != nil {
 		logger.Fatalf("failed to configure scheduler: %v", err)
 	}
 
-	router, err := httpapi.NewRouter(store, runner, config.Plugins, logger, keycloak.Config{
+	router, err := httpapi.NewRouter(graphReader, runner, config.Plugins, logger, keycloak.Config{
 		Client: keycloakClient,
 		Realm:  config.KeycloakRealm,
 		Issuer: config.KeycloakIssuer,

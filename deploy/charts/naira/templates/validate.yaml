@@ -65,6 +65,9 @@ CreateContainerConfigError; fail here with the fix instead.
 {{- fail (printf "postgresql.auth.existingSecret must equal the database.admin Secret %q" (include "naira.dbAdminSecretName" .)) }}
 {{- end }}
 {{- $dbs := 0 }}
+{{- if and .Values.catalog.enabled (not .Values.database.databases.catalog.enabled) }}
+{{- fail "database.databases.catalog.enabled must be true when catalog.enabled" }}
+{{- end }}
 {{- range $name, $db := .Values.database.databases }}
 {{- if $db.enabled }}
 {{- $dbs = add1 $dbs }}
