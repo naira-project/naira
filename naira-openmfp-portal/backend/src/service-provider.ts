@@ -65,6 +65,16 @@ export const SERVICE_PROVIDERS: RawServiceProvider[] = [
                 loadingIndicator: { enabled: false },
               },
               {
+                pathSegment: 'workspaces',
+                icon: 'assets/icons/overview.svg',
+                label: 'Workspaces & Clusters',
+                order: 2,
+                entityType: 'naira',
+                hideFromNav: false,
+                url: `${UI_BASE_URL}/workspaces`,
+                loadingIndicator: { enabled: false },
+              },
+              {
                 pathSegment: 'model',
                 icon: 'assets/icons/model_catalog.svg',
                 label: 'AI Models',

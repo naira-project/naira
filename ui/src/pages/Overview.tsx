@@ -12,6 +12,11 @@ import { CATALOG_VIEWPOINTS } from '../config/viewpoints';
  */
 const EXTRA_PAGES = [
   {
+    path: '/workspaces',
+    heading: 'Workspaces & Clusters',
+    subheading: 'Register Kubernetes clusters with your kubeconfig and test access.',
+  },
+  {
     path: '/tech-radar',
     heading: 'Tech Radar',
     subheading: 'Which technologies to adopt, trial, assess, or hold.',
