@@ -47,7 +47,7 @@ func main() {
 	graphReader := pgstore.NewGraphReader(pgPool)
 	operationStore := pgstore.NewOperations(pgPool)
 	snapshotCommitter := pgstore.NewSnapshotCommitter(pgPool)
-	runner := pluginrun.NewRunner(ctx, snapshotCommitter, operationStore, registeredPlugins, config.PluginTimeout, logger)
+	runner := pluginrun.NewRunner(ctx, snapshotCommitter.CompleteSnapshotOperation, operationStore, registeredPlugins, config.PluginTimeout, logger)
 	scheduler, err := scheduling.NewConfiguredScheduler(config.Plugins, runner.RunPluginAsync, logger)
 	if err != nil {
 		logger.Fatalf("failed to configure scheduler: %v", err)

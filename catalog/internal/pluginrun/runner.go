@@ -38,20 +38,20 @@ var (
 )
 
 type Runner struct {
-	snapshots     catalog.SnapshotCommitter
-	operations    operations.Store
-	plugins       map[string]Plugin
-	logger        *log.Logger
-	wg            sync.WaitGroup
-	appCtx        context.Context
-	pluginTimeout time.Duration
+	commitSnapshot catalog.SnapshotCommitFunc
+	operations     operations.Store
+	plugins        map[string]Plugin
+	logger         *log.Logger
+	wg             sync.WaitGroup
+	appCtx         context.Context
+	pluginTimeout  time.Duration
 }
 
 func NewRunner(
 	// appCtx is used as the parent context for asynchronous plugin runs; it
 	// should be cancelled on application shutdown.
 	appCtx context.Context,
-	snapshots catalog.SnapshotCommitter,
+	commitSnapshot catalog.SnapshotCommitFunc,
 	operationStore operations.Store,
 	plugins map[string]Plugin,
 	pluginTimeout time.Duration,
@@ -66,12 +66,12 @@ func NewRunner(
 	}
 
 	return &Runner{
-		appCtx:        appCtx,
-		snapshots:     snapshots,
-		operations:    operationStore,
-		plugins:       registeredPlugins,
-		pluginTimeout: pluginTimeout,
-		logger:        logger,
+		appCtx:         appCtx,
+		commitSnapshot: commitSnapshot,
+		operations:     operationStore,
+		plugins:        registeredPlugins,
+		pluginTimeout:  pluginTimeout,
+		logger:         logger,
 	}
 }
 
@@ -191,7 +191,7 @@ func (r *Runner) executePluginRun(operationName, pluginName string) {
 	}
 
 	snapshotID := uuid.New()
-	result, err := r.snapshots.CompleteSnapshotOperation(runCtx, operationName, pluginName, snapshotID, response.Nodes, response.Relations)
+	result, err := r.commitSnapshot(runCtx, operationName, pluginName, snapshotID, response.Nodes, response.Relations)
 	if err != nil {
 		r.failOperation(operationName, pluginName, fmt.Errorf("upserting graph from plugin %q: %w", pluginName, err))
 		return

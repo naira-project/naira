@@ -37,16 +37,14 @@ type SnapshotResult struct {
 	RelationsUpserted int
 }
 
-// SnapshotCommitter atomically writes a plugin snapshot and completes its operation.
-type SnapshotCommitter interface {
-	CompleteSnapshotOperation(
-		ctx context.Context,
-		operationName, pluginName string,
-		snapshotID uuid.UUID,
-		nodes []NodeClaim,
-		relations []RelationClaim,
-	) (SnapshotResult, error)
-}
+// SnapshotCommitFunc atomically writes a plugin snapshot and completes its operation.
+type SnapshotCommitFunc func(
+	ctx context.Context,
+	operationName, pluginName string,
+	snapshotID uuid.UUID,
+	nodes []NodeClaim,
+	relations []RelationClaim,
+) (SnapshotResult, error)
 
 type PluginClaim struct {
 	SnapshotID uuid.UUID

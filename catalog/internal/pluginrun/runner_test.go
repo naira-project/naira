@@ -38,23 +38,39 @@ func newOperationsMock() *mocks.OperationsMock {
 	}
 }
 
-// newSnapshotCommitterMock returns a committer that always succeeds.
-func newSnapshotCommitterMock() *mocks.SnapshotCommitterMock {
-	return &mocks.SnapshotCommitterMock{
-		CompleteSnapshotOperationFunc: func(context.Context, string, string, uuid.UUID, []catalog.NodeClaim, []catalog.RelationClaim) (catalog.SnapshotResult, error) {
-			return catalog.SnapshotResult{}, nil
-		},
-	}
+type commitCall struct {
+	operationName string
+	pluginName    string
+	nodes         []catalog.NodeClaim
+	relations     []catalog.RelationClaim
+}
+
+// commitRecorder is a catalog.SnapshotCommitFunc that records its calls and
+// returns err. Read calls only after Runner.Wait.
+type commitRecorder struct {
+	calls []commitCall
+	err   error
+}
+
+func (c *commitRecorder) commit(
+	_ context.Context,
+	operationName, pluginName string,
+	_ uuid.UUID,
+	nodes []catalog.NodeClaim,
+	relations []catalog.RelationClaim,
+) (catalog.SnapshotResult, error) {
+	c.calls = append(c.calls, commitCall{operationName, pluginName, nodes, relations})
+	return catalog.SnapshotResult{}, c.err
 }
 
 func TestRunPluginAsyncSucceeds(t *testing.T) {
 	ops := newOperationsMock()
-	committer := newSnapshotCommitterMock()
+	committer := &commitRecorder{}
 	nodes := []catalog.NodeClaim{{
 		ID:         catalog.NodeID{Kind: "model", Path: "mlflow/demo-model"},
 		Properties: catalog.PropertyMap{"source": "mlflow"},
 	}}
-	runner := NewRunner(t.Context(), committer, ops, map[string]Plugin{
+	runner := NewRunner(t.Context(), committer.commit, ops, map[string]Plugin{
 		"mlflow": stubPlugin{response: catalog.CollectResponse{Nodes: nodes}},
 	}, testPluginTimeout, nil)
 
@@ -67,12 +83,11 @@ func TestRunPluginAsyncSucceeds(t *testing.T) {
 	assert.Equal(t, op.Name, ops.MarkRunningCalls()[0].Name)
 	assert.Empty(t, ops.MarkFailedCalls())
 
-	commits := committer.CompleteSnapshotOperationCalls()
-	require.Len(t, commits, 1)
-	assert.Equal(t, op.Name, commits[0].OperationName)
-	assert.Equal(t, "mlflow", commits[0].PluginName)
-	assert.Equal(t, nodes, commits[0].Nodes)
-	assert.Empty(t, commits[0].Relations)
+	require.Len(t, committer.calls, 1)
+	assert.Equal(t, op.Name, committer.calls[0].operationName)
+	assert.Equal(t, "mlflow", committer.calls[0].pluginName)
+	assert.Equal(t, nodes, committer.calls[0].nodes)
+	assert.Empty(t, committer.calls[0].relations)
 }
 
 func TestRunPluginAsyncMarksOperationFailed(t *testing.T) {
@@ -99,11 +114,8 @@ func TestRunPluginAsyncMarksOperationFailed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ops := newOperationsMock()
-			committer := newSnapshotCommitterMock()
-			committer.CompleteSnapshotOperationFunc = func(context.Context, string, string, uuid.UUID, []catalog.NodeClaim, []catalog.RelationClaim) (catalog.SnapshotResult, error) {
-				return catalog.SnapshotResult{}, tt.commitErr
-			}
-			runner := NewRunner(t.Context(), committer, ops, map[string]Plugin{
+			committer := &commitRecorder{err: tt.commitErr}
+			runner := NewRunner(t.Context(), committer.commit, ops, map[string]Plugin{
 				"mlflow": stubPlugin{err: tt.collectErr},
 			}, testPluginTimeout, nil)
 
@@ -115,13 +127,13 @@ func TestRunPluginAsyncMarksOperationFailed(t *testing.T) {
 			require.Len(t, failed, 1)
 			assert.Equal(t, op.Name, failed[0].Name)
 			assert.Equal(t, &operations.StatusError{Message: tt.wantMessage}, failed[0].StatusErr)
-			assert.Len(t, committer.CompleteSnapshotOperationCalls(), tt.wantCommits)
+			assert.Len(t, committer.calls, tt.wantCommits)
 		})
 	}
 }
 
 func TestRunPluginAsyncRejectsUnknownPlugin(t *testing.T) {
-	runner := NewRunner(t.Context(), &mocks.SnapshotCommitterMock{}, &mocks.OperationsMock{}, nil, testPluginTimeout, nil)
+	runner := NewRunner(t.Context(), nil, &mocks.OperationsMock{}, nil, testPluginTimeout, nil)
 
 	_, err := runner.RunPluginAsync(t.Context(), "missing")
 	require.ErrorIs(t, err, ErrPluginNotFound)
@@ -136,7 +148,7 @@ func TestRunPluginAsyncRejectsParallelRun(t *testing.T) {
 			State:  operations.StateRunning,
 		}}, nil
 	}
-	runner := NewRunner(t.Context(), &mocks.SnapshotCommitterMock{}, ops, map[string]Plugin{
+	runner := NewRunner(t.Context(), nil, ops, map[string]Plugin{
 		"mlflow": stubPlugin{},
 	}, testPluginTimeout, nil)
 
@@ -146,7 +158,8 @@ func TestRunPluginAsyncRejectsParallelRun(t *testing.T) {
 }
 
 func TestRunAllPluginsAsyncReturnsOperations(t *testing.T) {
-	runner := NewRunner(t.Context(), newSnapshotCommitterMock(), newOperationsMock(), map[string]Plugin{
+	committer := &commitRecorder{}
+	runner := NewRunner(t.Context(), committer.commit, newOperationsMock(), map[string]Plugin{
 		"mlflow":  stubPlugin{},
 		"litellm": stubPlugin{},
 	}, testPluginTimeout, nil)
@@ -159,7 +172,7 @@ func TestRunAllPluginsAsyncReturnsOperations(t *testing.T) {
 }
 
 func TestListPluginsReturnsSortedNames(t *testing.T) {
-	runner := NewRunner(t.Context(), &mocks.SnapshotCommitterMock{}, &mocks.OperationsMock{}, map[string]Plugin{
+	runner := NewRunner(t.Context(), nil, &mocks.OperationsMock{}, map[string]Plugin{
 		"mlflow":  stubPlugin{},
 		"litellm": stubPlugin{},
 		"fluxcd":  stubPlugin{},
@@ -174,7 +187,7 @@ func TestGetOperationNotFound(t *testing.T) {
 			return operations.Operation{}, operations.ErrNotFound
 		},
 	}
-	runner := NewRunner(t.Context(), &mocks.SnapshotCommitterMock{}, ops, nil, testPluginTimeout, nil)
+	runner := NewRunner(t.Context(), nil, ops, nil, testPluginTimeout, nil)
 
 	_, err := runner.GetOperation(t.Context(), "operations/missing")
 	require.ErrorIs(t, err, operations.ErrNotFound)
