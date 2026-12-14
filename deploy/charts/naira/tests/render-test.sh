@@ -328,7 +328,7 @@ check "langfuse renders no Secret beside an existing one" \
   "" \
   "$(render "${LANGFUSE_EXISTING[@]}" | yq "$LANGFUSE_SECRET | .metadata.name")"
 check "langfuse registered in plugins.yaml" \
-  "localhost:50061 0 * * * *" \
+  "localhost:50062 0 * * * *" \
   "$(render "${LANGFUSE[@]}" | yq "$PLUGINS_YAML" | yq '.plugins.langfuse | .address + " " + .schedule')"
 check "langfuse reads namespaces for the cluster id" \
   "namespaces" \

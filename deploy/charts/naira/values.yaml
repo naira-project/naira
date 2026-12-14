@@ -263,7 +263,7 @@ catalog:
       # pairs (secret.existingSecret or secret.data).
       enabled: false
       image: {repository: naira-plugin-langfuse, tag: ""}
-      port: 50061
+      port: 50062
       schedule: "0 * * * *"
       env:
         LANGFUSE_CONFIG_PATH: /etc/naira/langfuse/config.yaml
