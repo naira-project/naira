@@ -3,14 +3,17 @@ package pluginrun
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/operations"
+	"github.com/naira-project/naira/catalog/internal/pluginrun/mocks"
 )
 
 type stubPlugin struct {
@@ -22,15 +25,16 @@ func (p stubPlugin) Collect(context.Context) (catalog.CollectResponse, error) {
 	return p.response, p.err
 }
 
-// blockingStubPlugin blocks Collect until the block channel is closed,
-// allowing tests to deterministically hold a plugin run in the RUNNING state.
+// blockingStubPlugin blocks Collect until the block channel is closed.
 type blockingStubPlugin struct {
 	block    chan struct{}
+	started  chan struct{}
 	response catalog.CollectResponse
 	err      error
 }
 
 func (p blockingStubPlugin) Collect(ctx context.Context) (catalog.CollectResponse, error) {
+	close(p.started)
 	select {
 	case <-p.block:
 	case <-ctx.Done():
@@ -39,33 +43,30 @@ func (p blockingStubPlugin) Collect(ctx context.Context) (catalog.CollectRespons
 	return p.response, p.err
 }
 
-// waitForState polls the operation store until op reaches the given state or
-// the timeout elapses.
-func waitForState(t *testing.T, store operations.Store, name string, state operations.State) operations.Operation {
-	t.Helper()
-
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		op, err := store.Get(t.Context(), name)
-		if err == nil && op.State == state {
-			return op
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	op, err := store.Get(t.Context(), name)
-	if err != nil {
-		t.Fatalf("operation %q: %v", name, err)
-	}
-	t.Fatalf("operation %q state = %s, want %s", name, op.State, state)
-	return operations.Operation{}
+func newSnapshotCommitterMock() *mocks.SnapshotCommitterMock {
+	return &mocks.SnapshotCommitterMock{CompleteSnapshotOperationFunc: func(context.Context, string, string, uuid.UUID, []catalog.NodeClaim, []catalog.RelationClaim) (catalog.SnapshotResult, error) {
+		return catalog.SnapshotResult{}, nil
+	}}
 }
 
 func TestRunPluginAsyncCreatesPendingOperation(t *testing.T) {
-	store := newMemorySnapshotStore()
+	store := &mocks.OperationsMock{
+		CreateFunc: func(_ context.Context, name, plugin string) (operations.Operation, error) {
+			return operations.Operation{Name: name, Plugin: plugin, State: operations.StatePending}, nil
+		},
+		ListFunc:        func(context.Context, operations.Filter) ([]operations.Operation, error) { return nil, nil },
+		MarkRunningFunc: func(context.Context, string) error { return nil },
+		MarkFailedFunc:  func(context.Context, string, *operations.StatusError) error { return nil },
+	}
+	snapshot := &mocks.SnapshotCommitterMock{
+		CompleteSnapshotOperationFunc: func(context.Context, string, string, uuid.UUID, []catalog.NodeClaim, []catalog.RelationClaim) (catalog.SnapshotResult, error) {
+			return catalog.SnapshotResult{}, nil
+		},
+	}
 	block := make(chan struct{})
-	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
-		"mlflow": blockingStubPlugin{block: block},
+	started := make(chan struct{})
+	runner := NewRunner(t.Context(), snapshot, store, map[string]Plugin{
+		"mlflow": blockingStubPlugin{block: block, started: started},
 	}, 5*time.Minute, nil)
 
 	op, err := runner.RunPluginAsync(t.Context(), "mlflow")
@@ -74,14 +75,31 @@ func TestRunPluginAsyncCreatesPendingOperation(t *testing.T) {
 	assert.Equal(t, "mlflow", op.Plugin)
 	assert.NotEmpty(t, op.Name)
 
-	// Unblock and wait so the goroutine does not leak.
+	<-started
 	close(block)
 	runner.Wait()
 }
 
 func TestRunPluginAsyncSucceeds(t *testing.T) {
-	store := newMemorySnapshotStore()
-	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
+	operation := operations.Operation{Name: "plugin-run-test", Plugin: "mlflow", State: operations.StatePending}
+	store := &mocks.OperationsMock{
+		CreateFunc:      func(context.Context, string, string) (operations.Operation, error) { return operation, nil },
+		ListFunc:        func(context.Context, operations.Filter) ([]operations.Operation, error) { return nil, nil },
+		MarkRunningFunc: func(context.Context, string) error { return nil },
+		MarkFailedFunc:  func(context.Context, string, *operations.StatusError) error { return nil },
+	}
+	complete := make(chan struct{})
+	snapshot := &mocks.SnapshotCommitterMock{
+		CompleteSnapshotOperationFunc: func(_ context.Context, name, plugin string, _ uuid.UUID, nodes []catalog.NodeClaim, relations []catalog.RelationClaim) (catalog.SnapshotResult, error) {
+			assert.Equal(t, operation.Name, name)
+			assert.Equal(t, operation.Plugin, plugin)
+			assert.Len(t, nodes, 1)
+			assert.Empty(t, relations)
+			close(complete)
+			return catalog.SnapshotResult{NodesUpserted: 1}, nil
+		},
+	}
+	runner := NewRunner(t.Context(), snapshot, store, map[string]Plugin{
 		"mlflow": stubPlugin{response: catalog.CollectResponse{
 			Nodes: []catalog.NodeClaim{{
 				ID:         catalog.NodeID{Kind: "model", Path: "mlflow/demo-model"},
@@ -92,32 +110,45 @@ func TestRunPluginAsyncSucceeds(t *testing.T) {
 
 	op, err := runner.RunPluginAsync(t.Context(), "mlflow")
 	require.NoError(t, err)
-
-	completed := waitForState(t, store, op.Name, operations.StateSucceeded)
-	assert.NotNil(t, completed.EndTime)
-	assert.Nil(t, completed.Error)
-	assert.Equal(t, 1, completed.NodesUpserted)
-	assert.Equal(t, 0, completed.RelationsUpserted)
+	assert.Equal(t, operation, op)
+	<-complete
+	runner.Wait()
+	assert.Len(t, snapshot.CompleteSnapshotOperationCalls(), 1)
 }
 
 func TestRunPluginAsyncFails(t *testing.T) {
-	store := newMemorySnapshotStore()
-	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
+	failed := make(chan struct{})
+	store := &mocks.OperationsMock{
+		CreateFunc: func(_ context.Context, name, plugin string) (operations.Operation, error) {
+			return operations.Operation{Name: name, Plugin: plugin, State: operations.StatePending}, nil
+		},
+		ListFunc:        func(context.Context, operations.Filter) ([]operations.Operation, error) { return nil, nil },
+		MarkRunningFunc: func(context.Context, string) error { return nil },
+		MarkFailedFunc: func(_ context.Context, name string, statusErr *operations.StatusError) error {
+			assert.NotEmpty(t, name)
+			assert.Contains(t, statusErr.Message, "connection refused")
+			close(failed)
+			return nil
+		},
+	}
+	snapshot := &mocks.SnapshotCommitterMock{CompleteSnapshotOperationFunc: func(context.Context, string, string, uuid.UUID, []catalog.NodeClaim, []catalog.RelationClaim) (catalog.SnapshotResult, error) {
+		t.Error("snapshot committer called after collection failure")
+		return catalog.SnapshotResult{}, nil
+	}}
+	runner := NewRunner(t.Context(), snapshot, store, map[string]Plugin{
 		"mlflow": stubPlugin{err: errors.New("connection refused")},
 	}, 5*time.Minute, nil)
 
 	op, err := runner.RunPluginAsync(t.Context(), "mlflow")
 	require.NoError(t, err)
-
-	completed := waitForState(t, store, op.Name, operations.StateFailed)
-	require.NotNil(t, completed.Error)
-	assert.Contains(t, completed.Error.Message, "connection refused")
-	assert.NotNil(t, completed.EndTime)
+	<-failed
+	runner.Wait()
+	assert.NotEmpty(t, op.Name)
+	assert.Len(t, store.MarkFailedCalls(), 1)
 }
 
 func TestRunPluginAsyncRejectsUnknownPlugin(t *testing.T) {
-	store := newMemorySnapshotStore()
-	runner := NewRunner(t.Context(), store, store, nil, 5*time.Minute, nil)
+	runner := NewRunner(t.Context(), &mocks.SnapshotCommitterMock{}, &mocks.OperationsMock{}, nil, 5*time.Minute, nil)
 
 	_, err := runner.RunPluginAsync(t.Context(), "missing")
 	require.Error(t, err)
@@ -125,29 +156,55 @@ func TestRunPluginAsyncRejectsUnknownPlugin(t *testing.T) {
 }
 
 func TestRunPluginAsyncRejectsParallelRun(t *testing.T) {
-	store := newMemorySnapshotStore()
+	var listCalls atomic.Int32
+	store := &mocks.OperationsMock{
+		CreateFunc: func(_ context.Context, name, plugin string) (operations.Operation, error) {
+			return operations.Operation{Name: name, Plugin: plugin, State: operations.StatePending}, nil
+		},
+		ListFunc: func(_ context.Context, filter operations.Filter) ([]operations.Operation, error) {
+			if listCalls.Add(1) == 1 {
+				return nil, nil
+			}
+			return []operations.Operation{{State: operations.StateRunning, Plugin: filter.Plugin}}, nil
+		},
+		MarkRunningFunc: func(context.Context, string) error { return nil },
+		MarkFailedFunc:  func(context.Context, string, *operations.StatusError) error { return nil },
+	}
 	block := make(chan struct{})
-	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
-		"mlflow": blockingStubPlugin{block: block},
+	started := make(chan struct{})
+	snapshot := &mocks.SnapshotCommitterMock{
+		CompleteSnapshotOperationFunc: func(context.Context, string, string, uuid.UUID, []catalog.NodeClaim, []catalog.RelationClaim) (catalog.SnapshotResult, error) {
+			return catalog.SnapshotResult{}, nil
+		},
+	}
+	runner := NewRunner(t.Context(), snapshot, store, map[string]Plugin{
+		"mlflow": blockingStubPlugin{block: block, started: started},
 	}, 5*time.Minute, nil)
 
 	first, err := runner.RunPluginAsync(t.Context(), "mlflow")
 	require.NoError(t, err)
-
-	// Wait until the first run is in flight (RUNNING), then try again.
-	waitForState(t, store, first.Name, operations.StateRunning)
-
+	<-started
 	_, err = runner.RunPluginAsync(t.Context(), "mlflow")
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, ErrPluginAlreadyRunning))
-
 	close(block)
 	runner.Wait()
+	assert.Equal(t, "mlflow", first.Plugin)
 }
 
 func TestRunAllPluginsAsyncReturnsOperations(t *testing.T) {
-	store := newMemorySnapshotStore()
-	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
+	store := &mocks.OperationsMock{
+		CreateFunc: func(_ context.Context, name, plugin string) (operations.Operation, error) {
+			return operations.Operation{Name: name, Plugin: plugin}, nil
+		},
+		ListFunc:        func(context.Context, operations.Filter) ([]operations.Operation, error) { return nil, nil },
+		MarkRunningFunc: func(context.Context, string) error { return nil },
+		MarkFailedFunc:  func(context.Context, string, *operations.StatusError) error { return nil },
+	}
+	snapshot := &mocks.SnapshotCommitterMock{CompleteSnapshotOperationFunc: func(context.Context, string, string, uuid.UUID, []catalog.NodeClaim, []catalog.RelationClaim) (catalog.SnapshotResult, error) {
+		return catalog.SnapshotResult{}, nil
+	}}
+	runner := NewRunner(t.Context(), snapshot, store, map[string]Plugin{
 		"mlflow":  stubPlugin{},
 		"litellm": stubPlugin{},
 	}, 5*time.Minute, nil)
@@ -160,8 +217,7 @@ func TestRunAllPluginsAsyncReturnsOperations(t *testing.T) {
 }
 
 func TestListPluginsReturnsSortedNames(t *testing.T) {
-	store := newMemorySnapshotStore()
-	runner := NewRunner(t.Context(), store, store, map[string]Plugin{
+	runner := NewRunner(t.Context(), newSnapshotCommitterMock(), &mocks.OperationsMock{}, map[string]Plugin{
 		"mlflow":  stubPlugin{},
 		"litellm": stubPlugin{},
 		"fluxcd":  stubPlugin{},
@@ -171,8 +227,12 @@ func TestListPluginsReturnsSortedNames(t *testing.T) {
 }
 
 func TestGetOperationNotFound(t *testing.T) {
-	store := newMemorySnapshotStore()
-	runner := NewRunner(t.Context(), store, store, nil, 5*time.Minute, nil)
+	store := &mocks.OperationsMock{
+		GetFunc: func(context.Context, string) (operations.Operation, error) {
+			return operations.Operation{}, operations.ErrNotFound
+		},
+	}
+	runner := NewRunner(t.Context(), &mocks.SnapshotCommitterMock{}, store, nil, 5*time.Minute, nil)
 
 	_, err := runner.GetOperation(t.Context(), "operations/missing")
 	require.Error(t, err)
