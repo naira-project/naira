@@ -38,6 +38,11 @@ func newOperationsMock() *mocks.OperationsMock {
 	}
 }
 
+// noopCommit is a catalog.SnapshotCommitFunc that always succeeds.
+func noopCommit(context.Context, string, string, uuid.UUID, []catalog.NodeClaim, []catalog.RelationClaim) (catalog.SnapshotResult, error) {
+	return catalog.SnapshotResult{}, nil
+}
+
 type commitCall struct {
 	operationName string
 	pluginName    string
@@ -46,7 +51,8 @@ type commitCall struct {
 }
 
 // commitRecorder is a catalog.SnapshotCommitFunc that records its calls and
-// returns err. Read calls only after Runner.Wait.
+// returns err. It is not safe for concurrent use: run a single plugin and
+// read calls only after Runner.Wait.
 type commitRecorder struct {
 	calls []commitCall
 	err   error
@@ -59,7 +65,12 @@ func (c *commitRecorder) commit(
 	nodes []catalog.NodeClaim,
 	relations []catalog.RelationClaim,
 ) (catalog.SnapshotResult, error) {
-	c.calls = append(c.calls, commitCall{operationName, pluginName, nodes, relations})
+	c.calls = append(c.calls, commitCall{
+		operationName: operationName,
+		pluginName:    pluginName,
+		nodes:         nodes,
+		relations:     relations,
+	})
 	return catalog.SnapshotResult{}, c.err
 }
 
@@ -67,7 +78,10 @@ func TestRunPluginAsyncSucceeds(t *testing.T) {
 	ops := newOperationsMock()
 	committer := &commitRecorder{}
 	nodes := []catalog.NodeClaim{{
-		ID:         catalog.NodeID{Kind: "model", Path: "mlflow/demo-model"},
+		ID: catalog.NodeID{
+			Kind: "model",
+			Path: "mlflow/demo-model",
+		},
 		Properties: catalog.PropertyMap{"source": "mlflow"},
 	}}
 	runner := NewRunner(t.Context(), committer.commit, ops, map[string]Plugin{
@@ -79,15 +93,14 @@ func TestRunPluginAsyncSucceeds(t *testing.T) {
 	runner.Wait()
 
 	assert.Equal(t, "mlflow", op.Plugin)
+	assert.Empty(t, ops.MarkFailedCalls())
 	require.Len(t, ops.MarkRunningCalls(), 1)
 	assert.Equal(t, op.Name, ops.MarkRunningCalls()[0].Name)
-	assert.Empty(t, ops.MarkFailedCalls())
-
-	require.Len(t, committer.calls, 1)
-	assert.Equal(t, op.Name, committer.calls[0].operationName)
-	assert.Equal(t, "mlflow", committer.calls[0].pluginName)
-	assert.Equal(t, nodes, committer.calls[0].nodes)
-	assert.Empty(t, committer.calls[0].relations)
+	assert.Equal(t, []commitCall{{
+		operationName: op.Name,
+		pluginName:    "mlflow",
+		nodes:         nodes,
+	}}, committer.calls)
 }
 
 func TestRunPluginAsyncMarksOperationFailed(t *testing.T) {
@@ -158,8 +171,7 @@ func TestRunPluginAsyncRejectsParallelRun(t *testing.T) {
 }
 
 func TestRunAllPluginsAsyncReturnsOperations(t *testing.T) {
-	committer := &commitRecorder{}
-	runner := NewRunner(t.Context(), committer.commit, newOperationsMock(), map[string]Plugin{
+	runner := NewRunner(t.Context(), noopCommit, newOperationsMock(), map[string]Plugin{
 		"mlflow":  stubPlugin{},
 		"litellm": stubPlugin{},
 	}, testPluginTimeout, nil)
