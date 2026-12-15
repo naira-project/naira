@@ -210,4 +210,42 @@ describe('buildDisplayEdges', () => {
     const edgeIntoDatasets = edges.find((edge) => edge.toNode === datasetGroup?.id);
     expect(edgeIntoDatasets?.fromNode).toBe(modelGroup?.id);
   });
+
+  it('does not merge relations from one collapsed group into two different target groups', () => {
+    // root --> model0..model4 (group A)
+    // model0..model4 --calls--> dataset0..dataset4 (group B)
+    // model0..model4 --calls--> service0..service4 (group C)
+    // Group A is collapsed, so its "calls" edges are re-pointed at A,
+    // but they go to two distinct groups and must stay as two edges.
+    const modelsLevel = childrenOf('root', 'model', MIN_GROUP_SIZE);
+    const datasetNodes = Array.from({ length: MIN_GROUP_SIZE }, (_, i) =>
+      makeNode(`dataset${i}`, { kind: 'dataset', depth: 2 }),
+    );
+    const serviceNodes = Array.from({ length: MIN_GROUP_SIZE }, (_, i) =>
+      makeNode(`service${i}`, { kind: 'service', depth: 2 }),
+    );
+    const callEdges = modelsLevel.nodes.flatMap((model) => [
+      ...datasetNodes.map((dataset) => makeEdge(model.name, dataset.name, { kind: 'calls' })),
+      ...serviceNodes.map((service) => makeEdge(model.name, service.name, { kind: 'calls' })),
+    ]);
+    const allEdges = [...modelsLevel.edges, ...callEdges];
+    const allGroups = buildGraphGroups(
+      [root, ...modelsLevel.nodes, ...datasetNodes, ...serviceNodes],
+      allEdges,
+    );
+    const modelGroup = allGroups.find((group) => group.memberKind === 'model');
+    const datasetGroup = allGroups.find((group) => group.memberKind === 'dataset');
+    const serviceGroup = allGroups.find((group) => group.memberKind === 'service');
+
+    const edges = buildDisplayEdges(allEdges, allGroups, new Set());
+
+    const callsEdges = edges.filter((edge) => edge.kind === 'calls');
+    expect(callsEdges).toHaveLength(2);
+    expect(callsEdges.map((edge) => edge.fromNode)).toEqual([modelGroup?.id, modelGroup?.id]);
+    expect(callsEdges.map((edge) => edge.toNode).sort()).toEqual(
+      [datasetGroup?.id, serviceGroup?.id].sort(),
+    );
+    // Each target group receives every member's call: 5 models x 5 targets.
+    expect(callsEdges.every((edge) => edge.count === MIN_GROUP_SIZE * MIN_GROUP_SIZE)).toBe(true);
+  });
 });
