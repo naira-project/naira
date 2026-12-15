@@ -5,9 +5,7 @@ export const MIN_GROUP_SIZE = 5;
 
 /** Returns a valid configured group size, falling back to the default for invalid values. */
 export function resolveMinimumGroupSize(value: unknown): number {
-  return typeof value === 'number' && Number.isInteger(value) && value > 0
-    ? value
-    : MIN_GROUP_SIZE;
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : MIN_GROUP_SIZE;
 }
 
 export type GraphGroup = {
