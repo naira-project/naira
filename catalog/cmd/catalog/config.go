@@ -21,6 +21,10 @@ type config struct {
 	KeycloakBaseURL         string
 	KeycloakRealm           string
 	KeycloakIssuer          string
+	OIDCBrowserAudience     string
+	OIDCAPIAudience         string
+	OpenFGAAPIURL           string
+	OpenFGAStoreName        string
 }
 
 type envConfig struct {
@@ -33,6 +37,10 @@ type envConfig struct {
 	KeycloakBaseURL         string        `env:"KEYCLOAK_BASE_URL"`
 	KeycloakRealm           string        `env:"KEYCLOAK_REALM"`
 	KeycloakIssuer          string        `env:"KEYCLOAK_ISSUER"`
+	OIDCBrowserAudience     string        `env:"OIDC_BROWSER_AUDIENCE" default:"naira-portal"`
+	OIDCAPIAudience         string        `env:"OIDC_API_AUDIENCE" default:"naira-catalog"`
+	OpenFGAAPIURL           string        `env:"OPENFGA_API_URL"`
+	OpenFGAStoreName        string        `env:"OPENFGA_STORE_NAME" default:"naira"`
 }
 
 type pluginConfig struct {
@@ -65,6 +73,10 @@ func loadConfig() (config, error) {
 		KeycloakBaseURL:         raw.KeycloakBaseURL,
 		KeycloakRealm:           raw.KeycloakRealm,
 		KeycloakIssuer:          raw.KeycloakIssuer,
+		OIDCBrowserAudience:     raw.OIDCBrowserAudience,
+		OIDCAPIAudience:         raw.OIDCAPIAudience,
+		OpenFGAAPIURL:           raw.OpenFGAAPIURL,
+		OpenFGAStoreName:        raw.OpenFGAStoreName,
 	}, nil
 }
 

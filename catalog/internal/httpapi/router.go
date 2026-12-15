@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -9,18 +10,24 @@ import (
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
 
 	"github.com/naira-project/naira/catalog/internal/auth/keycloak"
+	"github.com/naira-project/naira/catalog/internal/authz"
 	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/pluginrun"
 )
 
 // NewRouter wires up the catalog HTTP API.
 // catalogReader serves read-only graph queries (nodes/relations);
-// runner drives and reports on asynchronous plugin runs (plugins/operations).
-func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plugins catalog.PluginConfigsByName, logger *log.Logger, kc keycloak.Config) (http.Handler, error) {
+// runner drives and reports on asynchronous plugin runs (plugins/operations);
+// authorizer decides who may run plugins.
+func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plugins catalog.PluginConfigsByName, logger *log.Logger, kc keycloak.Config, authorizer authz.Authorizer) (http.Handler, error) {
 	authMiddleware, err := keycloak.NewAuthMiddleware(kc)
 	if err != nil {
 		return nil, fmt.Errorf("creating auth middleware: %w", err)
 	}
+	if authorizer == nil {
+		return nil, errors.New("authorizer must not be nil")
+	}
+	canRunPlugins := requireRelation(authorizer, "can_run_plugins", platformObject, logger)
 
 	router := chi.NewRouter()
 	router.Use(chimiddleware.RequestID)
@@ -42,8 +49,8 @@ func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plug
 
 		r.Get("/plugins", newListPluginsHandler(plugins, logger))
 		r.Get("/plugins/{plugin}", newGetPluginHandler(plugins))
-		r.Post("/plugins:run", newRunAllPluginsHandler(runner))
-		r.Post("/plugins/{plugin}:run", newRunPluginHandler(runner))
+		r.With(canRunPlugins).Post("/plugins:run", newRunAllPluginsHandler(runner))
+		r.With(canRunPlugins).Post("/plugins/{plugin}:run", newRunPluginHandler(runner))
 
 		r.Get("/operations", newListOperationsHandler(runner, logger))
 		r.Get("/operations/{operationId}", newGetOperationHandler(runner))

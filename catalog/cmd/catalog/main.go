@@ -5,14 +5,15 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"sync"
 	"syscall"
 	"time"
 
-	"github.com/Nerzal/gocloak/v13"
 	"github.com/naira-project/naira/catalog/internal/auth/keycloak"
+	"github.com/naira-project/naira/catalog/internal/authz"
 	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/httpapi"
 	"github.com/naira-project/naira/catalog/internal/operations"
@@ -35,7 +36,6 @@ func main() {
 	}
 	defer cleanup()
 
-	keycloakClient := gocloak.NewClient(config.KeycloakBaseURL)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -46,11 +46,21 @@ func main() {
 		logger.Fatalf("failed to configure scheduler: %v", err)
 	}
 
-	router, err := httpapi.NewRouter(store, runner, config.Plugins, logger, keycloak.Config{
-		Client: keycloakClient,
-		Realm:  config.KeycloakRealm,
-		Issuer: config.KeycloakIssuer,
+	verifier, err := keycloak.NewOIDCVerifier(ctx, keycloak.OIDCConfig{
+		JWKSURL:         config.KeycloakBaseURL + "/realms/" + url.PathEscape(config.KeycloakRealm) + "/protocol/openid-connect/certs",
+		Issuer:          config.KeycloakIssuer,
+		BrowserAudience: config.OIDCBrowserAudience,
+		APIAudience:     config.OIDCAPIAudience,
 	})
+	if err != nil {
+		logger.Fatalf("failed to create token verifier: %v", err)
+	}
+	authorizer, err := newAuthorizer(ctx, config, logger)
+	if err != nil {
+		logger.Fatalf("failed to set up authorization: %v", err)
+	}
+
+	router, err := httpapi.NewRouter(store, runner, config.Plugins, logger, keycloak.Config{Verifier: verifier}, authorizer)
 	if err != nil {
 		logger.Fatalf("failed to create router: %v", err)
 	}
@@ -106,4 +116,29 @@ func shutdown(
 
 	// Wait for any in-flight plugin runs to finish before exiting.
 	runner.Wait()
+}
+
+// newAuthorizer bootstraps OpenFGA, retrying for up to a minute, or returns
+// authz.AllowAll when OpenFGA is not configured.
+func newAuthorizer(ctx context.Context, c config, logger *log.Logger) (authz.Authorizer, error) {
+	if c.OpenFGAAPIURL == "" {
+		logger.Printf("authorization disabled: OPENFGA_API_URL is empty")
+		return authz.AllowAll{}, nil
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	for {
+		a, err := authz.NewOpenFGA(ctx, authz.OpenFGAConfig{APIURL: c.OpenFGAAPIURL, StoreName: c.OpenFGAStoreName})
+		if err == nil {
+			logger.Printf("authorization: OpenFGA store %s, model %s", a.StoreID, a.ModelID)
+			return a, nil
+		}
+		logger.Printf("OpenFGA bootstrap failed, retrying: %v", err)
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("bootstrapping OpenFGA: %w", err)
+		case <-time.After(2 * time.Second):
+		}
+	}
 }

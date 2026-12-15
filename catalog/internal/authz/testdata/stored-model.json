@@ -1,0 +1,148 @@
+{
+  "schema_version": "1.1",
+  "type_definitions": [
+    {
+      "type": "user",
+      "relations": {},
+      "metadata": null
+    },
+    {
+      "type": "platform",
+      "relations": {
+        "can_run_plugins": {
+          "computedUserset": {
+            "object": "",
+            "relation": "operator"
+          }
+        },
+        "operator": {
+          "this": {}
+        }
+      },
+      "metadata": {
+        "relations": {
+          "can_run_plugins": {
+            "directly_related_user_types": [],
+            "module": "",
+            "source_info": null
+          },
+          "operator": {
+            "directly_related_user_types": [
+              {
+                "type": "user",
+                "condition": ""
+              }
+            ],
+            "module": "",
+            "source_info": null
+          }
+        },
+        "module": "",
+        "source_info": null
+      }
+    },
+    {
+      "type": "project",
+      "relations": {
+        "can_edit": {
+          "computedUserset": {
+            "object": "",
+            "relation": "owner"
+          }
+        },
+        "can_share": {
+          "computedUserset": {
+            "object": "",
+            "relation": "owner"
+          }
+        },
+        "can_view": {
+          "union": {
+            "child": [
+              {
+                "computedUserset": {
+                  "object": "",
+                  "relation": "owner"
+                }
+              },
+              {
+                "computedUserset": {
+                  "object": "",
+                  "relation": "named_viewer"
+                }
+              },
+              {
+                "computedUserset": {
+                  "object": "",
+                  "relation": "public_viewer"
+                }
+              }
+            ]
+          }
+        },
+        "named_viewer": {
+          "this": {}
+        },
+        "owner": {
+          "this": {}
+        },
+        "public_viewer": {
+          "this": {}
+        }
+      },
+      "metadata": {
+        "relations": {
+          "can_edit": {
+            "directly_related_user_types": [],
+            "module": "",
+            "source_info": null
+          },
+          "can_share": {
+            "directly_related_user_types": [],
+            "module": "",
+            "source_info": null
+          },
+          "can_view": {
+            "directly_related_user_types": [],
+            "module": "",
+            "source_info": null
+          },
+          "named_viewer": {
+            "directly_related_user_types": [
+              {
+                "type": "user",
+                "condition": ""
+              }
+            ],
+            "module": "",
+            "source_info": null
+          },
+          "owner": {
+            "directly_related_user_types": [
+              {
+                "type": "user",
+                "condition": ""
+              }
+            ],
+            "module": "",
+            "source_info": null
+          },
+          "public_viewer": {
+            "directly_related_user_types": [
+              {
+                "type": "user",
+                "wildcard": {},
+                "condition": ""
+              }
+            ],
+            "module": "",
+            "source_info": null
+          }
+        },
+        "module": "",
+        "source_info": null
+      }
+    }
+  ],
+  "conditions": {}
+}

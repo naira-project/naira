@@ -23,6 +23,15 @@ keycloak:
   issuer: http://localhost:8080/realms/naira
   authUrl: http://localhost:8080/realms/naira/protocol/openid-connect/auth
   baseDomain: localhost
+  # Required aud of ID tokens (from the portal) and of access tokens.
+  browserAudience: naira-portal
+  apiAudience: naira-catalog
+
+# Authorization. Not installed by this chart. Empty apiUrl switches it off:
+# every signed-in user may run plugins.
+openfga:
+  apiUrl: ""
+  storeName: naira
 
 catalog:
   enabled: true

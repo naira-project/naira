@@ -1,0 +1,20 @@
+model
+  schema 1.1
+
+# Keycloak subject (sub claim), for people and service accounts alike.
+type user
+
+# The Naira installation itself; one object, platform:naira.
+type platform
+  relations
+    define operator: [user]
+    define can_run_plugins: operator
+
+type project
+  relations
+    define owner: [user]
+    define named_viewer: [user]
+    define public_viewer: [user:*]
+    define can_view: owner or named_viewer or public_viewer
+    define can_edit: owner
+    define can_share: owner

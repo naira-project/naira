@@ -57,20 +57,43 @@ func New(t *testing.T, realm string) *Server {
 	}
 }
 
-// SignAccessToken returns a signed access token for the given subject, valid
-// for one hour, with an "iss" claim matching s.Issuer.
+// APIAudience is the aud claim of tokens from SignAccessToken.
+const APIAudience = "naira-catalog"
+
+// SignAccessToken returns a signed access token (typ Bearer, aud APIAudience)
+// for the given subject, valid for one hour, with an "iss" claim matching
+// s.Issuer.
 func (s *Server) SignAccessToken(t *testing.T, subject string) string {
 	t.Helper()
+	return s.SignToken(t, jwt.MapClaims{"sub": subject})
+}
 
+// SignToken returns a signed token with the claims of SignAccessToken for
+// claims["sub"], overridden and extended by claims. A nil value removes a claim.
+func (s *Server) SignToken(t *testing.T, claims jwt.MapClaims) string {
+	t.Helper()
+
+	subject, _ := claims["sub"].(string)
 	now := time.Now()
-	token, err := s.keypair.SignJWT(jwt.MapClaims{
+	all := jwt.MapClaims{
 		"iss":                s.Issuer,
 		"sub":                subject,
+		"typ":                "Bearer",
+		"aud":                APIAudience,
 		"email":              subject + "@example.com",
 		"preferred_username": subject,
 		"iat":                now.Unix(),
 		"exp":                now.Add(time.Hour).Unix(),
-	})
-	require.NoError(t, err, "signing mock access token")
+	}
+	for k, v := range claims {
+		if v == nil {
+			delete(all, k)
+			continue
+		}
+		all[k] = v
+	}
+
+	token, err := s.keypair.SignJWT(all)
+	require.NoError(t, err, "signing mock token")
 	return token
 }

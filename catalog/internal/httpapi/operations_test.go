@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/naira-project/naira/catalog/internal/authz"
 	"github.com/naira-project/naira/catalog/internal/httpapi/mocks"
 	"github.com/naira-project/naira/catalog/internal/operations"
 	"github.com/naira-project/naira/catalog/internal/pluginrun"
@@ -98,7 +99,7 @@ func TestRunPluginEndpoint(t *testing.T) {
 					return tt.runnerOp, tt.runnerErr
 				},
 			}
-			router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak)
+			router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak, authz.AllowAll{})
 			require.NoError(t, err)
 
 			rec := doRequest(t, router, http.MethodPost, "/v1/plugins/mlflow:run")
@@ -213,7 +214,7 @@ func TestRunAllPluginsEndpoint(t *testing.T) {
 					return tt.ops
 				},
 			}
-			router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak)
+			router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak, authz.AllowAll{})
 			require.NoError(t, err)
 
 			rec := doRequest(t, router, http.MethodPost, "/v1/plugins:run")
@@ -320,7 +321,7 @@ func TestGetOperationEndpoint(t *testing.T) {
 					return tt.runnerOp, tt.runnerErr
 				},
 			}
-			router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak)
+			router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak, authz.AllowAll{})
 			require.NoError(t, err)
 
 			rec := doRequest(t, router, http.MethodGet, "/v1/operations/plugin-run-1")
@@ -356,7 +357,7 @@ func TestListOperationsEndpoint(t *testing.T) {
 				}, nil
 			},
 		}
-		router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak)
+		router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak, authz.AllowAll{})
 		require.NoError(t, err)
 
 		rec := doRequest(t, router, http.MethodGet, "/v1/operations")
@@ -376,7 +377,7 @@ func TestListOperationsEndpoint(t *testing.T) {
 				}, nil
 			},
 		}
-		router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak)
+		router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak, authz.AllowAll{})
 		require.NoError(t, err)
 
 		rec := doRequest(t, router, http.MethodGet, "/v1/operations?filter=plugin=%22seed%22")
@@ -396,7 +397,7 @@ func TestListOperationsEndpoint(t *testing.T) {
 				}, nil
 			},
 		}
-		router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak)
+		router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak, authz.AllowAll{})
 		require.NoError(t, err)
 
 		rec := doRequest(t, router, http.MethodGet, "/v1/operations?pageSize=1")
@@ -415,7 +416,7 @@ func TestListOperationsEndpoint(t *testing.T) {
 				return nil, nil
 			},
 		}
-		router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak)
+		router, err := NewRouter(&mocks.CatalogReaderMock{}, runner, nil, discardLogger, testKeycloak, authz.AllowAll{})
 		require.NoError(t, err)
 
 		rec := doRequest(t, router, http.MethodGet, "/v1/operations?filter=state=%22running%22")

@@ -11,11 +11,11 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/naira-project/naira/catalog/internal/auth/keycloak"
+	"github.com/naira-project/naira/catalog/internal/authz"
 	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/httpapi/mocks"
 )
@@ -24,26 +24,19 @@ import (
 //go:generate moq -out mocks/plugin_runner_mock.go -pkg mocks -skip-ensure ../pluginrun PluginRunner
 
 const testBearerToken = "test-token"
-const testIssuer = "http://localhost:8080/realms/naira"
 
 var (
-	testKeycloak  = keycloak.Config{Client: stubTokenDecoder{}, Issuer: testIssuer}
+	testKeycloak  = keycloak.Config{Verifier: stubVerifier{}}
 	discardLogger = log.New(io.Discard, "", 0)
 )
 
-type stubTokenDecoder struct{}
+type stubVerifier struct{}
 
-func (stubTokenDecoder) DecodeAccessToken(_ context.Context, accessToken, _ string) (*jwt.Token, *jwt.MapClaims, error) {
-	if accessToken != testBearerToken {
-		return nil, nil, errors.New("invalid token")
+func (stubVerifier) Verify(_ context.Context, rawToken string) (keycloak.Principal, error) {
+	if rawToken != testBearerToken {
+		return keycloak.Principal{}, errors.New("invalid token")
 	}
-
-	claims := jwt.MapClaims{
-		"sub":                "test-user",
-		"preferred_username": "test-user",
-		"iss":                testIssuer,
-	}
-	return nil, &claims, nil
+	return keycloak.Principal{Subject: "test-user", Username: "test-user"}, nil
 }
 
 func withAuth(req *http.Request, bearerToken string) *http.Request {
@@ -106,7 +99,7 @@ func TestRouterServesCurrentEndpoints(t *testing.T) {
 			return []catalog.Relation{usesModelRelation, usedByRelation}, nil
 		},
 	}
-	router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
+	router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak, authz.AllowAll{})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -206,7 +199,7 @@ func TestListNodesSortsByName(t *testing.T) {
 			return []catalog.Node{modelNode, appNode}, nil // intentionally not sorted
 		},
 	}
-	router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
+	router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak, authz.AllowAll{})
 	require.NoError(t, err)
 
 	rec := doRequest(t, router, http.MethodGet, "/v1/nodes")
@@ -230,7 +223,7 @@ func TestGetNode(t *testing.T) {
 				return node, nil
 			},
 		}
-		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
+		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak, authz.AllowAll{})
 		require.NoError(t, err)
 
 		rec := doRequest(t, router, http.MethodGet, "/v1/nodes/owner/%40naira-project/dev")
@@ -256,7 +249,7 @@ func TestGetNode(t *testing.T) {
 				return catalog.Node{}, fmt.Errorf("node: %w", catalog.ErrNodeNotFound)
 			},
 		}
-		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
+		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak, authz.AllowAll{})
 		require.NoError(t, err)
 
 		rec := doRequest(t, router, http.MethodGet, "/v1/nodes/model/missing")
@@ -271,7 +264,7 @@ func TestListKindsEndpoint(t *testing.T) {
 		reader := &mocks.CatalogReaderMock{
 			ListKindsFunc: func(context.Context) ([]string, error) { return kinds, nil },
 		}
-		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
+		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak, authz.AllowAll{})
 		require.NoError(t, err)
 		return router, reader
 	}
@@ -332,7 +325,7 @@ func TestListKindsEndpoint(t *testing.T) {
 		reader := &mocks.CatalogReaderMock{
 			ListKindsFunc: func(context.Context) ([]string, error) { return nil, errors.New("database offline") },
 		}
-		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
+		router, err := NewRouter(reader, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak, authz.AllowAll{})
 		require.NoError(t, err)
 
 		rec := doRequest(t, router, http.MethodGet, "/v1/kinds")
@@ -351,7 +344,7 @@ func TestListKindsEndpoint(t *testing.T) {
 }
 
 func TestAuthVerify(t *testing.T) {
-	router, err := NewRouter(&mocks.CatalogReaderMock{}, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak)
+	router, err := NewRouter(&mocks.CatalogReaderMock{}, &mocks.PluginRunnerMock{}, nil, discardLogger, testKeycloak, authz.AllowAll{})
 	require.NoError(t, err)
 
 	tests := []struct {

@@ -6,44 +6,40 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-
-	"github.com/golang-jwt/jwt/v5"
 )
 
 type contextKey string
 
-const claimsKey contextKey = "claims"
+const principalKey contextKey = "principal"
 
-type TokenDecoder interface {
-	DecodeAccessToken(ctx context.Context, accessToken, realm string) (*jwt.Token, *jwt.MapClaims, error)
+// Principal is the identity of a verified caller.
+type Principal struct {
+	// Subject is the token's sub claim; the identity used for authorization.
+	Subject string
+	// Username is preferred_username; for display only, as usernames can change.
+	Username string
+	Email    string
+	// Groups is the groups claim, empty unless the realm maps it.
+	Groups []string
 }
 
-// Config holds the client, realm, and expected issuer needed for token verification.
+// Verifier turns a raw bearer token into a Principal.
+type Verifier interface {
+	Verify(ctx context.Context, rawToken string) (Principal, error)
+}
+
+// Config holds what NewAuthMiddleware needs to authenticate requests.
 type Config struct {
-	Client TokenDecoder
-	Realm  string
-	Issuer string
+	Verifier Verifier
 }
 
-// TokenClaims holds the user identity extracted from a verified Keycloak JWT.
-type TokenClaims struct {
-	UserID            string
-	Email             string
-	PreferredUsername string
-}
-
-// NewAuthMiddleware returns an HTTP middleware that validates the Bearer
-// token from each request's Authorization header against cfg.Issuer via
-// cfg.Client, rejecting the request with 401 if the header is missing, the
-// token is malformed or invalid, or the issuer does not match. It does not
-// perform any authorization/permission checks. On success, it parses the
-// token's claims into a TokenClaims and stores them on the request context.
+// NewAuthMiddleware returns an HTTP middleware that authenticates the Bearer
+// token of each request with cfg.Verifier, rejecting the request with 401 if
+// the header is missing or the token does not verify. On success it stores
+// the Principal on the request context; see PrincipalFrom.
 func NewAuthMiddleware(cfg Config) (func(http.Handler) http.Handler, error) {
-	if cfg.Client == nil {
-		return nil, errors.New("keycloak: Config.Client must not be nil")
-	}
-	if cfg.Issuer == "" {
-		return nil, errors.New("keycloak: Config.Issuer must not be empty")
+	if cfg.Verifier == nil {
+		return nil, errors.New("keycloak: Config.Verifier must not be nil")
 	}
 
 	middleware := func(next http.Handler) http.Handler {
@@ -59,26 +55,14 @@ func NewAuthMiddleware(cfg Config) (func(http.Handler) http.Handler, error) {
 				writeJSONError(w, http.StatusUnauthorized, "authorization header must be Bearer {token}")
 				return
 			}
-			tokenString := strings.TrimSpace(after)
 
-			_, rawClaims, err := cfg.Client.DecodeAccessToken(r.Context(), tokenString, cfg.Realm)
-			if err != nil || rawClaims == nil {
+			principal, err := cfg.Verifier.Verify(r.Context(), strings.TrimSpace(after))
+			if err != nil {
 				writeJSONError(w, http.StatusUnauthorized, "invalid token")
 				return
 			}
 
-			if stringClaim(*rawClaims, "iss") != cfg.Issuer {
-				writeJSONError(w, http.StatusUnauthorized, "invalid token")
-				return
-			}
-
-			claims := parseTokenClaims(rawClaims)
-			if claims.UserID == "" {
-				writeJSONError(w, http.StatusUnauthorized, "invalid token")
-				return
-			}
-
-			ctx := context.WithValue(r.Context(), claimsKey, claims)
+			ctx := context.WithValue(r.Context(), principalKey, principal)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -86,28 +70,14 @@ func NewAuthMiddleware(cfg Config) (func(http.Handler) http.Handler, error) {
 	return middleware, nil
 }
 
+// PrincipalFrom returns the Principal NewAuthMiddleware stored on ctx.
+func PrincipalFrom(ctx context.Context) (Principal, bool) {
+	p, ok := ctx.Value(principalKey).(Principal)
+	return p, ok
+}
+
 func writeJSONError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
-}
-
-func parseTokenClaims(rawClaims *jwt.MapClaims) TokenClaims {
-	claims := *rawClaims
-	tc := TokenClaims{
-		UserID:            stringClaim(claims, "sub"),
-		Email:             stringClaim(claims, "email"),
-		PreferredUsername: stringClaim(claims, "preferred_username"),
-	}
-
-	return tc
-}
-
-func stringClaim(claims map[string]interface{}, key string) string {
-	if v, ok := claims[key]; ok {
-		if s, ok := v.(string); ok {
-			return s
-		}
-	}
-	return ""
 }

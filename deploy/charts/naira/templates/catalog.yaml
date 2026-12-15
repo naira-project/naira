@@ -71,6 +71,16 @@ spec:
               value: {{ .Values.keycloak.realm | quote }}
             - name: KEYCLOAK_ISSUER
               value: {{ .Values.keycloak.issuer | quote }}
+            - name: OIDC_BROWSER_AUDIENCE
+              value: {{ .Values.keycloak.browserAudience | quote }}
+            - name: OIDC_API_AUDIENCE
+              value: {{ .Values.keycloak.apiAudience | quote }}
+            {{- with .Values.openfga.apiUrl }}
+            - name: OPENFGA_API_URL
+              value: {{ . | quote }}
+            - name: OPENFGA_STORE_NAME
+              value: {{ $.Values.openfga.storeName | quote }}
+            {{- end }}
           ports:
             - {name: http, containerPort: {{ .Values.catalog.port }}}
           startupProbe:

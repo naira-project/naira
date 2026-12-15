@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/naira-project/naira/catalog/internal/authz"
 	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/httpapi/mocks"
 )
@@ -17,7 +18,7 @@ func TestListPluginsEndpoint(t *testing.T) {
 		"zeta":   {Schedule: "0 0 * * *"},
 		"alpha":  {Schedule: "*/5 * * * *"},
 		"manual": {},
-	}, discardLogger, testKeycloak)
+	}, discardLogger, testKeycloak, authz.AllowAll{})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -64,7 +65,7 @@ func TestListPluginsEndpoint(t *testing.T) {
 func TestGetPluginEndpoint(t *testing.T) {
 	router, err := NewRouter(&mocks.CatalogReaderMock{}, &mocks.PluginRunnerMock{}, catalog.PluginConfigsByName{
 		"mlflow": {Schedule: "*/5 * * * *"},
-	}, discardLogger, testKeycloak)
+	}, discardLogger, testKeycloak, authz.AllowAll{})
 	require.NoError(t, err)
 
 	tests := []struct {

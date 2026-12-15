@@ -1,0 +1,44 @@
+# Run: fga model test --tests naira.fga.yaml
+name: naira-authz
+model_file: ./naira.fga
+
+tests:
+  - name: only operators run plugins
+    tuples:
+      - { user: user:u1, relation: operator, object: platform:naira }
+    check:
+      - user: user:u1
+        object: platform:naira
+        assertions: { can_run_plugins: true }
+      - user: user:u2
+        object: platform:naira
+        assertions: { can_run_plugins: false }
+
+  - name: private project
+    tuples:
+      - { user: user:u1, relation: owner, object: project:churn }
+    check:
+      - user: user:u1
+        object: project:churn
+        assertions: { can_view: true, can_edit: true, can_share: true }
+      - user: user:u2
+        object: project:churn
+        assertions: { can_view: false, can_edit: false, can_share: false }
+
+  - name: internal project with a named user
+    tuples:
+      - { user: user:u1, relation: owner, object: project:churn }
+      - { user: user:u2, relation: named_viewer, object: project:churn }
+    check:
+      - user: user:u2
+        object: project:churn
+        assertions: { can_view: true, can_edit: false, can_share: false }
+
+  - name: public project
+    tuples:
+      - { user: user:u1, relation: owner, object: project:churn }
+      - { user: "user:*", relation: public_viewer, object: project:churn }
+    check:
+      - user: user:u3
+        object: project:churn
+        assertions: { can_view: true, can_edit: false, can_share: false }
