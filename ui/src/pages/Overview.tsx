@@ -1,7 +1,7 @@
+import { WidgetsContainer } from '@/components/overview/WidgetsContainer';
 import { WelcomeBannerIllustration } from '../components/overview/WelcomeBannerIllustration';
 import { WelcomeBannerIntro } from '../components/overview/WelcomeBannerIntro';
 import { WelcomeBannerTagline } from '../components/overview/WelcomeBannerTagline';
-import { WidgetsContainer } from '@/components/overview/WidgetsContainer';
 
 export default function NewOverview() {
   return (
