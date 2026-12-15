@@ -23,8 +23,8 @@ test('shows the same key from two plugins under each source, in API order', () =
 
   const headings = screen.getAllByRole('heading', { level: 3 });
   expect(headings.map((heading) => heading.textContent)).toEqual([
-    'model Properties · mlflow/clusterA',
-    'model Properties · litellm',
+    'Model Properties · mlflow/clusterA',
+    'Model Properties · litellm',
   ]);
 
   const [mlflowSection, litellmSection] = headings.map(
@@ -47,7 +47,7 @@ test('skips plugins that reported no properties', () => {
   );
 
   expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
-    'model Properties · litellm',
+    'Model Properties · litellm',
   ]);
 });
 

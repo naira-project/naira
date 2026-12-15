@@ -1,4 +1,4 @@
-import { BrainCircuit, Cloud, Wrench } from 'lucide-react';
+import { Bot, BrainCircuit, Cloud, Wrench } from 'lucide-react';
 import type { RelatedNodesConfig } from '../components/RelatedNodes';
 
 export const RELATED_NODES_CONFIG_BY_KIND: Record<string, RelatedNodesConfig> = {
@@ -30,6 +30,13 @@ export const RELATED_NODES_CONFIG_BY_KIND: Record<string, RelatedNodesConfig> = 
     description: 'The inference endpoint that serves this model.',
     emptyText:
       'No inference endpoint serves this model. Endpoints only appear once the model has received traffic within the metrics lookback window.',
+  },
+  agent_card: {
+    relationKind: 'described_by',
+    direction: 'incoming',
+    title: 'Agents',
+    icon: Bot,
+    emptyText: 'No agent references this Agent Card.',
   },
 };
 

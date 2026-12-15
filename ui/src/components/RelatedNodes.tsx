@@ -34,7 +34,7 @@ export interface RelatedNodesConfig {
   description?: string;
 }
 
-interface RelatedNode {
+export interface RelatedNode {
   name: string;
   kind: string;
   path: string;
@@ -51,13 +51,14 @@ interface RelatedNodesProps {
 /**
  * Neighbours of `node` reached via one relation kind, from the cached depth-1
  * graph slice. Lets other components ask "does this node have any?" without
- * rendering the list.
+ * rendering the list. Returns none while `node` is still loading.
  */
-export function useRelatedNodes(node: NodeResource, config: RelatedNodesConfig) {
-  const { graph, loading, error } = useCatalogGraph({ name: node.name }, 1);
+export function useRelatedNodes(node: NodeResource | null, config: RelatedNodesConfig) {
+  const nodeName = node?.name;
+  const { graph, loading, error } = useCatalogGraph(nodeName ? { name: nodeName } : null, 1);
   const related = useMemo(
-    () => relatedNodesFromGraph(graph, node.name, config),
-    [graph, node.name, config],
+    () => (nodeName ? relatedNodesFromGraph(graph, nodeName, config) : []),
+    [graph, nodeName, config],
   );
 
   return { related, loading, error };
