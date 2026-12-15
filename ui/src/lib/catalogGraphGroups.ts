@@ -1,7 +1,14 @@
 import type { CatalogGraphEdge, CatalogGraphNode } from './catalogGraph';
 
-/** Groups smaller than this stay as individual nodes. */
+/** Default minimum group size; groups smaller than this stay as individual nodes. */
 export const MIN_GROUP_SIZE = 5;
+
+/** Returns a valid configured group size, falling back to the default for invalid values. */
+export function resolveMinimumGroupSize(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
+    ? value
+    : MIN_GROUP_SIZE;
+}
 
 export type GraphGroup = {
   id: string;
@@ -19,13 +26,14 @@ export type DisplayEdge = CatalogGraphEdge & {
 };
 
 /**
- * Finds groups of at least MIN_GROUP_SIZE nodes of the same kind and depth
+ * Finds groups of at least `minimumGroupSize` nodes of the same kind and depth
  * connected to the same node by the same relation kind and direction.
  * A node belongs to at most one group; bigger groups claim their members first.
  */
 export function buildGraphGroups(
   nodes: CatalogGraphNode[],
   edges: CatalogGraphEdge[],
+  minimumGroupSize = MIN_GROUP_SIZE,
 ): GraphGroup[] {
   const nodeByName = new Map(nodes.map((node) => [node.name, node]));
   const buckets = new Map<string, GraphGroup>();
@@ -54,7 +62,7 @@ export function buildGraphGroups(
 
   for (const group of bySize) {
     const members = group.members.filter((member) => !claimed.has(member.name));
-    if (members.length < MIN_GROUP_SIZE) continue;
+    if (members.length < minimumGroupSize) continue;
     for (const member of members) claimed.add(member.name);
     groups.push({ ...group, members });
   }

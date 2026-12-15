@@ -36,12 +36,14 @@ import {
   type CatalogGraphRoot,
   useCatalogGraph,
 } from '../hooks/useCatalogGraph';
+import { useRuntimeConfig } from '../hooks/useRuntimeConfig';
 import {
   buildDisplayEdges,
   buildGraphGroups,
   type DisplayEdge,
   type GraphGroup,
   hiddenMembers,
+  resolveMinimumGroupSize,
 } from '../lib/catalogGraphGroups';
 
 // TODO: how to make in a way that is not hardcoded?
@@ -326,9 +328,11 @@ export default function CatalogGraph({ rootNode, toolbarAddon }: CatalogGraphPro
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [expandedGroupIds, setExpandedGroupIds] = useState<Set<string>>(() => new Set());
   const { graph, loading, error } = useCatalogGraph(rootNode, depth);
+  const { catalogGraph } = useRuntimeConfig();
+  const minimumGroupSize = resolveMinimumGroupSize(catalogGraph?.minimumGroupSize);
   const groups = useMemo(
-    () => buildGraphGroups(graph.nodes, graph.edges),
-    [graph.nodes, graph.edges],
+    () => buildGraphGroups(graph.nodes, graph.edges, minimumGroupSize),
+    [graph.nodes, graph.edges, minimumGroupSize],
   );
   const displayEdges = useMemo(
     () => buildDisplayEdges(graph.edges, groups, expandedGroupIds),

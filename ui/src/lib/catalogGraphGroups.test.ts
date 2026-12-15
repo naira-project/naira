@@ -5,6 +5,7 @@ import {
   buildGraphGroups,
   hiddenMembers,
   MIN_GROUP_SIZE,
+  resolveMinimumGroupSize,
 } from './catalogGraphGroups';
 
 // ---------------------------------------------------------------------------
@@ -53,10 +54,33 @@ function childrenOf(
 const root = makeNode('root', { kind: 'service', depth: 0, isRoot: true });
 
 // ---------------------------------------------------------------------------
+// resolveMinimumGroupSize
+// ---------------------------------------------------------------------------
+
+describe('resolveMinimumGroupSize', () => {
+  it('uses a positive integer configuration value', () => {
+    expect(resolveMinimumGroupSize(3)).toBe(3);
+  });
+
+  it.each([undefined, null, 0, -1, 1.5, '3'])('uses the default for invalid value %s', (value) => {
+    expect(resolveMinimumGroupSize(value)).toBe(MIN_GROUP_SIZE);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // buildGraphGroups
 // ---------------------------------------------------------------------------
 
 describe('buildGraphGroups', () => {
+  it('uses a configured minimum group size', () => {
+    const models = childrenOf('root', 'model', 3);
+
+    const groups = buildGraphGroups([root, ...models.nodes], models.edges, 3);
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].members).toHaveLength(3);
+  });
+
   it('creates a group when enough nodes share the same parent, relation and kind', () => {
     const models = childrenOf('root', 'model', MIN_GROUP_SIZE);
 
