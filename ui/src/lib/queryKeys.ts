@@ -20,5 +20,8 @@ export const queryKeys = {
   schedules: ['schedules'] as const,
   operations: ['operations'] as const,
 
+  permissions: (object: string, relations: string[]) =>
+    ['permissions', object, [...relations].sort()] as const,
+
   runtimeConfig: (token: string | null) => ['runtimeConfig', token] as const,
 };

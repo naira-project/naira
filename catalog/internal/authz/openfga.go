@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	openfga "github.com/openfga/go-sdk"
@@ -73,6 +74,35 @@ func (a *OpenFGA) Check(ctx context.Context, user, relation, object string) (boo
 		return false, fmt.Errorf("checking %s %s %s: %w", user, relation, object, err)
 	}
 	return resp.GetAllowed(), nil
+}
+
+// CheckRelations returns the subset of relations user has on object, in the
+// order given, from one BatchCheck. Any failed check fails the call.
+func (a *OpenFGA) CheckRelations(ctx context.Context, user, object string, relations []string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+
+	checks := make([]client.ClientBatchCheckItem, len(relations))
+	for i, relation := range relations {
+		checks[i] = client.ClientBatchCheckItem{User: user, Relation: relation, Object: object, CorrelationId: strconv.Itoa(i)}
+	}
+	resp, err := a.client.BatchCheck(ctx).Body(client.ClientBatchCheckRequest{Checks: checks}).Execute()
+	if err != nil {
+		return nil, fmt.Errorf("batch checking %s on %s: %w", user, object, err)
+	}
+
+	results := resp.GetResult()
+	allowed := []string{}
+	for i, relation := range relations {
+		r, ok := results[strconv.Itoa(i)]
+		if !ok || r.Error != nil {
+			return nil, fmt.Errorf("checking %s %s %s: no result", user, relation, object)
+		}
+		if r.GetAllowed() {
+			allowed = append(allowed, relation)
+		}
+	}
+	return allowed, nil
 }
 
 func findOrCreateStore(ctx context.Context, c *client.OpenFgaClient, name string) (string, error) {

@@ -5,9 +5,12 @@ import { useSearchParams } from 'react-router';
 import { PluginErrorModal } from '../components/PluginErrorModal';
 import { PluginStatusBadge } from '../components/PluginStatusBadge';
 import { Button } from '../components/ui/button';
+import { CAN_RUN_PLUGINS, PLATFORM_OBJECT, usePermissions } from '../hooks/usePermissions';
 import { usePluginsStatus } from '../hooks/usePluginOperations';
 import type { ErrorResource, OperationResource, PluginResource } from '../lib/catalogApi';
 import { formatDuration, formatRelativeTime, latestOperationPerPlugin } from '../lib/utils';
+
+const RUN_DENIED_HINT = 'Only operators can run plugins.';
 
 /** Dedicated page for managing plugin ingestion and schedules. */
 export default function PluginsPage() {
@@ -36,6 +39,9 @@ export default function PluginsPage() {
     ? plugins.filter((plugin) => allowedPlugins.includes(plugin.name))
     : plugins;
   const visibleRunActive = visiblePlugins.some((plugin) => runningPlugins.has(plugin.name));
+  const permissions = usePermissions(PLATFORM_OBJECT, [CAN_RUN_PLUGINS]);
+  const canRun = permissions.has(CAN_RUN_PLUGINS);
+  const runDeniedHint = !canRun && !permissions.loading ? RUN_DENIED_HINT : undefined;
 
   const [selectedError, setSelectedError] = useState<{
     plugin: string;
@@ -62,6 +68,7 @@ export default function PluginsPage() {
             </p>
           </div>
           <div className="flex-1" />
+          {runDeniedHint && <span className="text-xs text-muted-foreground">{runDeniedHint}</span>}
           <Button
             type="button"
             variant="ghost"
@@ -77,7 +84,8 @@ export default function PluginsPage() {
           <Button
             type="button"
             onClick={handleRunVisible}
-            disabled={visibleRunActive || visiblePlugins.length === 0}
+            disabled={!canRun || visibleRunActive || visiblePlugins.length === 0}
+            title={runDeniedHint}
             className="bg-primary px-3 py-1.5 text-sm text-white hover:bg-primary/80 disabled:opacity-60"
           >
             <RefreshCw size={14} className={visibleRunActive ? 'animate-spin' : ''} />
@@ -116,6 +124,8 @@ export default function PluginsPage() {
             operations={operations}
             loading={loading}
             runningPlugins={runningPlugins}
+            canRun={canRun}
+            runDeniedHint={runDeniedHint}
             onRun={runOne}
             onViewError={(plugin, error) => setSelectedError({ plugin, error })}
           />
@@ -135,6 +145,8 @@ interface StatusTabProps {
   operations: OperationResource[];
   loading: boolean;
   runningPlugins: Set<string>;
+  canRun: boolean;
+  runDeniedHint?: string;
   onRun: (plugin: string) => void;
   onViewError: (plugin: string, error: ErrorResource) => void;
 }
@@ -144,6 +156,8 @@ function StatusTab({
   operations,
   loading,
   runningPlugins,
+  canRun,
+  runDeniedHint,
   onRun,
   onViewError,
 }: StatusTabProps) {
@@ -237,7 +251,8 @@ function StatusTab({
                   type="button"
                   size="sm"
                   onClick={() => onRun(plugin.name)}
-                  disabled={running}
+                  disabled={!canRun || running}
+                  title={runDeniedHint}
                   className="rounded-md bg-primary px-2.5 py-1.5 text-xs text-white hover:bg-primary/80 disabled:opacity-50"
                 >
                   {running ? <RefreshCw size={12} className="animate-spin" /> : <Play size={12} />}

@@ -87,7 +87,8 @@ func isClientRequestError(err error) bool {
 		errors.Is(err, errInvalidFilter) ||
 		errors.Is(err, errInvalidOrderBy) ||
 		errors.Is(err, catalog.ErrInvalidIngestion) ||
-		errors.Is(err, errInvalidPageSize)
+		errors.Is(err, errInvalidPageSize) ||
+		errors.Is(err, errInvalidPermissionCheck)
 }
 
 func int32FromCount(value int, logger *log.Logger) int32 {

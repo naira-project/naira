@@ -18,7 +18,7 @@ import (
 // NewRouter wires up the catalog HTTP API.
 // catalogReader serves read-only graph queries (nodes/relations);
 // runner drives and reports on asynchronous plugin runs (plugins/operations);
-// authorizer decides who may run plugins.
+// authorizer decides who may run plugins and answers permission checks.
 func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plugins catalog.PluginConfigsByName, logger *log.Logger, kc keycloak.Config, authorizer authz.Authorizer) (http.Handler, error) {
 	authMiddleware, err := keycloak.NewAuthMiddleware(kc)
 	if err != nil {
@@ -27,7 +27,7 @@ func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plug
 	if authorizer == nil {
 		return nil, errors.New("authorizer must not be nil")
 	}
-	canRunPlugins := requireRelation(authorizer, "can_run_plugins", platformObject, logger)
+	canRunPlugins := requireRelation(authorizer, "can_run_plugins", platformObject, "running plugins needs operator on "+platformObject, logger)
 
 	router := chi.NewRouter()
 	router.Use(chimiddleware.RequestID)
@@ -57,6 +57,8 @@ func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plug
 
 		r.Get("/nodes", newListNodesHandler(catalogReader, logger))
 		r.Get("/nodes/{kind}/*", newGetNodeHandler(catalogReader))
+
+		r.Post("/permissions:check", newCheckPermissionsHandler(authorizer, logger))
 
 		r.Get("/relations", newListRelationsHandler(catalogReader, logger))
 		r.Get("/kinds", newListKindsHandler(catalogReader, logger))

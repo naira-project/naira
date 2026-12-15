@@ -221,6 +221,48 @@ export function buildListOperationsUrl(options: ListRequest = {}) {
   return buildListUrl('/v1/operations', options);
 }
 
+interface ReasonedError {
+  error?: string;
+  reason?: string;
+}
+
+/** UI wording for the catalog's error reasons on plugin runs. */
+const RUN_ERROR_MESSAGES: Record<string, string> = {
+  PERMISSION_DENIED: 'Only operators can run plugins. Ask a Naira admin for access.',
+  AUTHZ_UNAVAILABLE: 'Permissions are unavailable right now. Try again shortly.',
+};
+
+function runErrorMessage(payload: ReasonedError, fallback: string): string {
+  const known = payload.reason ? RUN_ERROR_MESSAGES[payload.reason] : undefined;
+  return known ?? payload.error ?? fallback;
+}
+
+/**
+ * POST /v1/permissions:check — returns which of `relations` the caller has on
+ * `object`, an OpenFGA object such as `platform:naira`. For display only: the
+ * catalog enforces every right itself.
+ */
+export async function checkPermissions(
+  token: string | null,
+  object: string,
+  relations: string[],
+): Promise<string[]> {
+  const response = await fetch('/v1/permissions:check', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ object, relations }),
+  });
+  if (!response.ok) {
+    throw new Error(`Permission check failed: ${response.status}`);
+  }
+
+  const payload = (await response.json()) as { relations?: string[] };
+  return payload.relations ?? [];
+}
+
 /**
  * POST /v1/plugins:run — triggers all registered plugins asynchronously.
  * Returns the list of tracking operations.
@@ -231,8 +273,8 @@ export async function runAllPlugins(token: string | null): Promise<OperationReso
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.error ?? 'Failed to trigger plugin run');
+    const payload: ReasonedError = await response.json().catch(() => ({}));
+    throw new Error(runErrorMessage(payload, 'Failed to trigger plugin run'));
   }
 
   const payload = (await response.json()) as RunPluginsResponse;
@@ -249,8 +291,8 @@ export async function runPlugin(token: string | null, plugin: string): Promise<O
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.error ?? `Failed to trigger plugin "${plugin}"`);
+    const payload: ReasonedError = await response.json().catch(() => ({}));
+    throw new Error(runErrorMessage(payload, `Failed to trigger plugin "${plugin}"`));
   }
 
   return response.json() as Promise<OperationResource>;
