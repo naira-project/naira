@@ -11,6 +11,8 @@
               mountPath: /etc/catalog-config
               readOnly: true
           env:
+            - name: POSTGRES_DSN
+              value: postgres://catalog:catalog-local-password@postgres.${NAMESPACE}.svc.cluster.local:5432/catalog?sslmode=disable
             - name: PLUGIN_CONFIG_FILE
               value: /etc/catalog-config/plugins.yaml
             - name: PORT
