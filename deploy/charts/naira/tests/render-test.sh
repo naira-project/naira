@@ -1481,7 +1481,7 @@ check "portal: the file name is the key of the handbooks ConfigMap" "handbook-in
   "$(o=$(render)
      f=$(echo "$o" | yq "$PORTAL | .spec.containers[0].env[] | select(.name == \"NAIRA_HANDBOOKS_FILE\") | .value | sub(\".*/\"; \"\")")
      echo "$o" | yq "select(.kind == \"ConfigMap\" and .metadata.name == \"handbooks\") | .data | keys | .[] | select(. == \"$f\")")"
-check "portal: the other env vars and the other volumes are unchanged" "PORT NAIRA_UI_BASE_URL IDP_NAMES BASE_DOMAINS_KEYCLOAK AUTH_SERVER_URL_KEYCLOAK TOKEN_URL_KEYCLOAK OIDC_CLIENT_ID_KEYCLOAK OIDC_CLIENT_SECRET_KEYCLOAK NAIRA_HANDBOOKS_FILE 1" \
+check "portal: the other env vars and the other volumes are unchanged" "PORT ALLOW_INSECURE_LOCALHOST_COOKIES NAIRA_UI_BASE_URL IDP_NAMES BASE_DOMAINS_KEYCLOAK AUTH_SERVER_URL_KEYCLOAK TOKEN_URL_KEYCLOAK OIDC_CLIENT_ID_KEYCLOAK OIDC_CLIENT_SECRET_KEYCLOAK NAIRA_HANDBOOKS_FILE 1" \
   "$(render | yq "$PORTAL | ([.spec.containers[0].env[].name] | join(\" \")) + \" \" + (.spec.volumes | length | tostring)")"
 check "portal: also mounts the (empty) list when no handbook is enabled" "[]" \
   "$(render | yq "$HANDBOOKS_JSON_TEXT | from_json" -o=json -I=0)"
