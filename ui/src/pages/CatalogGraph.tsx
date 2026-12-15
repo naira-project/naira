@@ -175,14 +175,15 @@ function toFlowGroupNode(
           style={{ ...stripe, transform: `translate(${offset}px, ${offset}px)` }}
         />
       ))}
-      <button
+      <Button
         type="button"
+        variant="ghost"
         aria-label={`Expand ${group.members.length} ${group.memberKind} nodes connected by ${group.kind}`}
         onClick={(event) => {
           event.stopPropagation();
           onExpand(group.id);
         }}
-        className="relative block w-full cursor-pointer rounded-[10px] border border-slate-200 bg-white px-3.5 py-3 text-left shadow-[0_12px_28px_rgba(15,23,42,0.06)]"
+        className="relative block h-auto w-full rounded-[10px] border border-slate-200 bg-white px-3.5 py-3 text-left shadow-[0_12px_28px_rgba(15,23,42,0.06)]"
         style={stripe}
       >
         <span className="block text-[10px] font-bold uppercase tracking-wider" style={{ color }}>
@@ -192,7 +193,7 @@ function toFlowGroupNode(
           {group.members.length} nodes
         </span>
         <span className="block text-xs font-normal text-muted-foreground">Click to expand</span>
-      </button>
+      </Button>
     </div>
   );
 
