@@ -23,7 +23,7 @@ Each "observes" entry relates its observed node to exactly one of these metrics 
 
 Each collect queries GET /api/public/v2/metrics once per metrics node for cost and latency. If the project sets "score\_name", the collect queries once more, for the mean and count of the Langfuse score with that name (see "score\_name" in sample\_config.yaml).
 
-If reading a metrics node's metrics from Langfuse fails, the plugin does not fail the collect, since that would discard every other project's metrics too. Instead, it emits the node with the metrics it last read successfully for it, and with these properties added: stale ("true"), stale\_since (when reading first failed) and last\_error (the error). The catalog replaces all of a plugin's claims on every collect, so without this the node would have no metrics until a read succeeds again. If no read has succeeded yet, the node gets the added properties but no metrics.
+If reading a metrics node's metrics from Langfuse fails, the plugin does not fail the collect, since that would discard every other project's metrics too. Instead, it emits the node with the metrics it last read successfully for it, and with these properties added: "stale" ("true"), "stale\_since" (when reading first failed) and "last\_error" (the error). The catalog replaces all of a plugin's claims on every collect, so without this the node would have no metrics until a read succeeds again. If no read has succeeded yet, the node gets the added properties but no metrics.
 
 ## Environment Variables
 

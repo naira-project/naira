@@ -63,7 +63,7 @@ type projectConfig struct {
 // claims an observed_by relation to a metrics node of the project. Without a
 // TraceName, that metrics node's metric properties are computed from all of
 // the project's Langfuse traces, and every entry without a TraceName relates
-// to it. With a TraceName, they are computed only from traces with that name.
+// to that metrics node. With a TraceName, they are computed only from traces with that name.
 type observesEntry struct {
 	Kind string `yaml:"kind"`
 	// Path is the node's catalog path. If it starts with [clusterIDPlaceholder],
@@ -368,7 +368,7 @@ func pathProblems(path string) []string {
 }
 
 // needsClusterID reports whether any "observes" entry's path starts with
-// [clusterIDPlaceholder]. c must be a config returned by parseConfig, which
+// [clusterIDPlaceholder]. c must be a config returned by [parseConfig], which
 // allows the placeholder only as the whole first segment.
 func (c *langfuseConfig) needsClusterID() bool {
 	for _, p := range c.Projects {

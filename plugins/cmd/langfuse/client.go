@@ -17,10 +17,7 @@ import (
 // is pinned rather than configurable.
 const metricsPath = "/api/public/v2/metrics"
 
-// aggregationAvg is a Metrics API name used by more than one query. A stale
-// name decodes to an absent metric rather than a failed collect; the dev
-// stack's seeder replays these queries against a real Langfuse and reports any
-// key that has moved.
+// aggregationAvg is a Metrics API name used by more than one query.
 const aggregationAvg = "avg"
 
 // metricsQuery is the JSON object the metrics endpoint accepts in its `query`

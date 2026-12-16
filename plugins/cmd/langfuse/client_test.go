@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -121,6 +122,14 @@ func TestFetchObservationsMetrics(t *testing.T) {
 		},
 		{
 			name: "large count and small cost keep full precision",
+			// Both values break if decoded as float64:
+			// - 9007199254740993 is 2^53+1, the first integer float64 can't
+			//   represent; it would silently become 9007199254740992.
+			// - 0.000000123456789 is below 1e-6, where float64 formatting
+			//   switches to exponent notation ("1.23456789e-07").
+			// Neither happens: query decodes with UseNumber, so numbers stay
+			// [json.Number], and numericValue returns their original text.
+			// See the UseNumber comment in client.query function for details.
 			body: `{"data":[{"sum_totalCost":0.000000123456789,"count_count":9007199254740993}]}`,
 			want: observationMetrics{
 				TotalCost: "0.000000123456789",
@@ -146,33 +155,48 @@ func TestFetchScoresFiltersByScoreName(t *testing.T) {
 	metrics, err := newClient(time.Second).fetchScores(t.Context(), testProject(server.URL), "triage-agent", testFrom, testTo)
 	require.NoError(t, err)
 
-	assert.Equal(t, "user_feedback", metrics.Name)
-	assert.Equal(t, "0.82", metrics.Mean)
-	assert.Equal(t, "311", metrics.Count)
+	assert.Equal(t, scoreMetrics{
+		Name:  "user_feedback",
+		Mean:  "0.82",
+		Count: "311",
+	}, metrics)
 
 	require.Len(t, *queries, 1)
 	query := (*queries)[0]
 	assert.Equal(t, "scores-numeric", query.View)
-	assert.Len(t, query.Filters, 2, "score queries with a trace name filter by it and by score name")
-	assert.Contains(t, query.Filters, filterSpec{
-		Column:   "name",
-		Operator: "=",
-		Value:    "user_feedback",
-		Type:     "string",
-	})
+	assert.Equal(t, []filterSpec{
+		{
+			Column:   "traceName",
+			Operator: "=",
+			Value:    "triage-agent",
+			Type:     "string",
+		},
+		{
+			Column:   "name",
+			Operator: "=",
+			Value:    "user_feedback",
+			Type:     "string",
+		},
+	}, query.Filters)
 }
 
 // The secret must travel in the Authorization header, never the URL, so it
 // stays out of access logs and proxy traces.
 func TestQueryAuthenticatesWithBasicAuthOnly(t *testing.T) {
+	type seenRequest struct {
+		User, Pass string
+		HasAuth    bool
+		RawQuery   string
+	}
 	var (
-		gotUser, gotPass string
-		gotOK            bool
-		gotRawQuery      string
+		mu   sync.Mutex
+		seen []seenRequest
 	)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotUser, gotPass, gotOK = r.BasicAuth()
-		gotRawQuery = r.URL.RawQuery
+		user, pass, ok := r.BasicAuth()
+		mu.Lock()
+		seen = append(seen, seenRequest{User: user, Pass: pass, HasAuth: ok, RawQuery: r.URL.RawQuery})
+		mu.Unlock()
 		_, _ = w.Write([]byte(`{"data":[]}`))
 	}))
 	t.Cleanup(server.Close)
@@ -180,10 +204,13 @@ func TestQueryAuthenticatesWithBasicAuthOnly(t *testing.T) {
 	_, err := newClient(time.Second).fetchObservations(t.Context(), testProject(server.URL), "", testFrom, testTo)
 	require.NoError(t, err)
 
-	assert.True(t, gotOK)
-	assert.Equal(t, "pk-lf-demo", gotUser)
-	assert.Equal(t, "sk-lf-demo", gotPass)
-	assert.NotContains(t, gotRawQuery, "sk-lf-demo")
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, seen, 1)
+	assert.Equal(t, "pk-lf-demo", seen[0].User)
+	assert.Equal(t, "sk-lf-demo", seen[0].Pass)
+	assert.True(t, seen[0].HasAuth)
+	assert.NotContains(t, seen[0].RawQuery, "sk-lf-demo")
 }
 
 func TestQueryReportsErrors(t *testing.T) {
@@ -250,12 +277,22 @@ func TestTracesURL(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, tracesURL(testProject(tt.uiBaseURL)))
+			project := testProject(tt.uiBaseURL)
+			// Differs from UIBaseURL: the link must not be built from it.
+			project.APIBaseURL = "http://langfuse-web.langfuse.svc.cluster.local:3000"
+
+			assert.Equal(t, tt.want, tracesURL(project))
 		})
 	}
 }
 
 func TestResultKeyMatchesAPINaming(t *testing.T) {
-	assert.Equal(t, "sum_totalCost", specTotalCost.resultKey())
-	assert.Equal(t, "avg_value", specAvgValue.resultKey())
+	got := []string{
+		specTotalCost.resultKey(),
+		specAvgLatency.resultKey(),
+		specCount.resultKey(),
+		specAvgValue.resultKey(),
+	}
+
+	assert.Equal(t, []string{"sum_totalCost", "avg_latency", "count_count", "avg_value"}, got)
 }

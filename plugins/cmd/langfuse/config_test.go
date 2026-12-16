@@ -11,13 +11,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func sampleConfig(t *testing.T) string {
-	t.Helper()
-	data, err := os.ReadFile("sample_config.yaml")
-	require.NoError(t, err)
-	return string(data)
-}
-
 const minimalConfig = `
 schema_version: 1
 projects:
@@ -29,7 +22,10 @@ projects:
 `
 
 func TestParseConfigAcceptsSample(t *testing.T) {
-	cfg, err := parseConfig([]byte(sampleConfig(t)))
+	sample, err := os.ReadFile("sample_config.yaml")
+	require.NoError(t, err)
+
+	cfg, err := parseConfig(sample)
 	require.NoError(t, err)
 
 	require.Len(t, cfg.Projects, 1)
@@ -72,7 +68,6 @@ projects:
 	project := cfg.Projects[0]
 	assert.Equal(t, "http://langfuse-web.langfuse.svc.cluster.local:3000", project.APIBaseURL)
 	assert.Equal(t, "http://localhost:3000", project.UIBaseURL)
-	assert.Equal(t, "http://localhost:3000/project/cm0demo/traces", tracesURL(project))
 }
 
 func TestParseConfigAcceptsLiteralObservesPath(t *testing.T) {
@@ -163,9 +158,9 @@ projects:
   - id: demo
     api_base_url: https://langfuse.example.com
     project_id: cm0demo
-    public_key: pk-lf-demo
-    secret_key: sk-lf-demo
-    secret_key: sk-lf-other
+    public_key: pk-lf-supersecret-demo
+    secret_key: sk-lf-supersecret-demo
+    secret_key: sk-lf-supersecret-other
 `,
 			wantErrs: []string{`line 9: duplicate field "secret_key"`},
 		},
@@ -195,7 +190,7 @@ projects:
 			wantErrs: []string{"schema_version: 2 is not supported"},
 		},
 		{
-			name: "every validation error at once",
+			name: "multiple validation errors at once",
 			config: `
 schema_version: 1
 projects:
@@ -207,7 +202,7 @@ projects:
     window: yesterday
 `,
 			wantErrs: []string{
-				`field "id" must match`,
+				`field "id" must match ^[a-z0-9][a-z0-9_-]*$`,
 				`field "api_base_url" must be an absolute URL`,
 				`field "project_id" must not be empty`,
 				`field "window" is not a duration`,
@@ -225,7 +220,10 @@ projects:
     secret_key: sk-lf-supersecret
     window: yesterday
 `,
-			wantErrs: []string{`field "api_base_url" must be an absolute URL`},
+			wantErrs: []string{
+				`field "api_base_url" must be an absolute URL`,
+				`field "window" is not a duration`,
+			},
 		},
 		{
 			// A key pasted into a field that validation reports on.
@@ -236,7 +234,7 @@ projects:
   - id: sk-lf-supersecret
     api_base_url: not-a-url
     project_id: cm0demo
-    public_key: pk-lf-demo
+    public_key: pk-lf-supersecret-demo
     secret_key: ""
     window: yesterday
     observes:
@@ -247,8 +245,8 @@ projects:
   - id: sk-lf-supersecret
     api_base_url: https://langfuse.example.com
     project_id: cm0demo
-    public_key: pk-lf-demo
-    secret_key: sk-lf-demo
+    public_key: pk-lf-supersecret-demo
+    secret_key: sk-lf-supersecret-demo
 `,
 			wantErrs: []string{
 				`projects[0]: field "api_base_url" must be an absolute URL`,

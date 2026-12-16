@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -102,18 +103,19 @@ func TestCollectEmitsMetricsNodeAndRelation(t *testing.T) {
 		metricsID := pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "demo"}
 		require.Contains(t, nodes, metricsID)
 		metrics := nodes[metricsID]
-		assert.Equal(t, "1.25", metrics["total_cost"])
-		assert.Equal(t, "842", metrics["avg_latency"])
-		assert.Equal(t, "15204", metrics["observation_count"])
-		assert.Equal(t, "user_feedback", metrics["score_name"])
-		assert.Equal(t, "0.82", metrics["score_mean"])
-		assert.Equal(t, server.URL+"/project/cm0demo/traces", metrics["traces_url"])
+		assert.Subset(t, metrics, pluginapi.PropertyMap{
+			"total_cost":        "1.25",
+			"avg_latency":       "842",
+			"observation_count": "15204",
+			"score_name":        "user_feedback",
+			"score_mean":        "0.82",
+			"traces_url":        server.URL + "/project/cm0demo/traces",
+			// Without the window and the collection time a metric cannot be interpreted.
+			"window":       "24h0m0s",
+			"window_start": "1999-12-31T00:00:00Z",
+			"collected_at": "2000-01-01T00:00:00Z",
+		})
 		assert.NotContains(t, metrics, "stale")
-
-		// Without the window and the collection time a metric cannot be interpreted.
-		assert.Equal(t, "24h0m0s", metrics["window"])
-		assert.Equal(t, "1999-12-31T00:00:00Z", metrics["window_start"])
-		assert.Equal(t, "2000-01-01T00:00:00Z", metrics["collected_at"])
 
 		require.Len(t, response.Relations, 1)
 		assert.Equal(t, pluginapi.RelationClaim{
@@ -262,9 +264,20 @@ projects:
 	nodes := nodesByID(response)
 	assert.Contains(t, nodes, pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "support/triage-agent"})
 	assert.Contains(t, nodes, pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "support/escalation-agent"})
-	assert.Len(t, response.Relations, 2)
+	assert.ElementsMatch(t, []pluginapi.RelationClaim{
+		{
+			Kind: pluginapi.RelationKindObservedBy,
+			From: pluginapi.NodeID{Kind: "deployment", Path: testClusterID + "/ns/triage"},
+			To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "support/triage-agent"},
+		},
+		{
+			Kind: pluginapi.RelationKindObservedBy,
+			From: pluginapi.NodeID{Kind: "deployment", Path: testClusterID + "/ns/escalation"},
+			To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "support/escalation-agent"},
+		},
+	}, response.Relations)
 
-	// No score_name is configured, so only the observation query runs.
+	// No "score_name" is configured, so only the observation query runs.
 	assert.Len(t, *queries, 2)
 }
 
@@ -285,11 +298,17 @@ projects:
     project_id: cm0broken
     public_key: pk-lf-demo
     secret_key: sk-lf-demo
+    observes:
+      - kind: deployment
+        path: "{cluster_id}/ns/broken-app"
   - id: healthy
     api_base_url: %s
     project_id: cm0healthy
     public_key: pk-lf-demo
     secret_key: sk-lf-demo
+    observes:
+      - kind: deployment
+        path: "{cluster_id}/ns/healthy-app"
 `, failing.URL, healthy.URL)))
 
 	response, err := p.Collect(t.Context())
@@ -297,20 +316,35 @@ projects:
 
 	nodes := nodesByID(response)
 	broken := nodes[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "broken"}]
-	assert.Equal(t, "true", broken["stale"])
+	assert.Subset(t, broken, pluginapi.PropertyMap{
+		"stale":      "true",
+		"traces_url": failing.URL + "/project/cm0broken/traces", // a stale node keeps its link
+	})
 	assert.Contains(t, broken["last_error"], "500")
-	assert.Equal(t, failing.URL+"/project/cm0broken/traces", broken["traces_url"],
-		"a stale metrics node still has its traces_url")
 
 	assert.Equal(t, "3", nodes[pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "healthy"}]["total_cost"])
+
+	assert.ElementsMatch(t, []pluginapi.RelationClaim{
+		{
+			Kind: pluginapi.RelationKindObservedBy,
+			From: pluginapi.NodeID{Kind: "deployment", Path: testClusterID + "/ns/broken-app"},
+			To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "broken"},
+		},
+		{
+			Kind: pluginapi.RelationKindObservedBy,
+			From: pluginapi.NodeID{Kind: "deployment", Path: testClusterID + "/ns/healthy-app"},
+			To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "healthy"},
+		},
+	}, response.Relations)
 }
 
-// The catalog replaces a plugin's whole claim per snapshot, so a transient
-// failure would drop a metrics node's metrics unless the last good ones are
-// re-emitted.
+// When a project's query fails after an earlier successful collect, the metrics
+// node is emitted again with the last good metrics, marked stale. The catalog
+// replaces the plugin's whole claim per snapshot, so a metrics node missing from
+// a snapshot loses its metrics.
 func TestCollectRetainsLastGoodMetricsWhenAProjectFails(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var fail bool
+		fail := false
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			if fail {
 				w.WriteHeader(http.StatusBadGateway)
@@ -325,23 +359,27 @@ func TestCollectRetainsLastGoodMetricsWhenAProjectFails(t *testing.T) {
 		first, err := p.Collect(t.Context())
 		require.NoError(t, err)
 		metricsID := pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "demo"}
-		require.Equal(t, "4.5", nodesByID(first)[metricsID]["total_cost"])
+		fresh := nodesByID(first)[metricsID]
+		require.Equal(t, "4.5", fresh["total_cost"])
+		require.NotContains(t, fresh, "stale")
 
 		fail = true
 		second, err := p.Collect(t.Context())
 		require.NoError(t, err)
 
 		degraded := nodesByID(second)[metricsID]
-		assert.Equal(t, "4.5", degraded["total_cost"], "the last good cost survives a failed collect")
-		assert.Equal(t, "true", degraded["stale"])
-		assert.Equal(t, "2000-01-01T00:00:00Z", degraded["stale_since"])
+		assert.Subset(t, degraded, pluginapi.PropertyMap{
+			"total_cost":  "4.5", // the last good cost survives a failed collect
+			"stale":       "true",
+			"stale_since": "2000-01-01T00:00:00Z",
+		})
 	})
 }
 
 // A score query failing must not throw away the cost and latency already read.
 func TestCollectKeepsObservationsWhenScoreQueryFails(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if query := r.URL.Query().Get("query"); query != "" && containsView(query, "scores-numeric") {
+		if strings.Contains(r.URL.Query().Get("query"), `"view":"scores-numeric"`) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
@@ -360,19 +398,6 @@ func TestCollectKeepsObservationsWhenScoreQueryFails(t *testing.T) {
 	assert.NotContains(t, metrics, "score_mean")
 }
 
-func containsView(query, view string) bool {
-	return len(query) > 0 && jsonContains(query, `"view":"`+view+`"`)
-}
-
-func jsonContains(haystack, needle string) bool {
-	for i := 0; i+len(needle) <= len(haystack); i++ {
-		if haystack[i:i+len(needle)] == needle {
-			return true
-		}
-	}
-	return false
-}
-
 func TestDedupeNodes(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -380,7 +405,7 @@ func TestDedupeNodes(t *testing.T) {
 		want  []pluginapi.NodeClaim
 	}{
 		{
-			name: "no duplicates, sorted by kind then path",
+			name: "nodes are sorted by kind then path",
 			nodes: []pluginapi.NodeClaim{
 				{ID: pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"}},
 				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/b"}},
@@ -400,6 +425,17 @@ func TestDedupeNodes(t *testing.T) {
 			},
 			want: []pluginapi.NodeClaim{
 				{ID: pluginapi.NodeID{Kind: "deployment", Path: "c/ns/a"}},
+			},
+		},
+		{
+			name: "same path with different kinds are both kept",
+			nodes: []pluginapi.NodeClaim{
+				{ID: pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"}},
+				{ID: pluginapi.NodeID{Kind: "application", Path: "demo"}},
+			},
+			want: []pluginapi.NodeClaim{
+				{ID: pluginapi.NodeID{Kind: "application", Path: "demo"}},
+				{ID: pluginapi.NodeID{Kind: "langfuse_metrics", Path: "demo"}},
 			},
 		},
 		{

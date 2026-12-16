@@ -49,8 +49,8 @@
 // If reading a metrics node's metrics from Langfuse fails, the plugin does not
 // fail the collect, since that would discard every other project's metrics
 // too. Instead, it emits the node with the metrics it last read successfully
-// for it, and with these properties added: stale ("true"), stale_since (when
-// reading first failed) and last_error (the error). The catalog replaces all of
+// for it, and with these properties added: "stale" ("true"), "stale_since" (when
+// reading first failed) and "last_error" (the error). The catalog replaces all of
 // a plugin's claims on every collect, so without this the node would have no
 // metrics until a read succeeds again. If no read has succeeded yet, the node
 // gets the added properties but no metrics.

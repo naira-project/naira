@@ -37,9 +37,9 @@ func observedNodeID(clusterID string, entry observesEntry) pluginapi.NodeID {
 }
 
 // identityProperties returns the properties that identify what a metrics node
-// measures: the Langfuse project id, API base URL, trace name, and the URL of
-// the project's traces in the Langfuse UI. They are built from config alone,
-// without calling Langfuse.
+// measures: "project_id", "api_base_url", "trace_name", and "traces_url", the
+// URL of the project's traces in the Langfuse UI. They are built from config
+// alone, without calling Langfuse.
 func identityProperties(project projectConfig, traceName string) pluginapi.PropertyMap {
 	return pluginapi.PropertyMap{
 		"project_id":   project.ProjectID,
@@ -56,7 +56,7 @@ func measuredProperties(
 	project projectConfig,
 	traceName string,
 	observations observationMetrics,
-	scores scoreMetrics,
+	score scoreMetrics,
 	from, to time.Time,
 ) pluginapi.PropertyMap {
 	properties := identityProperties(project, traceName)
@@ -70,10 +70,10 @@ func measuredProperties(
 	properties["window_end"] = formatTimestamp(to)
 	properties["collected_at"] = formatTimestamp(to)
 
-	if scores.Name != "" {
-		properties["score_name"] = scores.Name
-		properties["score_mean"] = scores.Mean
-		properties["score_count"] = scores.Count
+	if score.Name != "" {
+		properties["score_name"] = score.Name
+		properties["score_mean"] = score.Mean
+		properties["score_count"] = score.Count
 	}
 
 	return properties
@@ -126,13 +126,13 @@ func (l *lastGood) record(project projectConfig, traceName string, props plugina
 // degrade returns the properties of a metrics node whose metrics could not be
 // read, marked stale. They are built from:
 //   - the metrics last recorded for this node, unless those were read from a
-//     different api_base_url or project_id than project has now;
+//     different "api_base_url" or "project_id" than project has now;
 //   - [identityProperties] for project and traceName, overwriting the recorded
-//     ones, so config changes such as a new ui_base_url still show;
-//   - stale ("true"), stale_since and last_error.
+//     ones, so config changes such as a new "ui_base_url" still show;
+//   - "stale" ("true"), "stale_since" and "last_error".
 //
-// stale_since is the time of the first degrade since the last record, or since
-// the node's api_base_url or project_id changed.
+// "stale_since" is the time of the first degrade since the last record, or since
+// the node's "api_base_url" or "project_id" changed.
 func (l *lastGood) degrade(
 	project projectConfig,
 	traceName string,
@@ -159,7 +159,7 @@ func (l *lastGood) degrade(
 }
 
 // markStale returns the entry for path, after resetting it if it was recorded
-// for a different api_base_url or project_id than project's, and setting its
+// for a different "api_base_url" or "project_id" than project's, and setting its
 // staleSince to now if unset.
 func (l *lastGood) markStale(path string, project projectConfig, now time.Time) cachedProps {
 	l.mu.Lock()
