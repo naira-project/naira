@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import arrowRight from '../../assets/widget-arrow-right.svg';
-import { useNodeCount } from '../../hooks/useNodeCount';
 import { CATALOG_VIEWPOINTS, type CatalogViewpoint } from '../../config/viewpoints';
+import { useNodeCount } from '../../hooks/useNodeCount';
 import { Card } from '../ui/card';
 
 type WidgetViewpoint = CatalogViewpoint & { widget: NonNullable<CatalogViewpoint['widget']> };

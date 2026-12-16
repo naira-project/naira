@@ -1,4 +1,4 @@
-import { useQueries, type UseQueryResult } from '@tanstack/react-query';
+import { type UseQueryResult, useQueries } from '@tanstack/react-query';
 import { buildEqualityFilter, fetchNodes, type NodeResource } from '../lib/catalogApi';
 import { queryKeys } from '../lib/queryKeys';
 import { useOpenMFPContext } from './useOpenMFPContext';
@@ -10,7 +10,8 @@ export function useNodeCount(kinds: string[]) {
   const results: UseQueryResult<NodeResource[]>[] = useQueries({
     queries: kinds.map((kind) => ({
       queryKey: queryKeys.nodes(kind),
-      queryFn: () => fetchNodes(token, { filter: buildEqualityFilter('kind', kind), pageSize: 1000 }),
+      queryFn: () =>
+        fetchNodes(token, { filter: buildEqualityFilter('kind', kind), pageSize: 1000 }),
     })),
   });
 
