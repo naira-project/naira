@@ -6,7 +6,7 @@ import { PersesDashboard } from '../components/perses/PersesDashboard';
 import RelatedNodes from '../components/RelatedNodes';
 import RadarRingBadges from '../components/radar/RadarRingBadges';
 import { Button } from '../components/ui/button';
-import { relatedNodesConfigForKind } from '../config/detailTabs';
+import { propertyPanelForKind, relatedNodesConfigForKind } from '../config/detailTabs';
 import { findViewpointForKind } from '../config/viewpoints';
 import { useCatalogDetail } from '../hooks/useCatalogDetail';
 import { useRuntimeConfig } from '../hooks/useRuntimeConfig';
@@ -35,6 +35,7 @@ export default function CatalogDetail() {
   useSyncPortalNav(backPath);
 
   const relatedConfig = relatedNodesConfigForKind(decodedKind);
+  const PropertyPanel = propertyPanelForKind(decodedKind);
   const { logs } = useRuntimeConfig();
   const logsUrl = node ? endpointLogsUrl(node, logs) : undefined;
   const landingTab = GRAPH_TAB;
@@ -130,6 +131,8 @@ export default function CatalogDetail() {
                 {currentTab === PROPERTIES_TAB && (
                   <div className="flex flex-col gap-6">
                     <PluginPropertiesPanels node={node} />
+
+                    {PropertyPanel && <PropertyPanel node={node} />}
 
                     {relatedConfig && <RelatedNodes node={node} config={relatedConfig} />}
                     <PersesDashboard node={node} />
