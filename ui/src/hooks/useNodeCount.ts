@@ -1,22 +1,28 @@
 import { type UseQueryResult, useQueries } from '@tanstack/react-query';
-import { buildEqualityFilter, fetchNodes, type NodeResource } from '../lib/catalogApi';
+import { buildEqualityFilter, fetchNodeCount } from '../lib/catalogApi';
 import { queryKeys } from '../lib/queryKeys';
 import { useOpenMFPContext } from './useOpenMFPContext';
 
-/** Sum of node counts across the given kinds. */
-export function useNodeCount(kinds: string[]) {
+interface NodeCountResult {
+  count: number;
+  loading: boolean;
+  error: string | null;
+}
+
+/** Sum of node counts across the given kinds. count is partial when error is set. */
+export function useNodeCount(kinds: string[]): NodeCountResult {
   const { token } = useOpenMFPContext();
 
-  const results: UseQueryResult<NodeResource[]>[] = useQueries({
+  const results: UseQueryResult<number>[] = useQueries({
     queries: kinds.map((kind) => ({
-      queryKey: queryKeys.nodes(kind),
-      queryFn: () =>
-        fetchNodes(token, { filter: buildEqualityFilter('kind', kind), pageSize: 1000 }),
+      queryKey: queryKeys.nodeCount(kind),
+      queryFn: () => fetchNodeCount(token, buildEqualityFilter('kind', kind)),
     })),
   });
 
-  const count = results.reduce((sum, { data }) => sum + (data?.length ?? 0), 0);
+  const count = results.reduce((sum, { data }) => sum + (data ?? 0), 0);
   const loading = results.some(({ isLoading }) => isLoading);
+  const error = results.some(({ isError }) => isError) ? 'Failed to load asset count' : null;
 
-  return { count, loading };
+  return { count, loading, error };
 }

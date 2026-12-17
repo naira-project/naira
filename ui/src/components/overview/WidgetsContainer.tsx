@@ -12,7 +12,7 @@ const WIDGET_VIEWPOINTS = CATALOG_VIEWPOINTS.filter(
 
 //TODO: to be updated with the trend once the issue https://github.com/naira-project/naira/issues/367 is handled.
 function WidgetCard({ path, kinds, widget }: WidgetViewpoint) {
-  const { count, loading } = useNodeCount(kinds);
+  const { count, loading, error } = useNodeCount(kinds);
 
   return (
     <Card className="flex h-[116px] min-w-px flex-[1_0_0] items-start justify-center gap-3 border-alice-blue bg-white px-4 py-[14px] shadow-[0_4px_10px_0_rgba(171,190,209,0.2)]">
@@ -28,7 +28,9 @@ function WidgetCard({ path, kinds, widget }: WidgetViewpoint) {
             <img src={arrowRight} alt="" className="size-[22px] max-w-none shrink-0" />
           </Link>
         </div>
-        <p className="w-full text-xl leading-4 font-semibold">{loading ? '–' : count}</p>
+        <p className="w-full text-xl leading-4 font-semibold" title={error ?? undefined}>
+          {loading || error ? '–' : count}
+        </p>
       </div>
     </Card>
   );
