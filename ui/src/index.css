@@ -23,21 +23,20 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-deep-sapphire: #102344;
-  --color-alice-blue: #f4f8fd;
-  --color-herbal-green: #32c997;
-  --color-l-gray: #89939e;
-  --color-lightsky-blue-50: #8ccbff80;
-  --color-success-green: #c3f9e9;
-  --color-type-badge-purple: #7968f533;
-  --color-cyan-20: #16b8d433;
-  --color-vivid-blue: #1769e8;
-  --color-success-green-100: #00b69b;
-  --color-scarlet: #e01507;
-  --color-inactive-gray: #f5f7fa;
-  --color-inactive-gray-divider: #e8e9e9;
-  --color-neutral-grey-blue: #abbed1;
-  --color-solitude: #eaf4ff;
+  --color-l-gray: var(--l-gray);
+  --color-vivid-blue: var(--vivid-blue);
+  --color-success-green-100: var(--success-green-100);
+  --color-scarlet: var(--scarlet);
+  --color-inactive-gray: var(--inactive-gray);
+  --color-inactive-gray-divider: var(--inactive-gray-divider);
+  --color-neutral-grey-blue: var(--neutral-grey-blue);
+  --color-deep-sapphire: var(--deep-sapphire);
+  --color-alice-blue: var(--alice-blue);
+  --color-solitude: var(--solitude);
+  --color-lightsky-blue-50: var(--lightsky-blue-50);
+  --color-success-green: var(--success-green);
+  --color-type-badge-purple: var(--type-badge-purple);
+  --color-cyan-20: var(--cyan-20);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -69,7 +68,7 @@
     font-family: "Inter", "Roboto", "Helvetica", "Arial", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    @apply bg-background text-foreground;
+    @apply text-foreground;
   }
 
   code {
@@ -109,6 +108,20 @@
     --sidebar-border: #e5e5e5;
     --sidebar-ring: #a3a3a3;
     --placeholder-text: #c2c0b6;
+    --deep-sapphire: #102344;
+    --alice-blue: #f4f8fd;
+    --solitude: #eaf4ff;
+    --lightsky-blue-50: #8ccbff80;
+    --success-green: #c3f9e9;
+    --type-badge-purple: #7968f533;
+    --cyan-20: #16b8d433;
+    --l-gray: #89939e;
+    --vivid-blue: #1769e8;
+    --success-green-100: #00b69b;
+    --scarlet: #e01507;
+    --inactive-gray: #f5f7fa;
+    --inactive-gray-divider: #e8e9e9;
+    --neutral-grey-blue: #abbed1;
   }
   html {
     @apply font-sans;

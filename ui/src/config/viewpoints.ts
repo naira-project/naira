@@ -2,8 +2,6 @@ import endpointsIcon from '../assets/widget-endpoints-icon.svg';
 import mcpIcon from '../assets/widget-mcp-icon.svg';
 import modelsIcon from '../assets/widget-models-icon.svg';
 import softwareIcon from '../assets/widget-software-icon.svg';
-import trendUp from '../assets/widget-trend-up.svg';
-import trendUpWide from '../assets/widget-trend-up-wide.svg';
 
 /**
  * Catalog viewpoints — each maps a URL path segment (matching the portal's
@@ -13,14 +11,6 @@ import trendUpWide from '../assets/widget-trend-up-wide.svg';
  * Add a new viewpoint here and it picks up its own route, kind selector,
  * and Plugins & Ingestion dialog without touching App.tsx.
  */
-/** Optional summary card shown for a viewpoint on the overview page. */
-export interface ViewpointWidget {
-  title: string;
-  order: number;
-  icon: string;
-  trendIcon: string;
-  badgeClassName: string;
-}
 
 export interface CatalogViewpoint {
   path: string;
@@ -31,6 +21,14 @@ export interface CatalogViewpoint {
   columns?: string[];
   plugins: string[];
   widget?: ViewpointWidget;
+}
+
+/** Optional summary card shown for a viewpoint on the overview page. */
+export interface ViewpointWidget {
+  title: string;
+  order: number;
+  icon: string;
+  badgeClassName: string;
 }
 
 export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
@@ -51,7 +49,6 @@ export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
       title: 'Software Assets',
       order: 4,
       icon: softwareIcon,
-      trendIcon: trendUp,
       badgeClassName: 'bg-cyan-20',
     },
   },
@@ -65,7 +62,6 @@ export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
       title: 'Models',
       order: 1,
       icon: modelsIcon,
-      trendIcon: trendUp,
       badgeClassName: 'bg-lightsky-blue-50',
     },
   },
@@ -81,7 +77,6 @@ export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
       title: 'MCP Servers',
       order: 2,
       icon: mcpIcon,
-      trendIcon: trendUp,
       badgeClassName: 'bg-success-green',
     },
   },
@@ -95,7 +90,6 @@ export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
       title: 'Inference endpoints',
       order: 3,
       icon: endpointsIcon,
-      trendIcon: trendUpWide,
       badgeClassName: 'bg-type-badge-purple',
     },
   },

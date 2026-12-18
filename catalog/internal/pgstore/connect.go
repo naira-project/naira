@@ -1,5 +1,3 @@
-// Package pgstore is the Postgres-backed persistence layer for the catalog
-// graph and plugin-run operations.
 package pgstore
 
 import (
