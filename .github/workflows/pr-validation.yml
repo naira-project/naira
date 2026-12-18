@@ -42,9 +42,42 @@ jobs:
       contents: read
     uses: naira-project/naira-github-workflows/.github/workflows/reusable-workflow-security.yml@8c67a4db452f8f3f4d7aa45d62740632e3bf0d2d
 
+  # ── Changed areas: which jobs below a PR affects ──────────────────────────
+  # Pushes and manual runs check everything. Path rules: .github/scripts/changed-areas.sh.
+  changes:
+    name: Detect Changed Areas
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.areas.outputs.go }}
+      shell: ${{ steps.areas.outputs.shell }}
+      ui: ${{ steps.areas.outputs.ui }}
+      chart: ${{ steps.areas.outputs.chart }}
+      install: ${{ steps.areas.outputs.install }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the PR merge commit and its base parent
+          persist-credentials: false
+      - name: Detect changed areas
+        id: areas
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -o pipefail
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            # HEAD is the merge commit; its first parent is the base branch tip.
+            # --no-renames lists both sides of a move, so a moved-away file still counts.
+            git diff --name-only --no-renames HEAD^1 HEAD | .github/scripts/changed-areas.sh | tee -a "$GITHUB_OUTPUT"
+          else
+            .github/scripts/changed-areas.sh --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
   # ── 3. Go unit tests ──────────────────────────────────────────────────────
   go-test:
     name: Test
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     uses: naira-project/naira-github-workflows/.github/workflows/reusable-go-test.yml@38f0ebd3767fcee12cfe4b4f459296d94406efca
     with:
       go-version: "1.26"
@@ -57,6 +90,8 @@ jobs:
   # ── 4. Go formatting, linting & ShellCheck ───────────────────────────
   backend-check:
     name: Check · Go & ShellCheck
+    needs: changes
+    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.shell == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -91,6 +126,8 @@ jobs:
   # ── 5. UI checks (TypeScript and Biome) ───────────────────────────────────
   ui-check:
     name: Check · UI
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -123,6 +160,8 @@ jobs:
   # ── 6. Container build — catalog (build-only, no push on PRs) ─────────────
   container-build-catalog:
     name: Container Build · Catalog
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     uses: naira-project/naira-github-workflows/.github/workflows/reusable-container-build-only.yml@47828e26feb1a916603512312148622613d5bd26
     with:
       image-name: "naira-catalog"
@@ -132,6 +171,8 @@ jobs:
   # ── 7. Container build — ui (build-only, no push on PRs) ──────────────────
   container-build-ui:
     name: Container Build · UI
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
     uses: naira-project/naira-github-workflows/.github/workflows/reusable-container-build-only.yml@47828e26feb1a916603512312148622613d5bd26
     with:
       image-name: "naira-ui"
@@ -141,6 +182,8 @@ jobs:
   # ── 7. Helm chart ─────────────────────────────────────────────────────────
   helm-chart:
     name: Check · Helm Chart
+    needs: changes
+    if: needs.changes.outputs.chart == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -182,7 +225,9 @@ jobs:
   # that repo's open PR branch.
   helm-chart-install:
     name: Check · Helm Chart Install
-    needs: helm-chart
+    needs: [changes, helm-chart]
+    # helm-chart is skipped when only Go or portal code changed; run anyway then.
+    if: ${{ !cancelled() && needs.helm-chart.result != 'failure' && needs.changes.outputs.install == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -266,6 +311,7 @@ jobs:
     name: All Checks Passed
     needs:
       [
+        changes,
         pr-title,
         workflow-security,
         go-test,
@@ -279,7 +325,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check results
+        # A job skipped because the PR doesn't touch its area counts as passed.
+        # changes must succeed: if it fails, every gated job is skipped.
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
         run: |
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            echo "::error::Detecting changed areas did not succeed: $CHANGES_RESULT"
+            exit 1
+          fi
           RESULTS=(
             "${{ needs.pr-title.result }}"
             "${{ needs.workflow-security.result }}"
@@ -291,7 +345,7 @@ jobs:
             "${{ needs.helm-chart.result }}"
           )
           for r in "${RESULTS[@]}"; do
-            if [[ "$r" != "success" ]]; then
+            if [[ "$r" != "success" && "$r" != "skipped" ]]; then
               echo "::error::One or more required checks did not succeed: $r"
               exit 1
             fi

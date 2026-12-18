@@ -20,7 +20,8 @@ Ensures code quality and buildability. Gatekeeper: `All Checks Passed`.
 
 * **`go-test`**: Runs tests in `catalog/` (Go 1.26, race detector enabled).
 * **`container-build-catalog` / `ui**`: Multi-arch build checks (`linux/amd64` + `linux/arm64`, each on a native runner, no QEMU)—push disabled.
-* **`all-checks`**: Required status check; aggregates results from above jobs.
+* **`changes`**: On PRs, skips jobs for areas the PR doesn't touch (path rules: [`changed-areas.sh`](../scripts/changed-areas.sh)). Pushes to `main` and manual runs check everything.
+* **`all-checks`**: Required status check; aggregates results from above jobs. Skipped jobs count as passed; a failed `changes` job fails it.
 
 ---
 
