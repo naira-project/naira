@@ -1,4 +1,4 @@
-# Role and Project Context
+# Project Context
 
 The name of the project is Naira. We aim to build a sort of internal development platform (IDP) for bridging the gap between Software Development and AI Engineering, and to help Platform Engineers leading their organization to a robust and open AI enabling and enhancing infrastructure. It is an open-source software.
 
