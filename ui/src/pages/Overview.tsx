@@ -1,3 +1,4 @@
+import { PluginsContainer } from '../components/overview/PluginsContainer';
 import { WidgetsContainer } from '@/components/overview/WidgetsContainer';
 import { WelcomeBannerIllustration } from '../components/overview/WelcomeBannerIllustration';
 import { WelcomeBannerIntro } from '../components/overview/WelcomeBannerIntro';
@@ -15,6 +16,10 @@ export default function NewOverview() {
       </section>
       <div className="flex flex-[1_0_0] flex-col items-start gap-2.5 self-stretch">
         <WidgetsContainer />
+        <div className="flex grow items-start justify-center gap-2.5 self-stretch">
+          <section aria-label="Recently added" className="min-w-0 flex-[1_0_0] self-stretch" />
+          <PluginsContainer />
+        </div>
       </div>
     </div>
   );

@@ -11,7 +11,6 @@ import softwareIcon from '../assets/widget-software-icon.svg';
  * Add a new viewpoint here and it picks up its own route, kind selector,
  * and Plugins & Ingestion dialog without touching App.tsx.
  */
-
 export interface CatalogViewpoint {
   path: string;
   heading: string;
