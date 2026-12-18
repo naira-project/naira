@@ -23,6 +23,13 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-l-gray: var(--l-gray);
+  --color-vivid-blue: var(--vivid-blue);
+  --color-success-green-100: var(--success-green-100);
+  --color-scarlet: var(--scarlet);
+  --color-inactive-gray: var(--inactive-gray);
+  --color-inactive-gray-divider: var(--inactive-gray-divider);
+  --color-neutral-grey-blue: var(--neutral-grey-blue);
   --color-deep-sapphire: var(--deep-sapphire);
   --color-alice-blue: var(--alice-blue);
   --color-solitude: var(--solitude);
@@ -108,6 +115,13 @@
     --success-green: #c3f9e9;
     --type-badge-purple: #7968f533;
     --cyan-20: #16b8d433;
+    --l-gray: #89939e;
+    --vivid-blue: #1769e8;
+    --success-green-100: #00b69b;
+    --scarlet: #e01507;
+    --inactive-gray: #f5f7fa;
+    --inactive-gray-divider: #e8e9e9;
+    --neutral-grey-blue: #abbed1;
   }
   html {
     @apply font-sans;
