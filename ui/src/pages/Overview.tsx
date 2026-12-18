@@ -1,5 +1,5 @@
-import { PluginsContainer } from '../components/overview/PluginsContainer';
 import { WidgetsContainer } from '@/components/overview/WidgetsContainer';
+import { PluginsContainer } from '../components/overview/PluginsContainer';
 import { WelcomeBannerIllustration } from '../components/overview/WelcomeBannerIllustration';
 import { WelcomeBannerIntro } from '../components/overview/WelcomeBannerIntro';
 import { WelcomeBannerTagline } from '../components/overview/WelcomeBannerTagline';
