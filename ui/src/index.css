@@ -26,6 +26,10 @@
   --color-deep-sapphire: var(--deep-sapphire);
   --color-alice-blue: var(--alice-blue);
   --color-solitude: var(--solitude);
+  --color-lightsky-blue-50: var(--lightsky-blue-50);
+  --color-success-green: var(--success-green);
+  --color-type-badge-purple: var(--type-badge-purple);
+  --color-cyan-20: var(--cyan-20);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -100,6 +104,10 @@
     --deep-sapphire: #102344;
     --alice-blue: #f4f8fd;
     --solitude: #eaf4ff;
+    --lightsky-blue-50: #8ccbff80;
+    --success-green: #c3f9e9;
+    --type-badge-purple: #7968f533;
+    --cyan-20: #16b8d433;
   }
   html {
     @apply font-sans;
