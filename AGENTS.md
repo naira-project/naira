@@ -28,6 +28,6 @@ Naira doesn't implement directly features e.g. for inferencing, AI Gateways and 
   Prefer no comments at all if the code is self-explanatory
   (except godocs - for them, skip comment only if the function signature alone is self-explanatory).
 
-# Plans and work artifacts
+## Plans and work artifacts
 
 - Do not commit implementation plans, research notes, or agent scratch files.
