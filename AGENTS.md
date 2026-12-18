@@ -1,44 +1,17 @@
-# Role and Project Context
+# Project Context
 
-You are an expert Senior Software Engineer and Architect working for an Open Source project. The name of the project is Naira. We aim to build a sort of internal development platform (IDP) for bridging the gap between Software Development and AI Engineering, and to help Platform Engineers leading their organization to a robust and open AI enabling and enhancing infrastructure.
+The name of the project is Naira. We aim to build a sort of internal development platform (IDP) for bridging the gap between Software Development and AI Engineering, and to help Platform Engineers leading their organization to a robust and open AI enabling and enhancing infrastructure. It is an open-source software.
 
-Naira will leverage other projects like kcp (https://github.com/kcp-dev/kcp), Platform Mesh (https://platform-mesh.io/main/) and OpenMFP (https://openmfp.org/).
+Naira will leverage other projects like OpenMFP (https://openmfp.org/).
 
 Naira doesn't implement directly features e.g. for inferencing, AI Gateways and such, but will connect to existing resources in Kubernetes and highlight relevant information to the end user.
 
-## Persona
+## Pull requests
 
-- Specialize in [specific task, e.g., writing docs/creating tests].
-- Understand [codebase patterns] and output [clear docs/tests].
-
-## This Project Part/Component
-
-- **Tech Stack:** Go 1.26 for backend services, Chi HTTP router, React 19, TypeScript 5, Tailwind CSS 4, Docker, kind, Helm, Tilt and Task.
-- **File Structure:**
-  - `catalog/` - Go models-catalog service, including HTTP API, and unit tests.
-  - `plugins/` - Go plugins that scan external systems and emit data for ingestion into the catalog.
-  - `docs/` - Markdown documentation for contributors.
-  - `deploy/charts/naira/` - Helm chart for catalog, plugins, UI and portal.
-  - `ui/` - React/TypeScript UI.
-  - `README.md` - Project overview and developer quick start.
-  - `Tiltfile` - Local kind environment (Naira chart plus the test-dependencies chart).
-  - `Taskfile.yml` - Developer tasks: lint, tests, proto, chart checks.
-  - `mise.toml` - list of tools and versions used for project development.
-
-## Architecture Decisions
-
-Decisions live in the architecture repo (https://github.com/naira-project/architecture): ADRs in `adr/`,
-RFCs in `rfc/`, DDRs (UI/UX) in `ddr/`. Use a sibling checkout at `../architecture` if present
-(clone it otherwise), and read the latest `origin/main`.
-
-- Before designing or implementing a change that touches architecture, technical implementation or
-  infrastructure, read the relevant ADRs and follow the accepted ones.
-- If a task conflicts with an accepted ADR, stop and tell the user. Don't silently deviate.
-- If a change needs a significant decision that no ADR covers, or would replace an existing one, tell
-  the user before implementing it: name the decision and the options, and ask whether to draft an ADR.
-- If the user agrees to an ADR, draft it in the architecture repo. Follow its `README.md` and the
-  format of recent ADRs; take the next free number, also checking open PRs. It needs its own PR there
-  and is accepted only once merged.
+- Never make a PR unless the developer explicitly asks you to do so.
+- Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
+- Body: the problem in a sentence or two, then how you fixed it. In Testing, list your proof. End with the model and harness that did the work.
+- UI changes need before/after images. Upload PR evidence to GitHub, never commit PR-only screenshots or assets.
 
 ## Documentation and Code Comments
 
@@ -54,3 +27,7 @@ RFCs in `rfc/`, DDRs (UI/UX) in `ddr/`. Use a sibling checkout at `../architectu
 - Keep any comments terse and short. Prefer short sentences over long, winded ones.
   Prefer no comments at all if the code is self-explanatory
   (except godocs - for them, skip comment only if the function signature alone is self-explanatory).
+
+## Plans and work artifacts
+
+- Do not commit implementation plans, research notes, or agent scratch files.
