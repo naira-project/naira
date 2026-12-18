@@ -20,16 +20,6 @@ import (
 	"github.com/naira-project/naira/plugins/pkg/pluginapi"
 )
 
-// RunnerOperationStore is the operation storage contract required by Runner.
-//
-// MarkSucceeded is needed by the in-memory implementation. Persistent stores
-// should complete the operation together with the graph update instead.
-// FIXME: Remove RunnerOperationStore once the Memory store is removed.
-type RunnerOperationStore interface {
-	operations.Store
-	MarkSucceeded(ctx context.Context, name string, nodesUpserted, relationsUpserted int) error
-}
-
 type PluginRunner interface {
 	RunPluginAsync(ctx context.Context, plugin string) (operations.Operation, error)
 	RunAllPluginsAsync(ctx context.Context) []operations.Operation
@@ -48,21 +38,21 @@ var (
 )
 
 type Runner struct {
-	store         catalog.Store
-	operations    RunnerOperationStore
-	plugins       map[string]Plugin
-	logger        *log.Logger
-	wg            sync.WaitGroup
-	appCtx        context.Context
-	pluginTimeout time.Duration
+	commitSnapshot catalog.SnapshotCommitFunc
+	operations     operations.Store
+	plugins        map[string]Plugin
+	logger         *log.Logger
+	wg             sync.WaitGroup
+	appCtx         context.Context
+	pluginTimeout  time.Duration
 }
 
 func NewRunner(
 	// appCtx is used as the parent context for asynchronous plugin runs; it
 	// should be cancelled on application shutdown.
 	appCtx context.Context,
-	store catalog.Store,
-	operationStore RunnerOperationStore,
+	commitSnapshot catalog.SnapshotCommitFunc,
+	operationStore operations.Store,
 	plugins map[string]Plugin,
 	pluginTimeout time.Duration,
 	logger *log.Logger,
@@ -76,12 +66,12 @@ func NewRunner(
 	}
 
 	return &Runner{
-		appCtx:        appCtx,
-		store:         store,
-		operations:    operationStore,
-		plugins:       registeredPlugins,
-		pluginTimeout: pluginTimeout,
-		logger:        logger,
+		appCtx:         appCtx,
+		commitSnapshot: commitSnapshot,
+		operations:     operationStore,
+		plugins:        registeredPlugins,
+		pluginTimeout:  pluginTimeout,
+		logger:         logger,
 	}
 }
 
@@ -201,19 +191,13 @@ func (r *Runner) executePluginRun(operationName, pluginName string) {
 	}
 
 	snapshotID := uuid.New()
-	upsertedNodes, upsertedRelations, err := r.store.ApplyPluginSnapshot(runCtx, pluginName, snapshotID, response.Nodes, response.Relations)
+	result, err := r.commitSnapshot(runCtx, operationName, pluginName, snapshotID, response.Nodes, response.Relations)
 	if err != nil {
 		r.failOperation(operationName, pluginName, fmt.Errorf("upserting graph from plugin %q: %w", pluginName, err))
 		return
 	}
 
-	r.logf("plugin %q upserted %d nodes and %d relations", pluginName, upsertedNodes, upsertedRelations)
-
-	updateCtx, cancel = context.WithTimeout(r.appCtx, operationUpdateTimeout)
-	defer cancel()
-	if err := r.operations.MarkSucceeded(updateCtx, operationName, upsertedNodes, upsertedRelations); err != nil {
-		r.logf("marking operation %q as succeeded: %v", operationName, err)
-	}
+	r.logf("plugin %q upserted %d nodes and %d relations", pluginName, result.NodesUpserted, result.RelationsUpserted)
 }
 
 func (r *Runner) failOperation(operationName, pluginName string, err error) {

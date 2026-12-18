@@ -72,6 +72,13 @@ func TestLoadPluginConfig(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRequiresPostgresDSN(t *testing.T) {
+	t.Setenv("POSTGRES_DSN", " ")
+
+	_, err := loadConfig()
+	require.ErrorContains(t, err, "POSTGRES_DSN is required")
+}
+
 func TestPluginConfigsByName_Validate(t *testing.T) {
 	tests := []struct {
 		name    string

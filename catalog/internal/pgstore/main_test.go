@@ -150,20 +150,20 @@ func (e *env) simulatePluginRun(
 	snapshotID uuid.UUID,
 	nodes []catalog.NodeClaim,
 	relations []catalog.RelationClaim,
-) (pgstore.SnapshotResult, error) {
+) (catalog.SnapshotResult, error) {
 	name := fmt.Sprintf("op-%d", e.opSeq.Add(1))
 	if _, err := e.operations.Create(ctx, name, plugin); err != nil {
-		return pgstore.SnapshotResult{}, fmt.Errorf("creating operation %q: %w", name, err)
+		return catalog.SnapshotResult{}, fmt.Errorf("creating operation %q: %w", name, err)
 	}
 	if err := e.operations.MarkRunning(ctx, name); err != nil {
-		return pgstore.SnapshotResult{}, fmt.Errorf("marking operation %q running: %w", name, err)
+		return catalog.SnapshotResult{}, fmt.Errorf("marking operation %q running: %w", name, err)
 	}
 
 	result, err := e.committer.CompleteSnapshotOperation(
 		ctx, name, plugin, snapshotID, nodes, relations,
 	)
 	if err != nil {
-		return pgstore.SnapshotResult{}, fmt.Errorf("completing snapshot operation %q: %w", name, err)
+		return catalog.SnapshotResult{}, fmt.Errorf("completing snapshot operation %q: %w", name, err)
 	}
 	return result, nil
 }

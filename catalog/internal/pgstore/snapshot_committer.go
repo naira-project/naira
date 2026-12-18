@@ -27,12 +27,6 @@ func NewSnapshotCommitter(pool *pgxpool.Pool) *SnapshotCommitter {
 	return &SnapshotCommitter{pool: pool}
 }
 
-// SnapshotResult reports the number of graph objects upserted by a snapshot.
-type SnapshotResult struct {
-	NodesUpserted     int
-	RelationsUpserted int
-}
-
 // CompleteSnapshotOperation writes a plugin snapshot into the graph and moves
 // the operation operationName from RUNNING to SUCCEEDED, in one transaction.
 //
@@ -48,12 +42,12 @@ func (c *SnapshotCommitter) CompleteSnapshotOperation(
 	snapshotID uuid.UUID,
 	nodes []catalog.NodeClaim,
 	relations []catalog.RelationClaim,
-) (SnapshotResult, error) {
+) (catalog.SnapshotResult, error) {
 	if err := catalog.ValidateSnapshotInput(pluginName, snapshotID, nodes, relations); err != nil {
-		return SnapshotResult{}, fmt.Errorf("validate snapshot input: %w", err)
+		return catalog.SnapshotResult{}, fmt.Errorf("validate snapshot input: %w", err)
 	}
 
-	var result SnapshotResult
+	var result catalog.SnapshotResult
 	err := pgx.BeginFunc(ctx, c.pool, func(tx pgx.Tx) error {
 		var err error
 		result, err = applySnapshot(ctx, tx, pluginName, snapshotID, nodes, relations)
@@ -67,7 +61,7 @@ func (c *SnapshotCommitter) CompleteSnapshotOperation(
 		return nil
 	})
 	if err != nil {
-		return SnapshotResult{}, fmt.Errorf("completing snapshot operation %q: %w", operationName, err)
+		return catalog.SnapshotResult{}, fmt.Errorf("completing snapshot operation %q: %w", operationName, err)
 	}
 	return result, nil
 }
@@ -88,19 +82,19 @@ func applySnapshot(
 	snapshotID uuid.UUID,
 	nodes []catalog.NodeClaim,
 	relations []catalog.RelationClaim,
-) (SnapshotResult, error) {
+) (catalog.SnapshotResult, error) {
 	if _, err := tx.Exec(ctx, `
 		SELECT pg_advisory_xact_lock($1)
 	`, snapshotLockKey); err != nil {
-		return SnapshotResult{}, fmt.Errorf("acquiring snapshot lock: %w", err)
+		return catalog.SnapshotResult{}, fmt.Errorf("acquiring snapshot lock: %w", err)
 	}
 
 	if err := upsertNodes(ctx, tx, pluginName, snapshotID, nodes); err != nil {
-		return SnapshotResult{}, fmt.Errorf("upserting snapshot nodes: %w", err)
+		return catalog.SnapshotResult{}, fmt.Errorf("upserting snapshot nodes: %w", err)
 	}
 
 	if err := upsertRelations(ctx, tx, pluginName, snapshotID, relations); err != nil {
-		return SnapshotResult{}, fmt.Errorf("upserting snapshot relations: %w", err)
+		return catalog.SnapshotResult{}, fmt.Errorf("upserting snapshot relations: %w", err)
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -108,14 +102,14 @@ func applySnapshot(
 		WHERE plugin_name = $1
 		  AND snapshot_id <> $2
 	`, pluginName, snapshotID); err != nil {
-		return SnapshotResult{}, fmt.Errorf("pruning stale relation claims for plugin %q: %w", pluginName, err)
+		return catalog.SnapshotResult{}, fmt.Errorf("pruning stale relation claims for plugin %q: %w", pluginName, err)
 	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM node_plugin_claims
 		WHERE plugin_name = $1
 		  AND snapshot_id <> $2
 	`, pluginName, snapshotID); err != nil {
-		return SnapshotResult{}, fmt.Errorf("pruning stale node claims for plugin %q: %w", pluginName, err)
+		return catalog.SnapshotResult{}, fmt.Errorf("pruning stale node claims for plugin %q: %w", pluginName, err)
 	}
 
 	// Relations must go before nodes: they reference nodes.
@@ -127,7 +121,7 @@ func applySnapshot(
 			WHERE c.relation_id = r.id
 		)
 	`); err != nil {
-		return SnapshotResult{}, fmt.Errorf("pruning orphaned relations: %w", err)
+		return catalog.SnapshotResult{}, fmt.Errorf("pruning orphaned relations: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM nodes n
@@ -137,10 +131,10 @@ func applySnapshot(
 			WHERE c.node_id = n.id
 		)
 	`); err != nil {
-		return SnapshotResult{}, fmt.Errorf("pruning orphaned nodes: %w", err)
+		return catalog.SnapshotResult{}, fmt.Errorf("pruning orphaned nodes: %w", err)
 	}
 
-	return SnapshotResult{
+	return catalog.SnapshotResult{
 		NodesUpserted:     len(nodes),
 		RelationsUpserted: len(relations),
 	}, nil

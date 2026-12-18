@@ -71,6 +71,11 @@ spec:
               value: {{ .Values.keycloak.realm | quote }}
             - name: KEYCLOAK_ISSUER
               value: {{ .Values.keycloak.issuer | quote }}
+            - name: POSTGRES_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "naira.dbSecretName" (dict "name" "catalog" "db" .Values.database.databases.catalog) }}
+                  key: dsn
           ports:
             - {name: http, containerPort: {{ .Values.catalog.port }}}
           startupProbe:

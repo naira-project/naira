@@ -31,6 +31,21 @@ type Reader interface {
 	ListKinds(ctx context.Context) ([]string, error)
 }
 
+// SnapshotResult reports the number of graph objects written by a snapshot.
+type SnapshotResult struct {
+	NodesUpserted     int
+	RelationsUpserted int
+}
+
+// SnapshotCommitFunc atomically writes a plugin snapshot and completes its operation.
+type SnapshotCommitFunc func(
+	ctx context.Context,
+	operationName, pluginName string,
+	snapshotID uuid.UUID,
+	nodes []NodeClaim,
+	relations []RelationClaim,
+) (SnapshotResult, error)
+
 type PluginClaim struct {
 	SnapshotID uuid.UUID
 	Properties map[string]string

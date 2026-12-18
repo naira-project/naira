@@ -6,12 +6,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/operations"
+	"github.com/naira-project/naira/catalog/internal/pluginrun/mocks"
 )
+
+const testPluginTimeout = 5 * time.Minute
 
 type stubPlugin struct {
 	response catalog.CollectResponse
@@ -22,161 +26,181 @@ func (p stubPlugin) Collect(context.Context) (catalog.CollectResponse, error) {
 	return p.response, p.err
 }
 
-// blockingStubPlugin blocks Collect until the block channel is closed,
-// allowing tests to deterministically hold a plugin run in the RUNNING state.
-type blockingStubPlugin struct {
-	block    chan struct{}
-	response catalog.CollectResponse
-	err      error
+// newOperationsMock returns a store that has no operations and accepts every update.
+func newOperationsMock() *mocks.OperationsMock {
+	return &mocks.OperationsMock{
+		CreateFunc: func(_ context.Context, name, plugin string) (operations.Operation, error) {
+			return operations.Operation{Name: name, Plugin: plugin, State: operations.StatePending}, nil
+		},
+		ListFunc:        func(context.Context, operations.Filter) ([]operations.Operation, error) { return nil, nil },
+		MarkRunningFunc: func(context.Context, string) error { return nil },
+		MarkFailedFunc:  func(context.Context, string, *operations.StatusError) error { return nil },
+	}
 }
 
-func (p blockingStubPlugin) Collect(ctx context.Context) (catalog.CollectResponse, error) {
-	select {
-	case <-p.block:
-	case <-ctx.Done():
-		return catalog.CollectResponse{}, ctx.Err()
-	}
-	return p.response, p.err
+// noopCommit is a catalog.SnapshotCommitFunc that always succeeds.
+func noopCommit(context.Context, string, string, uuid.UUID, []catalog.NodeClaim, []catalog.RelationClaim) (catalog.SnapshotResult, error) {
+	return catalog.SnapshotResult{}, nil
 }
 
-// waitForState polls the operation store until op reaches the given state or
-// the timeout elapses.
-func waitForState(t *testing.T, store operations.Store, name string, state operations.State) operations.Operation {
-	t.Helper()
-
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		op, err := store.Get(t.Context(), name)
-		if err == nil && op.State == state {
-			return op
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	op, err := store.Get(t.Context(), name)
-	if err != nil {
-		t.Fatalf("operation %q: %v", name, err)
-	}
-	t.Fatalf("operation %q state = %s, want %s", name, op.State, state)
-	return operations.Operation{}
+type commitCall struct {
+	operationName string
+	pluginName    string
+	nodes         []catalog.NodeClaim
+	relations     []catalog.RelationClaim
 }
 
-func TestRunPluginAsyncCreatesPendingOperation(t *testing.T) {
-	store := catalog.NewMemoryStore()
-	opStore := operations.NewMemoryStore()
-	block := make(chan struct{})
-	runner := NewRunner(t.Context(), store, opStore, map[string]Plugin{
-		"mlflow": blockingStubPlugin{block: block},
-	}, 5*time.Minute, nil)
+// commitRecorder is a catalog.SnapshotCommitFunc that records its calls and
+// returns err. It is not safe for concurrent use: run a single plugin and
+// read calls only after Runner.Wait.
+type commitRecorder struct {
+	calls []commitCall
+	err   error
+}
 
-	op, err := runner.RunPluginAsync(t.Context(), "mlflow")
-	require.NoError(t, err)
-	assert.Equal(t, operations.StatePending, op.State)
-	assert.Equal(t, "mlflow", op.Plugin)
-	assert.NotEmpty(t, op.Name)
-
-	// Unblock and wait so the goroutine does not leak.
-	close(block)
-	runner.Wait()
+func (c *commitRecorder) commit(
+	_ context.Context,
+	operationName, pluginName string,
+	_ uuid.UUID,
+	nodes []catalog.NodeClaim,
+	relations []catalog.RelationClaim,
+) (catalog.SnapshotResult, error) {
+	c.calls = append(c.calls, commitCall{
+		operationName: operationName,
+		pluginName:    pluginName,
+		nodes:         nodes,
+		relations:     relations,
+	})
+	return catalog.SnapshotResult{}, c.err
 }
 
 func TestRunPluginAsyncSucceeds(t *testing.T) {
-	store := catalog.NewMemoryStore()
-	opStore := operations.NewMemoryStore()
-	runner := NewRunner(t.Context(), store, opStore, map[string]Plugin{
-		"mlflow": stubPlugin{response: catalog.CollectResponse{
-			Nodes: []catalog.NodeClaim{{
-				ID:         catalog.NodeID{Kind: "model", Path: "mlflow/demo-model"},
-				Properties: catalog.PropertyMap{"source": "mlflow"},
-			}},
-		}},
-	}, 5*time.Minute, nil)
+	ops := newOperationsMock()
+	committer := &commitRecorder{}
+	nodes := []catalog.NodeClaim{{
+		ID: catalog.NodeID{
+			Kind: "model",
+			Path: "mlflow/demo-model",
+		},
+		Properties: catalog.PropertyMap{"source": "mlflow"},
+	}}
+	runner := NewRunner(t.Context(), committer.commit, ops, map[string]Plugin{
+		"mlflow": stubPlugin{response: catalog.CollectResponse{Nodes: nodes}},
+	}, testPluginTimeout, nil)
 
 	op, err := runner.RunPluginAsync(t.Context(), "mlflow")
 	require.NoError(t, err)
+	runner.Wait()
 
-	completed := waitForState(t, opStore, op.Name, operations.StateSucceeded)
-	assert.NotNil(t, completed.EndTime)
-	assert.Nil(t, completed.Error)
-	assert.Equal(t, 1, completed.NodesUpserted)
-	assert.Equal(t, 0, completed.RelationsUpserted)
+	assert.Equal(t, "mlflow", op.Plugin)
+	assert.Empty(t, ops.MarkFailedCalls())
+	require.Len(t, ops.MarkRunningCalls(), 1)
+	assert.Equal(t, op.Name, ops.MarkRunningCalls()[0].Name)
+	assert.Equal(t, []commitCall{{
+		operationName: op.Name,
+		pluginName:    "mlflow",
+		nodes:         nodes,
+	}}, committer.calls)
 }
 
-func TestRunPluginAsyncFails(t *testing.T) {
-	store := catalog.NewMemoryStore()
-	opStore := operations.NewMemoryStore()
-	runner := NewRunner(t.Context(), store, opStore, map[string]Plugin{
-		"mlflow": stubPlugin{err: errors.New("connection refused")},
-	}, 5*time.Minute, nil)
+func TestRunPluginAsyncMarksOperationFailed(t *testing.T) {
+	tests := []struct {
+		name        string
+		collectErr  error
+		commitErr   error
+		wantMessage string
+		wantCommits int
+	}{
+		{
+			name:        "collect fails",
+			collectErr:  errors.New("connection refused"),
+			wantMessage: `collecting response from plugin "mlflow": connection refused`,
+		},
+		{
+			name:        "commit fails",
+			commitErr:   errors.New("tx aborted"),
+			wantMessage: `upserting graph from plugin "mlflow": tx aborted`,
+			wantCommits: 1,
+		},
+	}
 
-	op, err := runner.RunPluginAsync(t.Context(), "mlflow")
-	require.NoError(t, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ops := newOperationsMock()
+			committer := &commitRecorder{err: tt.commitErr}
+			runner := NewRunner(t.Context(), committer.commit, ops, map[string]Plugin{
+				"mlflow": stubPlugin{err: tt.collectErr},
+			}, testPluginTimeout, nil)
 
-	completed := waitForState(t, opStore, op.Name, operations.StateFailed)
-	require.NotNil(t, completed.Error)
-	assert.Contains(t, completed.Error.Message, "connection refused")
-	assert.NotNil(t, completed.EndTime)
+			op, err := runner.RunPluginAsync(t.Context(), "mlflow")
+			require.NoError(t, err)
+			runner.Wait()
+
+			failed := ops.MarkFailedCalls()
+			require.Len(t, failed, 1)
+			assert.Equal(t, op.Name, failed[0].Name)
+			assert.Equal(t, &operations.StatusError{Message: tt.wantMessage}, failed[0].StatusErr)
+			assert.Len(t, committer.calls, tt.wantCommits)
+		})
+	}
 }
 
 func TestRunPluginAsyncRejectsUnknownPlugin(t *testing.T) {
-	runner := NewRunner(t.Context(), catalog.NewMemoryStore(), operations.NewMemoryStore(), nil, 5*time.Minute, nil)
+	runner := NewRunner(t.Context(), nil, &mocks.OperationsMock{}, nil, testPluginTimeout, nil)
 
 	_, err := runner.RunPluginAsync(t.Context(), "missing")
-	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrPluginNotFound))
+	require.ErrorIs(t, err, ErrPluginNotFound)
 }
 
 func TestRunPluginAsyncRejectsParallelRun(t *testing.T) {
-	store := catalog.NewMemoryStore()
-	opStore := operations.NewMemoryStore()
-	block := make(chan struct{})
-	runner := NewRunner(t.Context(), store, opStore, map[string]Plugin{
-		"mlflow": blockingStubPlugin{block: block},
-	}, 5*time.Minute, nil)
+	ops := newOperationsMock()
+	ops.ListFunc = func(_ context.Context, filter operations.Filter) ([]operations.Operation, error) {
+		return []operations.Operation{{
+			Name:   "plugin-run-active",
+			Plugin: filter.Plugin,
+			State:  operations.StateRunning,
+		}}, nil
+	}
+	runner := NewRunner(t.Context(), nil, ops, map[string]Plugin{
+		"mlflow": stubPlugin{},
+	}, testPluginTimeout, nil)
 
-	first, err := runner.RunPluginAsync(t.Context(), "mlflow")
-	require.NoError(t, err)
-
-	// Wait until the first run is in flight (RUNNING), then try again.
-	waitForState(t, opStore, first.Name, operations.StateRunning)
-
-	_, err = runner.RunPluginAsync(t.Context(), "mlflow")
-	require.Error(t, err)
-	assert.True(t, errors.Is(err, ErrPluginAlreadyRunning))
-
-	close(block)
-	runner.Wait()
+	_, err := runner.RunPluginAsync(t.Context(), "mlflow")
+	require.ErrorIs(t, err, ErrPluginAlreadyRunning)
+	assert.Empty(t, ops.CreateCalls())
 }
 
 func TestRunAllPluginsAsyncReturnsOperations(t *testing.T) {
-	store := catalog.NewMemoryStore()
-	opStore := operations.NewMemoryStore()
-	runner := NewRunner(t.Context(), store, opStore, map[string]Plugin{
+	runner := NewRunner(t.Context(), noopCommit, newOperationsMock(), map[string]Plugin{
 		"mlflow":  stubPlugin{},
 		"litellm": stubPlugin{},
-	}, 5*time.Minute, nil)
+	}, testPluginTimeout, nil)
 
 	ops := runner.RunAllPluginsAsync(t.Context())
+	runner.Wait()
+
 	require.Len(t, ops, 2)
 	assert.Equal(t, []string{"litellm", "mlflow"}, []string{ops[0].Plugin, ops[1].Plugin})
-
-	runner.Wait()
 }
 
 func TestListPluginsReturnsSortedNames(t *testing.T) {
-	runner := NewRunner(t.Context(), catalog.NewMemoryStore(), operations.NewMemoryStore(), map[string]Plugin{
+	runner := NewRunner(t.Context(), nil, &mocks.OperationsMock{}, map[string]Plugin{
 		"mlflow":  stubPlugin{},
 		"litellm": stubPlugin{},
 		"fluxcd":  stubPlugin{},
-	}, 5*time.Minute, nil)
+	}, testPluginTimeout, nil)
 
 	assert.Equal(t, []string{"fluxcd", "litellm", "mlflow"}, runner.ListPlugins())
 }
 
 func TestGetOperationNotFound(t *testing.T) {
-	runner := NewRunner(t.Context(), catalog.NewMemoryStore(), operations.NewMemoryStore(), nil, 5*time.Minute, nil)
+	ops := &mocks.OperationsMock{
+		GetFunc: func(context.Context, string) (operations.Operation, error) {
+			return operations.Operation{}, operations.ErrNotFound
+		},
+	}
+	runner := NewRunner(t.Context(), nil, ops, nil, testPluginTimeout, nil)
 
 	_, err := runner.GetOperation(t.Context(), "operations/missing")
-	require.Error(t, err)
-	assert.True(t, errors.Is(err, operations.ErrNotFound))
+	require.ErrorIs(t, err, operations.ErrNotFound)
 }
