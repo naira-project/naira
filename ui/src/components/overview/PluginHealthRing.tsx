@@ -22,7 +22,7 @@ export function PluginHealthRing({ percent }: { percent: number }) {
       viewBox="0 0 44 44"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="absolute inset-0 size-11"
+      className="absolute inset-0 size-full"
     >
       <title>{`Plugin health ${percent}%`}</title>
       {SEGMENTS.map((d, index) => (

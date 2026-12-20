@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import errorsIcon from '../../assets/plugin-errors-icon.svg';
 import healthIcon from '../../assets/plugin-health-icon.svg';
-import pendingIcon from '../../assets/plugin-pending-icon.svg';
+import unsyncedIcon from '../../assets/plugin-unsynced-icon.svg';
 import viewDetailsArrow from '../../assets/plugins-view-details-arrow.svg';
 import { usePluginsStatus } from '../../hooks/usePluginOperations';
 import type { OperationResource, PluginResource } from '../../lib/catalogApi';
@@ -109,36 +109,40 @@ export function PluginsContainer() {
             <img src={healthIcon} alt="" className="size-[18px] max-w-none" />
             <h3 className="whitespace-nowrap text-lg font-bold">Plugin Health</h3>
           </div>
-          <div className="flex h-[62px] w-full items-start gap-1 pl-2">
-            <div className="flex h-full w-[120px] shrink-0 items-center gap-2 py-2">
-              <div className="relative flex size-11 shrink-0 items-center justify-center">
+          <div className="grid h-[62px] w-full grid-cols-3 divide-x-[0.5px] divide-inactive-gray-divider">
+            <div className="flex min-w-0 items-center gap-1 px-1 py-2">
+              <div className="relative flex size-6 shrink-0 items-center justify-center">
                 <PluginHealthRing percent={health.percent} />
-                <span className="relative text-xs font-medium">{health.percent}%</span>
+                <span className="relative text-[7px] font-medium">{health.percent}%</span>
               </div>
-              <div className="flex min-w-px flex-[1_0_0] flex-col justify-center gap-1">
+              <div className="flex min-w-0 flex-col justify-center gap-1">
                 <p
-                  className={`text-sm leading-4 font-semibold ${health.errors > 0 ? 'text-scarlet' : 'text-success-green-100'}`}
+                  className={`text-[11px] leading-4 font-semibold ${health.errors > 0 ? 'text-scarlet' : 'text-success-green-100'}`}
                 >
-                  {health.errors > 0 ? 'Unhealthy' : 'Healthy'}
+                  {health.errors > 0 ? 'Unhealthy' : 'Running'}
                 </p>
-                <p className="text-[10px] leading-4 font-medium text-neutral-grey-blue">
+                <p className="text-[9px] leading-3 font-medium text-neutral-grey-blue">
                   {health.healthy}/{health.total} plugins
                 </p>
               </div>
             </div>
-            <div className="flex h-full w-16 shrink-0 flex-col justify-center gap-2 border-x-[0.5px] border-inactive-gray-divider py-[11px] pr-1.5 pl-2">
-              <div className="flex h-6 items-end gap-2">
-                <img src={pendingIcon} alt="" className="size-6 max-w-none" />
-                <span className="text-sm leading-4 font-medium">{health.pending}</span>
+            <div className="flex min-w-0 items-center gap-1 px-1 py-2">
+              <img src={unsyncedIcon} alt="" className="size-6 shrink-0 max-w-none" />
+              <div className="flex min-w-0 flex-col justify-center gap-1">
+                <p className="text-[11px] leading-4 font-semibold">Unsynced</p>
+                <p className="text-[9px] leading-3 font-medium text-neutral-grey-blue">
+                  {health.pending}/{health.total} plugins
+                </p>
               </div>
-              <p className="flex-1 text-[10px] leading-4 font-medium">Pending</p>
             </div>
-            <div className="flex h-full min-w-px flex-[1_0_0] flex-col gap-2 py-[11px] pl-1">
-              <div className="flex h-6 items-end gap-2">
-                <img src={errorsIcon} alt="" className="size-6 max-w-none" />
-                <span className="text-sm leading-4 font-medium">{health.errors}</span>
+            <div className="flex min-w-0 items-center gap-1 px-1 py-2">
+              <img src={errorsIcon} alt="" className="size-6 shrink-0 max-w-none" />
+              <div className="flex min-w-0 flex-col justify-center gap-1">
+                <p className="text-[11px] leading-4 font-semibold">Errors</p>
+                <p className="text-[9px] leading-3 font-medium text-neutral-grey-blue">
+                  {health.errors}/{health.total} plugins
+                </p>
               </div>
-              <p className="flex-1 text-[10px] leading-4 font-medium">Errors</p>
             </div>
           </div>
         </section>
