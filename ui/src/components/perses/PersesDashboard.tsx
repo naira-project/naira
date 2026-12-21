@@ -9,26 +9,14 @@ import { PluginRegistry, TimeRangeProvider } from '@perses-dev/plugin-system';
 import type { DurationString, TimeRangeValue } from '@perses-dev/spec';
 import React from 'react';
 import { useOpenMFPContext } from '../../hooks/useOpenMFPContext';
-import { type NodeResource, nodeProps } from '../../lib/catalogApi';
-import { bedrockPanels } from './catalogPlugins/bedrock';
-import { litellmPanels } from './catalogPlugins/litellm';
+import type { NodeResource } from '../../lib/catalogApi';
 import { createDatasourceApi } from './datasourceApi';
 import { MetricPanel } from './MetricPanel';
+import { panelsForNode } from './panelsForNode';
 import { pluginLoader } from './pluginLoader';
 import type { PanelConfig } from './types';
 
 const chartsTheme = generateChartsTheme(getTheme('light'), {});
-
-function panelsForNode(node: NodeResource): PanelConfig[] {
-  const props = nodeProps(node);
-  const fromBedrock = (node.pluginClaims ?? []).some((claim) => claim.plugin === 'bedrock');
-  if (fromBedrock && props.model_id) {
-    return bedrockPanels(props.model_id, props.region_name);
-  }
-  // The LiteLLM plugin stores the deployment's model_info.id as `id`, which is
-  // the `model_id` label on LiteLLM's Prometheus metrics.
-  return litellmPanels(props.id);
-}
 
 export function PersesDashboard({ node }: { node: NodeResource }) {
   // Metrics are per serving deployment, so only inference endpoints get a dashboard.
