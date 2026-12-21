@@ -416,10 +416,9 @@ must_fail "plugin without an image" \
 must_fail "secretKeyRef without key" \
   "secretKeyRef.key is required" \
   "${LITELLM_ONLY[@]}" --set catalog.plugins.litellm.env.LITELLM_API_KEY.secretKeyRef.key=null
-# 57 characters: "plugin-" plus the name goes over the 63 of a container name.
-LONG=$(printf 'a%.0s' {1..57})
-must_fail "plugin name over 56 characters" \
-  "name too long" \
+LONG=$(printf 'a%.0s' {1..41})
+must_fail "plugin name over 40 characters" \
+  "plugin name exceeds 40 characters" \
   --set "catalog.plugins.${LONG}.enabled=true" \
   --set "catalog.plugins.${LONG}.port=50099" \
   --set "catalog.plugins.${LONG}.image.repository=x"
