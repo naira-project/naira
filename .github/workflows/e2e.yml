@@ -448,13 +448,14 @@ jobs:
   #
   # A non-empty env-id means provision passed its approval and started.
   # A rejected approval leaves it empty, so rejecting can't skip to kind.
+  # 'cancelled' covers provision hitting its timeout, e.g. a hung platform API.
   e2e-kind-fallback:
     name: E2E (kind fallback) · litellm_chatbot_to_catalog_api
     needs: [authorize, provision]
     if: >-
       ${{ !cancelled() &&
       needs.authorize.result == 'success' &&
-      needs.provision.result == 'failure' &&
+      (needs.provision.result == 'failure' || needs.provision.result == 'cancelled') &&
       needs.provision.outputs.env-id != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -481,16 +482,20 @@ jobs:
       - name: Check scenario allows kind fallback
         id: allowed
         run: |
-          if [ -n "$(./e2e/scripts/kind-fallback-scenarios.sh "${SCENARIO}")" ]; then
-            echo "::warning title=E2E ran on kind::vCluster provisioning failed. This run uses kind on the runner and can't catch EKS-only problems (registry pulls, node architecture, platform proxy)."
+          allowed="$(./e2e/scripts/kind-fallback-scenarios.sh "${SCENARIO}")"
+          if [ -n "${allowed}" ]; then
+            echo "::warning title=E2E ran on kind::vCluster provisioning failed, so this run used kind, which is weaker. See e2e/README.md."
             echo "allowed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning title=No E2E fallback::vCluster provisioning failed and ${SCENARIO} doesn't set KIND_FALLBACK=true. No E2E ran."
           fi
+
+      - name: Compute image tag
+        run: echo "TAG=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - uses: ./.github/actions/e2e-run
         if: ${{ steps.allowed.outputs.allowed == 'true' }}
         with:
           scenario: ${{ env.SCENARIO }}
           env-id: e2e
-          tag: ${{ github.sha }}
+          tag: ${{ env.TAG }}

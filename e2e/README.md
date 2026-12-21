@@ -43,8 +43,8 @@ scenario needs a component that doesn't exist in the pool yet.
 ## Kind fallback in CI
 
 CI runs scenarios on a per-run vCluster (`.github/workflows/e2e.yml`). If the
-`provision` job fails after approval (Tailscale, vCluster Platform or EKS is
-down), the `e2e-kind-fallback` job runs the scenario on a kind cluster on the
+`provision` job fails or times out after approval (Tailscale, vCluster
+Platform or EKS is down), the `e2e-kind-fallback` job runs the scenario on a kind cluster on the
 runner instead. It never runs when the approval was rejected or the run was
 cancelled, and failures inside the `e2e` job don't trigger it: re-run those.
 
@@ -59,4 +59,4 @@ cancelled, and failures inside the `e2e` job don't trigger it: re-run those.
   images with `kind load`.
 - **Kept working.** `.github/workflows/e2e-kind.yml` runs every scenario with
   `KIND_FALLBACK=true` on kind each Monday, and on PRs that change the kind
-  path.
+  path, a scenario's `components.env`, or `e2e/base` or `e2e/components`.

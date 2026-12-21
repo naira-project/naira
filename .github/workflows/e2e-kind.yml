@@ -13,7 +13,9 @@ on:
     paths:
       - .github/actions/e2e-run/**
       - .github/workflows/e2e-kind.yml
-      - e2e/base/kind-config.yaml
+      - e2e/*/components.env
+      - e2e/base/**
+      - e2e/components/**
       - e2e/scripts/**
 
 permissions:
