@@ -58,7 +58,7 @@ tasks:
       - golangci-lint run
 
   chart:check:
-    desc: Run the Helm chart checks CI runs (render tests, ct lint, kubeconform)
+    desc: Run the Helm chart checks CI runs (render tests, ct lint, kubeconform, Envoy config)
     cmds:
       - helm dependency build deploy/charts/naira
       - deploy/charts/naira/tests/render-test.sh
@@ -68,6 +68,7 @@ tasks:
         if [ -z "${CT_CONFIG_DIR:-}" ] && [ -f "$d/chart_schema.yaml" ]; then export CT_CONFIG_DIR="$d"; fi
         ct lint --config ct.yaml --target-branch main
       - deploy/charts/naira/tests/kubeconform.sh
+      - deploy/charts/naira/tests/envoy-validate.sh
 
   shell:lint:
     desc: Lint shell scripts with ShellCheck
