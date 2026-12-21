@@ -5,7 +5,7 @@ description: >-
   Deploys one E2E scenario and runs its assertions. With `context` empty, it
   creates a kind cluster on the runner and loads images into it. With
   `context` set, it deploys into that kube context and pushes images to
-  E2E_IMAGE (registry login is the caller's job). Expects the repo checked out.
+  E2E_IMAGE. Expects the repo checked out.
 
 inputs:
   scenario:
@@ -58,18 +58,7 @@ runs:
       shell: bash
       env:
         ENV_ID: ${{ inputs.env-id }}
-      run: |
-        kubectl -n "${ENV_ID}" port-forward svc/catalog 8090:8090 &
-        # Retry for up to 30 seconds while the port-forward and readiness
-        # probe settle.
-        for _ in $(seq 1 30); do
-          if curl -sf http://localhost:8090/healthz >/dev/null; then
-            exit 0
-          fi
-          sleep 1
-        done
-        echo "::error::catalog not reachable via port-forward after 30s" >&2
-        exit 1
+      run: ./e2e/scripts/port-forward.sh "${ENV_ID}" catalog 8090 http://localhost:8090/healthz
 
     # The catalog API requires a Bearer token. The tests fetch their own via
     # KEYCLOAK_URL.
@@ -77,18 +66,11 @@ runs:
       shell: bash
       env:
         ENV_ID: ${{ inputs.env-id }}
-      run: |
-        kubectl -n "${ENV_ID}" port-forward svc/keycloak 8080:8080 &
-        # The Service exposes only the http port, not the management port
-        # with /health/ready, so check a realm endpoint instead.
-        for _ in $(seq 1 30); do
-          if curl -sf http://localhost:8080/realms/naira/.well-known/openid-configuration >/dev/null; then
-            exit 0
-          fi
-          sleep 1
-        done
-        echo "::error::keycloak not reachable via port-forward after 30s" >&2
-        exit 1
+      # The Service exposes only the http port, not the management port with
+      # /health/ready, so this checks a realm endpoint instead.
+      run: >-
+        ./e2e/scripts/port-forward.sh "${ENV_ID}" keycloak 8080
+        http://localhost:8080/realms/naira/.well-known/openid-configuration
 
     # -timeout bounds a single hung HTTP call (e.g. a stuck port-forward);
     # go test's own default is 10m.

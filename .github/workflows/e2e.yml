@@ -481,8 +481,7 @@ jobs:
       - name: Check scenario allows kind fallback
         id: allowed
         run: |
-          # shellcheck source=/dev/null
-          if (source "e2e/${SCENARIO}/components.env" && [ "${KIND_FALLBACK:-}" = true ]); then
+          if [ -n "$(./e2e/scripts/kind-fallback-scenarios.sh "${SCENARIO}")" ]; then
             echo "::warning title=E2E ran on kind::vCluster provisioning failed. This run uses kind on the runner and can't catch EKS-only problems (registry pulls, node architecture, platform proxy)."
             echo "allowed=true" >> "$GITHUB_OUTPUT"
           else

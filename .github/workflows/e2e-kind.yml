@@ -38,14 +38,7 @@ jobs:
         id: find
         run: |
           set -euo pipefail
-          scenarios="$(
-            for f in e2e/*/components.env; do
-              # shellcheck source=/dev/null
-              if (source "${f}" && [ "${KIND_FALLBACK:-}" = true ]); then
-                basename "$(dirname "${f}")"
-              fi
-            done | jq -Rsc 'split("\n") | map(select(. != ""))'
-          )"
+          scenarios="$(./e2e/scripts/kind-fallback-scenarios.sh | jq -Rsc 'split("\n") | map(select(. != ""))')"
           echo "Scenarios: ${scenarios}"
           echo "scenarios=${scenarios}" >> "$GITHUB_OUTPUT"
 
