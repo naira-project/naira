@@ -58,15 +58,14 @@ projects:
     observes:
       # Required; node kind, e.g. deployment or application.
       - kind: deployment
-        # Required; the node's catalog path, as the catalog shows it. Workload
-        # nodes (deployment, service) have paths starting with their cluster's
-        # id (the kube-system namespace UID), which is new whenever the cluster
-        # is recreated. Write {cluster_id} as the first segment instead: the
-        # plugin replaces it with the id of the cluster it runs in, or of the
-        # one LANGFUSE_KUBECONFIG points to. Quote such a path: YAML reads a
-        # value starting with '{' as a map. Other nodes take their literal
-        # path, e.g. litellm/rag-assistant for a LiteLLM application.
-        path: "{cluster_id}/naira-deps/triage-agent"
+        # Required; the node's catalog path, as the catalog shows it, used
+        # literally. Workload nodes (deployment, service) have paths starting
+        # with their cluster's id (the kube-system namespace UID), which is new
+        # whenever the cluster is recreated. Get it with:
+        #   kubectl get ns kube-system -o jsonpath='{.metadata.uid}'
+        # Other nodes take their own path, e.g. litellm/rag-assistant for a
+        # LiteLLM application.
+        path: cluster-uid/naira-deps/triage-agent
         # Optional; a Langfuse trace name. In Langfuse, each trace can have a
         # name, set by the application that sends the trace. So several
         # applications can send traces into one Langfuse project, and their
@@ -86,5 +85,5 @@ projects:
         # (<id>/<trace_name>), so "trace_name" must not contain '/'.
         trace_name: triage-agent
       - kind: deployment
-        path: "{cluster_id}/naira-deps/escalation-agent"
+        path: cluster-uid/naira-deps/escalation-agent
         trace_name: escalation-agent

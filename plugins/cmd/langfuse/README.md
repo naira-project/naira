@@ -6,7 +6,7 @@ langfuse plugin reads aggregate LLM metrics — cost, latency and a score — fr
 
 The plugin reads a YAML config file (re-reading on every collect), which must list Langfuse projects. Langfuse ([https://langfuse.com/docs](https://langfuse.com/docs)) records each run of an LLM application, e.g. one request, as a trace, and groups traces into projects, and each project has its own API key pair; the file must hold that pair for every project the plugin is expected to read.
 
-Under each "projects" entry, the file may list "observes" entries. Each names a catalog node (the observed node) by kind and catalog path, and the plugin links that node to a metrics node of the project. A path may start with {cluster\_id}, which the plugin replaces with the id of the cluster it runs in.
+Under each "projects" entry, the file may list "observes" entries. Each names a catalog node (the observed node) by kind and catalog path, and the plugin links that node to a metrics node of the project. The path is taken literally. Workload nodes (deployment, service) have paths starting with the UID of their cluster's kube-system namespace, so it must be written out, e.g. from: kubectl get ns kube-system -o jsonpath='{.metadata.uid}'
 
 The file holds API secrets, so mount it from a Secret. See sample\_config.yaml for the schema.
 
@@ -31,7 +31,6 @@ If reading a metrics node's metrics from Langfuse fails, the plugin does not fai
 
   - LANGFUSE\_HTTP\_TIMEOUT (optional) - per-request timeout for Langfuse API calls; defaults to 10s.
 
-  - LANGFUSE\_KUBECONFIG (optional) - path to a kubeconfig used to resolve the cluster id that {cluster\_id} in "observes" paths stands for; defaults to the in-cluster config.
 
 ---
 Readme created from Go doc with [goreadme](https://github.com/posener/goreadme)

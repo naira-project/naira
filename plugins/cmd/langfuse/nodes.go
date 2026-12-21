@@ -2,7 +2,6 @@ package main
 
 import (
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -22,18 +21,6 @@ func metricsNodeID(project projectConfig, traceName string) pluginapi.NodeID {
 		path += "/" + traceName
 	}
 	return pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: path}
-}
-
-// observedNodeID is the catalog identity of the node entry observes: its Path,
-// with a leading [clusterIDPlaceholder] replaced by clusterID. entry must come
-// from a config returned by parseConfig, which allows the placeholder only as
-// the whole first segment.
-func observedNodeID(clusterID string, entry observesEntry) pluginapi.NodeID {
-	path, hadPlaceholder := strings.CutPrefix(entry.Path, clusterIDPlaceholder)
-	if hadPlaceholder {
-		path = clusterID + path
-	}
-	return pluginapi.NodeID{Kind: entry.Kind, Path: path}
 }
 
 // identityProperties returns the properties that identify what a metrics node

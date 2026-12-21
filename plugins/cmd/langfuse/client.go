@@ -190,11 +190,11 @@ func formatTimestamp(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-// numericValue returns row[key] as the number's text from the JSON, e.g.
-// "0.25". The value is expected to be a [json.Number]. If row is nil, key is
-// absent, or the value is not a [json.Number], it returns "".
+// numericValue returns row[key] value formatted as a decimal number string (e.g. "0.25").
+// The value is expected to be a [json.Number]. If key is absent, the value is not a [json.Number],
+// or row is nil, empty string ("") is returned.
 //
-// Note: intended to be used with a row decoded with [json.Decoder.UseNumber].
+// Note: intended to be used with row decoded with [json.Decoder.UseNumber].
 func numericValue(row map[string]any, key string) string {
 	value, ok := row[key].(json.Number)
 	if !ok {

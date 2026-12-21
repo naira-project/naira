@@ -85,7 +85,6 @@ projects:
 `))
 	require.NoError(t, err)
 	assert.Equal(t, "litellm/rag-assistant", cfg.Projects[0].Observes[0].Path)
-	assert.False(t, cfg.needsClusterID())
 }
 
 func TestParseConfigAcceptsExplicitlyEmptyProjects(t *testing.T) {
@@ -381,44 +380,6 @@ projects:
 				`projects[0].observes[1]: field "path" must not have empty segments`,
 				`projects[0].observes[2]: field "path" must not have empty segments`,
 			},
-		},
-		{
-			name: "misplaced cluster id placeholder",
-			config: `
-schema_version: 1
-projects:
-  - id: demo
-    api_base_url: https://langfuse.example.com
-    project_id: cm0demo
-    public_key: pk-lf-demo
-    secret_key: sk-lf-demo
-    observes:
-      - kind: deployment
-        path: naira-deps/{cluster_id}/agent
-      - kind: deployment
-        path: "{cluster_id}-x/naira-deps/agent"
-`,
-			wantErrs: []string{
-				`projects[0].observes[0]: field "path" may hold {cluster_id} only as its whole first segment`,
-				`projects[0].observes[1]: field "path" may hold {cluster_id} only as its whole first segment`,
-			},
-		},
-		{
-			// YAML reads a value starting with '{' as a map.
-			name: "unquoted cluster id placeholder",
-			config: `
-schema_version: 1
-projects:
-  - id: demo
-    api_base_url: https://langfuse.example.com
-    project_id: cm0demo
-    public_key: pk-lf-demo
-    secret_key: sk-lf-demo
-    observes:
-      - kind: deployment
-        path: {cluster_id}
-`,
-			wantErrs: []string{`line 11: field "path": invalid value`},
 		},
 	}
 

@@ -14,9 +14,10 @@
 //
 // Under each "projects" entry, the file may list "observes" entries. Each
 // names a catalog node (the observed node) by kind and catalog path, and the
-// plugin links that node to a metrics node of the project. A path may start
-// with {cluster_id}, which the plugin replaces with the id of the cluster it
-// runs in.
+// plugin links that node to a metrics node of the project. The path is taken
+// literally. Workload nodes (deployment, service) have paths starting with the
+// UID of their cluster's kube-system namespace, so it must be written out, e.g.
+// from: kubectl get ns kube-system -o jsonpath='{.metadata.uid}'
 //
 // The file holds API secrets, so mount it from a Secret. See
 // sample_config.yaml for the schema.
@@ -63,10 +64,6 @@
 //   - LANGFUSE_HTTP_TIMEOUT (optional) - per-request timeout for Langfuse API
 //     calls; defaults to 10s.
 //
-//   - LANGFUSE_KUBECONFIG (optional) - path to a kubeconfig used to resolve the
-//     cluster id that {cluster_id} in "observes" paths stands for; defaults to
-//     the in-cluster config.
-//
 //go:generate bash -c "goreadme -use-stdlib-markdown -title 'langfuse plugin' | sed 's/ {#hdr-[^}]*}//g' > README.md"
 package main
 
@@ -77,12 +74,8 @@ import (
 	"log"
 	"os"
 	"slices"
-	"sync"
 	"time"
 
-	"k8s.io/client-go/dynamic"
-
-	"github.com/naira-project/naira/plugins/internal/kubeutil"
 	"github.com/naira-project/naira/plugins/pkg/pluginapi"
 	"github.com/naira-project/naira/plugins/pkg/pluginmain"
 )
@@ -90,7 +83,6 @@ import (
 type config struct {
 	ConfigPath  string        `env:"LANGFUSE_CONFIG_PATH" default:"/etc/naira/langfuse/config.yaml" usage:"path to the Langfuse YAML config, re-read on every collect"`
 	HTTPTimeout time.Duration `env:"LANGFUSE_HTTP_TIMEOUT" default:"10s" usage:"per-request timeout for Langfuse API calls"`
-	Kubeconfig  string        `env:"LANGFUSE_KUBECONFIG" usage:"kubeconfig used to resolve the cluster id; empty means in-cluster"`
 }
 
 type Plugin struct {
@@ -98,12 +90,6 @@ type Plugin struct {
 	client   *client
 	logger   *log.Logger
 	lastGood *lastGood
-
-	// lookupClusterID is overridden in tests to avoid needing a cluster.
-	lookupClusterID func(context.Context) (string, error)
-
-	clusterMu sync.Mutex
-	clusterID string
 }
 
 func New(config config, logger *log.Logger) (*Plugin, error) {
@@ -112,49 +98,11 @@ func New(config config, logger *log.Logger) (*Plugin, error) {
 	}
 
 	return &Plugin{
-		config:          config,
-		client:          newClient(config.HTTPTimeout),
-		logger:          logger,
-		lastGood:        newLastGood(),
-		lookupClusterID: clusterIDFromCluster(config.Kubeconfig),
+		config:   config,
+		client:   newClient(config.HTTPTimeout),
+		logger:   logger,
+		lastGood: newLastGood(),
 	}, nil
-}
-
-// resolveClusterID returns the cluster id, looking it up at most once. A live
-// cluster cannot change its kube-system UID, but a failed lookup is not cached
-// or the plugin would never recover from a transient API error.
-func (p *Plugin) resolveClusterID(ctx context.Context) (string, error) {
-	p.clusterMu.Lock()
-	defer p.clusterMu.Unlock()
-
-	if p.clusterID != "" {
-		return p.clusterID, nil
-	}
-
-	id, err := p.lookupClusterID(ctx)
-	if err != nil {
-		return "", err //nolint // the lookup wraps; Collect names the operation
-	}
-	p.clusterID = id
-	return id, nil
-}
-
-func clusterIDFromCluster(kubeconfig string) func(context.Context) (string, error) {
-	return func(ctx context.Context) (string, error) {
-		cfg, err := kubeutil.RestConfig(kubeconfig)
-		if err != nil {
-			return "", fmt.Errorf("loading k8s config: %w", err)
-		}
-		dyn, err := dynamic.NewForConfig(cfg)
-		if err != nil {
-			return "", fmt.Errorf("creating k8s dynamic client: %w", err)
-		}
-		_, clusterID, err := kubeutil.NamespacesAndClusterIDFromDynamic(ctx, dyn)
-		if err != nil {
-			return "", err //nolint // kubeutil names the failing call; Collect names the operation
-		}
-		return clusterID, nil
-	}
 }
 
 func main() {
@@ -179,16 +127,6 @@ func (p *Plugin) Collect(ctx context.Context) (pluginapi.CollectResponse, error)
 
 	now := time.Now().UTC()
 
-	// Only paths starting with {cluster_id} need the cluster id, so other
-	// configs collect without cluster access at all.
-	var clusterID string
-	if cfg.needsClusterID() {
-		clusterID, err = p.resolveClusterID(ctx)
-		if err != nil {
-			return pluginapi.CollectResponse{}, fmt.Errorf("resolving cluster id: %w", err)
-		}
-	}
-
 	var (
 		nodes     []pluginapi.NodeClaim
 		relations []pluginapi.RelationClaim
@@ -205,7 +143,10 @@ func (p *Plugin) Collect(ctx context.Context) (pluginapi.CollectResponse, error)
 		}
 
 		for _, observed := range project.Observes {
-			nodeID := observedNodeID(clusterID, observed)
+			nodeID := pluginapi.NodeID{
+				Kind: observed.Kind,
+				Path: observed.Path,
+			}
 			// NodeClaim for the relation below. The catalog requires both ends
 			// of a relation to be in the same response's Nodes.
 			nodes = append(nodes, pluginapi.NodeClaim{

@@ -1,8 +1,6 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -22,13 +20,6 @@ import (
 
 func testLogger() *log.Logger { return log.New(io.Discard, "", 0) }
 
-// testClusterID stands in for the kube-system namespace UID the plugin would
-// otherwise read from a cluster.
-const testClusterID = "11111111-2222-3333-4444-555555555555"
-
-// testObservedPath is the catalog's node path for the node observed in configFor.
-var testObservedPath = testClusterID + "/naira-deps/rag-assistant"
-
 func writeConfig(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.yaml")
@@ -40,13 +31,15 @@ func newTestPlugin(t *testing.T, configPath string) *Plugin {
 	t.Helper()
 	p, err := New(config{ConfigPath: configPath, HTTPTimeout: time.Second}, testLogger())
 	require.NoError(t, err)
-	p.lookupClusterID = func(context.Context) (string, error) { return testClusterID, nil }
 	return p
 }
 
 func nodesByID(response pluginapi.CollectResponse) map[pluginapi.NodeID]pluginapi.PropertyMap {
 	result := make(map[pluginapi.NodeID]pluginapi.PropertyMap, len(response.Nodes))
 	for _, node := range response.Nodes {
+		if _, exists := result[node.ID]; exists {
+			panic(fmt.Sprint("duplicate node ID: ", node.ID))
+		}
 		result[node.ID] = node.Properties
 	}
 	return result
@@ -65,7 +58,7 @@ projects:
     score_name: user_feedback
     observes:
       - kind: deployment
-        path: "{cluster_id}/naira-deps/rag-assistant"
+        path: cluster-uid/naira-deps/rag-assistant
 `, host)
 }
 
@@ -110,7 +103,8 @@ func TestCollectEmitsMetricsNodeAndRelation(t *testing.T) {
 			"score_name":        "user_feedback",
 			"score_mean":        "0.82",
 			"traces_url":        server.URL + "/project/cm0demo/traces",
-			// Without the window and the collection time a metric cannot be interpreted.
+			// Metric values only make sense for a time range: window and window_start
+			// give the range they cover, collected_at says how fresh they are.
 			"window":       "24h0m0s",
 			"window_start": "1999-12-31T00:00:00Z",
 			"collected_at": "2000-01-01T00:00:00Z",
@@ -120,63 +114,216 @@ func TestCollectEmitsMetricsNodeAndRelation(t *testing.T) {
 		require.Len(t, response.Relations, 1)
 		assert.Equal(t, pluginapi.RelationClaim{
 			Kind: pluginapi.RelationKindObservedBy,
-			From: pluginapi.NodeID{Kind: "deployment", Path: testObservedPath},
+			From: pluginapi.NodeID{Kind: "deployment", Path: "cluster-uid/naira-deps/rag-assistant"},
 			To:   metricsID,
 		}, response.Relations[0])
 	})
 }
 
 // The catalog rejects a snapshot whose relations reach undeclared nodes, so
-// every observed node must be claimed even though this plugin knows nothing else
-// about it.
-func TestCollectDeclaresObservedNodes(t *testing.T) {
-	server, _ := capturingServer(t, `{"data":[]}`)
-	p := newTestPlugin(t, writeConfig(t, configFor(server.URL)))
-
-	response, err := p.Collect(t.Context())
-	require.NoError(t, err)
-
-	nodes := nodesByID(response)
-	observedID := pluginapi.NodeID{Kind: "deployment", Path: testObservedPath}
-	require.Contains(t, nodes, observedID)
-	assert.Empty(t, nodes[observedID], "the observed node claim carries no properties of its own")
-
-	declared := make(map[pluginapi.NodeID]bool, len(response.Nodes))
-	for _, node := range response.Nodes {
-		declared[node.ID] = true
-	}
-	for _, relation := range response.Relations {
-		assert.True(t, declared[relation.From], "relation source %v must be declared", relation.From)
-		assert.True(t, declared[relation.To], "relation target %v must be declared", relation.To)
-	}
-}
-
-// A config with no "observes" entries never needs the cluster, so a bare
-// deployment can run the plugin without granting it any RBAC.
-func TestCollectSkipsClusterLookupWithoutObserves(t *testing.T) {
-	server, _ := capturingServer(t, `{"data":[{"sum_totalCost":1}]}`)
-	p := newTestPlugin(t, writeConfig(t, fmt.Sprintf(`
+// every node a relation names must be claimed, once, even though this plugin
+// knows nothing else about the observed ones.
+func TestCollectDeclaresAllRelationEndpoints(t *testing.T) {
+	tests := []struct {
+		name   string
+		config string
+		want   []pluginapi.NodeID
+	}{
+		{
+			name: "one observed node",
+			config: `
 schema_version: 1
 projects:
   - id: demo
-    api_base_url: %s
+    api_base_url: %[1]s
     project_id: cm0demo
     public_key: pk-lf-demo
     secret_key: sk-lf-demo
-`, server.URL)))
-	p.lookupClusterID = func(context.Context) (string, error) {
-		t.Error("cluster id resolved for a config with no observes entries")
-		return "", nil
+    observes:
+      - kind: deployment
+        path: cluster-uid/naira-deps/rag-assistant
+`,
+			want: []pluginapi.NodeID{
+				{
+					Kind: "langfuse_metrics",
+					Path: "demo",
+				},
+				{
+					Kind: "deployment",
+					Path: "cluster-uid/naira-deps/rag-assistant",
+				},
+			},
+		},
+		{
+			name: "no observed nodes",
+			config: `
+schema_version: 1
+projects:
+  - id: demo
+    api_base_url: %[1]s
+    project_id: cm0demo
+    public_key: pk-lf-demo
+    secret_key: sk-lf-demo
+`,
+			want: []pluginapi.NodeID{
+				{
+					Kind: "langfuse_metrics",
+					Path: "demo",
+				},
+			},
+		},
+		{
+			name: "two different observed nodes",
+			config: `
+schema_version: 1
+projects:
+  - id: demo
+    api_base_url: %[1]s
+    project_id: cm0demo
+    public_key: pk-lf-demo
+    secret_key: sk-lf-demo
+    observes:
+      - kind: deployment
+        path: cluster-uid/ns/triage
+      - kind: deployment
+        path: cluster-uid/ns/escalation
+`,
+			want: []pluginapi.NodeID{
+				{
+					Kind: "langfuse_metrics",
+					Path: "demo",
+				},
+				{
+					Kind: "deployment",
+					Path: "cluster-uid/ns/triage",
+				},
+				{
+					Kind: "deployment",
+					Path: "cluster-uid/ns/escalation",
+				},
+			},
+		},
+		{
+			name: "same node observed by two projects",
+			config: `
+schema_version: 1
+projects:
+  - id: demo
+    api_base_url: %[1]s
+    project_id: cm0demo
+    public_key: pk-lf-demo
+    secret_key: sk-lf-demo
+    observes:
+      - kind: deployment
+        path: cluster-uid/ns/shared
+  - id: other
+    api_base_url: %[1]s
+    project_id: cm0other
+    public_key: pk-lf-other
+    secret_key: sk-lf-other
+    observes:
+      - kind: deployment
+        path: cluster-uid/ns/shared
+`,
+			want: []pluginapi.NodeID{
+				{
+					Kind: "langfuse_metrics",
+					Path: "demo",
+				},
+				{
+					Kind: "langfuse_metrics",
+					Path: "other",
+				},
+				{
+					Kind: "deployment",
+					Path: "cluster-uid/ns/shared",
+				},
+			},
+		},
+		{
+			name: "trace names split the metrics nodes",
+			config: `
+schema_version: 1
+projects:
+  - id: demo
+    api_base_url: %[1]s
+    project_id: cm0demo
+    public_key: pk-lf-demo
+    secret_key: sk-lf-demo
+    observes:
+      - kind: deployment
+        path: cluster-uid/ns/a1
+        trace_name: a
+      - kind: deployment
+        path: cluster-uid/ns/a2
+        trace_name: a
+      - kind: deployment
+        path: cluster-uid/ns/b
+        trace_name: b
+      - kind: deployment
+        path: cluster-uid/ns/all
+`,
+			want: []pluginapi.NodeID{
+				{
+					Kind: "langfuse_metrics",
+					Path: "demo/a",
+				},
+				{
+					Kind: "langfuse_metrics",
+					Path: "demo/b",
+				},
+				{
+					Kind: "langfuse_metrics",
+					Path: "demo",
+				},
+				{
+					Kind: "deployment",
+					Path: "cluster-uid/ns/a1",
+				},
+				{
+					Kind: "deployment",
+					Path: "cluster-uid/ns/a2",
+				},
+				{
+					Kind: "deployment",
+					Path: "cluster-uid/ns/b",
+				},
+				{
+					Kind: "deployment",
+					Path: "cluster-uid/ns/all",
+				},
+			},
+		},
 	}
 
-	response, err := p.Collect(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, response.Relations)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server, _ := capturingServer(t, `{"data":[]}`)
+			p := newTestPlugin(t, writeConfig(t, fmt.Sprintf(tt.config, server.URL)))
+
+			response, err := p.Collect(t.Context())
+			require.NoError(t, err)
+
+			// Read from the slice, not a map, so a node claimed twice shows up.
+			declared := make([]pluginapi.NodeID, 0, len(response.Nodes))
+			for _, node := range response.Nodes {
+				declared = append(declared, node.ID)
+				if node.ID.Kind != "langfuse_metrics" {
+					assert.Empty(t, node.Properties, "an observed node claim carries no properties of its own")
+				}
+			}
+			assert.ElementsMatch(t, tt.want, declared)
+
+			for _, relation := range response.Relations {
+				assert.Contains(t, declared, relation.From, "relation source must be declared")
+				assert.Contains(t, declared, relation.To, "relation target must be declared")
+			}
+		})
+	}
 }
 
-// A literal path, without {cluster_id}, must land on that node and need no
-// cluster access.
-func TestCollectObservesLiteralPathWithoutClusterLookup(t *testing.T) {
+// An observes path is taken literally, whatever its first segment.
+func TestCollectObservesLiteralPath(t *testing.T) {
 	server, _ := capturingServer(t, `{"data":[]}`)
 	p := newTestPlugin(t, writeConfig(t, fmt.Sprintf(`
 schema_version: 1
@@ -190,10 +337,6 @@ projects:
       - kind: application
         path: litellm/naira-deps/rag-assistant
 `, server.URL)))
-	p.lookupClusterID = func(context.Context) (string, error) {
-		t.Error("cluster id resolved though no path starts with {cluster_id}")
-		return "", nil
-	}
 
 	response, err := p.Collect(t.Context())
 	require.NoError(t, err)
@@ -205,38 +348,6 @@ projects:
 		From: observedID,
 		To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "demo"},
 	}}, response.Relations)
-}
-
-// Without the cluster id no "observes" entry can name its node, so the
-// collect must fail and leave the previous snapshot standing.
-func TestCollectFailsWhenClusterIDIsUnresolvable(t *testing.T) {
-	server, _ := capturingServer(t, `{"data":[]}`)
-	p := newTestPlugin(t, writeConfig(t, configFor(server.URL)))
-	p.lookupClusterID = func(context.Context) (string, error) {
-		return "", errors.New("api server unreachable")
-	}
-
-	_, err := p.Collect(t.Context())
-	assert.ErrorContains(t, err, "resolving cluster id")
-}
-
-// The kube-system UID cannot change under a live cluster, so one success is
-// enough for every later collect.
-func TestCollectResolvesClusterIDOnce(t *testing.T) {
-	server, _ := capturingServer(t, `{"data":[]}`)
-	p := newTestPlugin(t, writeConfig(t, configFor(server.URL)))
-
-	calls := 0
-	p.lookupClusterID = func(context.Context) (string, error) {
-		calls++
-		return testClusterID, nil
-	}
-
-	for range 2 {
-		_, err := p.Collect(t.Context())
-		require.NoError(t, err)
-	}
-	assert.Equal(t, 1, calls)
 }
 
 func TestCollectMeasuresTraceNamesApart(t *testing.T) {
@@ -251,10 +362,10 @@ projects:
     secret_key: sk-lf-demo
     observes:
       - kind: deployment
-        path: "{cluster_id}/ns/triage"
+        path: cluster-uid/ns/triage
         trace_name: triage-agent
       - kind: deployment
-        path: "{cluster_id}/ns/escalation"
+        path: cluster-uid/ns/escalation
         trace_name: escalation-agent
 `, server.URL)))
 
@@ -267,12 +378,12 @@ projects:
 	assert.ElementsMatch(t, []pluginapi.RelationClaim{
 		{
 			Kind: pluginapi.RelationKindObservedBy,
-			From: pluginapi.NodeID{Kind: "deployment", Path: testClusterID + "/ns/triage"},
+			From: pluginapi.NodeID{Kind: "deployment", Path: "cluster-uid/ns/triage"},
 			To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "support/triage-agent"},
 		},
 		{
 			Kind: pluginapi.RelationKindObservedBy,
-			From: pluginapi.NodeID{Kind: "deployment", Path: testClusterID + "/ns/escalation"},
+			From: pluginapi.NodeID{Kind: "deployment", Path: "cluster-uid/ns/escalation"},
 			To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "support/escalation-agent"},
 		},
 	}, response.Relations)
@@ -300,7 +411,7 @@ projects:
     secret_key: sk-lf-demo
     observes:
       - kind: deployment
-        path: "{cluster_id}/ns/broken-app"
+        path: cluster-uid/ns/broken-app
   - id: healthy
     api_base_url: %s
     project_id: cm0healthy
@@ -308,7 +419,7 @@ projects:
     secret_key: sk-lf-demo
     observes:
       - kind: deployment
-        path: "{cluster_id}/ns/healthy-app"
+        path: cluster-uid/ns/healthy-app
 `, failing.URL, healthy.URL)))
 
 	response, err := p.Collect(t.Context())
@@ -327,12 +438,12 @@ projects:
 	assert.ElementsMatch(t, []pluginapi.RelationClaim{
 		{
 			Kind: pluginapi.RelationKindObservedBy,
-			From: pluginapi.NodeID{Kind: "deployment", Path: testClusterID + "/ns/broken-app"},
+			From: pluginapi.NodeID{Kind: "deployment", Path: "cluster-uid/ns/broken-app"},
 			To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "broken"},
 		},
 		{
 			Kind: pluginapi.RelationKindObservedBy,
-			From: pluginapi.NodeID{Kind: "deployment", Path: testClusterID + "/ns/healthy-app"},
+			From: pluginapi.NodeID{Kind: "deployment", Path: "cluster-uid/ns/healthy-app"},
 			To:   pluginapi.NodeID{Kind: pluginapi.NodeKindLangfuseMetrics, Path: "healthy"},
 		},
 	}, response.Relations)

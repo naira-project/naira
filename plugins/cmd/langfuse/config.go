@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -66,19 +67,12 @@ type projectConfig struct {
 // to that metrics node. With a TraceName, they are computed only from traces with that name.
 type observesEntry struct {
 	Kind string `yaml:"kind"`
-	// Path is the node's catalog path. If it starts with [clusterIDPlaceholder],
-	// e.g. "{cluster_id}/naira-deps/triage-agent", the plugin replaces that first
-	// segment with the id of the cluster it runs in.
+	// Path is the node's catalog path, used as is.
 	Path      string `yaml:"path"`
 	TraceName string `yaml:"trace_name"`
 
 	line int
 }
-
-// clusterIDPlaceholder, as the first segment of an observesEntry's Path, stands
-// for the cluster id: the UID of the kube-system namespace. A config cannot
-// hold that id literally, because it changes whenever the cluster is recreated.
-const clusterIDPlaceholder = "{cluster_id}"
 
 // lineSetter records the line a config struct was decoded from,
 // for validation errors.
@@ -324,10 +318,9 @@ func (c *langfuseConfig) validate() error {
 					report(o.line, "projects[%d].observes[%d]: field %q must not contain '/'", i, j, field.name)
 				}
 			}
-			if o.Path != "" {
-				for _, problem := range pathProblems(o.Path) {
-					report(o.line, "projects[%d].observes[%d]: field \"path\" %s", i, j, problem)
-				}
+			// The error doesn't quote the path: it may be a misplaced secret.
+			if o.Path != "" && slices.Contains(strings.Split(o.Path, "/"), "") {
+				report(o.line, "projects[%d].observes[%d]: field \"path\" must not have empty segments", i, j)
 			}
 
 			key := observesKey{o.Kind, o.Path}
@@ -340,45 +333,6 @@ func (c *langfuseConfig) validate() error {
 	}
 
 	return errors.Join(errs...)
-}
-
-// pathProblems describes what makes path an invalid observesEntry Path, if
-// anything. The descriptions never quote the path: it may be a misplaced
-// secret.
-func pathProblems(path string) []string {
-	var emptySegment, misplacedPlaceholder bool
-	for i, segment := range strings.Split(path, "/") {
-		switch {
-		case segment == "":
-			// Covers a leading or trailing '/' too.
-			emptySegment = true
-		case strings.Contains(segment, clusterIDPlaceholder) && (i > 0 || segment != clusterIDPlaceholder):
-			misplacedPlaceholder = true
-		}
-	}
-
-	var problems []string
-	if emptySegment {
-		problems = append(problems, "must not have empty segments")
-	}
-	if misplacedPlaceholder {
-		problems = append(problems, fmt.Sprintf("may hold %s only as its whole first segment", clusterIDPlaceholder))
-	}
-	return problems
-}
-
-// needsClusterID reports whether any "observes" entry's path starts with
-// [clusterIDPlaceholder]. c must be a config returned by [parseConfig], which
-// allows the placeholder only as the whole first segment.
-func (c *langfuseConfig) needsClusterID() bool {
-	for _, p := range c.Projects {
-		for _, o := range p.Observes {
-			if strings.HasPrefix(o.Path, clusterIDPlaceholder) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // traceNames returns the distinct "trace_name" values of p's "observes"
