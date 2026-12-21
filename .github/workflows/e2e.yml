@@ -5,6 +5,8 @@
 # into a throwaway vCluster on vCluster Platform, reached over Tailscale, and
 # runs its assertions against it. Threat model and ownership: ADR-012 in
 # https://github.com/naira-project/architecture/tree/main/adr
+# If provisioning fails, e2e-kind-fallback runs it on kind instead; see
+# e2e/README.md.
 #
 # Runs on PRs that touch what the scenario builds, unless labeled `skip-e2e`.
 # Only branches of this repo run. No manual dispatch: a dispatched run executes
@@ -32,6 +34,7 @@ on:
       - catalog/**
       - plugins/**
       - e2e/**
+      - .github/actions/e2e-run/**
       - go.mod
       - go.sum
       - mise.toml
@@ -46,6 +49,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # Job names repeat it, since they can't read env.
+  SCENARIO: litellm_chatbot_to_catalog_api
   VCLUSTER_PROJECT: e2e
   # Pinned here, not taken from mise.toml, because this binary receives
   # platform keys. Keep the version in step with mise.toml.
@@ -381,17 +386,6 @@ jobs:
       - name: Compute image tag
         run: echo "TAG=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
-      # From here on, PR code runs.
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: "1.26"
-
-      # CLI versions come from mise.toml, the same source of truth as local
-      # dev, instead of a second set that could drift from it.
-      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
-        with:
-          install_args: kubectl helm
-
       # Both credentials expire 1h after provisioning. 10 min of queueing
       # plus the 45 min timeout stays within that. Matters for re-runs of e2e alone.
       - name: Check run credentials are fresh
@@ -409,69 +403,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
 
-      - name: Create E2E environment
-        run: |
-          ./e2e/scripts/create-environment.sh \
-            --scenario litellm_chatbot_to_catalog_api \
-            --env-id "${ENV_ID}" \
-            --tag "${TAG}" \
-            --context "${ENV_ID}" \
-            --registry
-
-      # Goes through the platform proxy like every other kubectl call.
-      - name: Port-forward catalog
-        run: |
-          kubectl -n "${ENV_ID}" port-forward svc/catalog 8090:8090 &
-          # Retry for up to 30 seconds while the port-forward and readiness
-          # probe settle.
-          for _ in $(seq 1 30); do
-            if curl -sf http://localhost:8090/healthz >/dev/null; then
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "::error::catalog not reachable via port-forward after 30s" >&2
-          exit 1
-
-      # The catalog API requires a Bearer token (Keycloak auth integration).
-      # E2E tests fetch their own token via KEYCLOAK_URL — see authToken() in
-      # e2e/litellm_chatbot_to_catalog_api/assert/assert_test.go.
-      - name: Port-forward keycloak
-        run: |
-          kubectl -n "${ENV_ID}" port-forward svc/keycloak 8080:8080 &
-          # The keycloak Service only exposes the http port (8080), not the
-          # management/health port (9000) — check a realm endpoint instead of
-          # /health/ready, which isn't reachable through this forward.
-          # Retry for up to 30 seconds while the port-forward and readiness
-          # probe settle.
-          for _ in $(seq 1 30); do
-            if curl -sf http://localhost:8080/realms/naira/.well-known/openid-configuration >/dev/null; then
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "::error::keycloak not reachable via port-forward after 30s" >&2
-          exit 1
-
-      # -timeout bounds a single hung HTTP call (e.g. a stuck port-forward)
-      # from stalling the whole job; go test's own default is 10m.
-      - name: Run E2E tests
-        env:
-          CATALOG_URL: http://localhost:8090
-          KEYCLOAK_URL: http://localhost:8080
-        run: go test -tags e2e -v -timeout=5m ./e2e/litellm_chatbot_to_catalog_api/assert/...
-
-      - name: Collect diagnostics
-        if: always()
-        run: |
-          if [ ! -s "${KUBECONFIG}" ]; then
-            echo "No vCluster kubeconfig, nothing to collect."
-            exit 0
-          fi
-          kubectl get pods,services -n "${ENV_ID}" -o wide || true
-          kubectl logs -n "${ENV_ID}" -l app --all-containers --tail=200 --prefix=true --max-log-requests=20 || true
-          kubectl get events -n "${ENV_ID}" --sort-by=.lastTimestamp || true
-          kubectl describe pods -n "${ENV_ID}" || true
+      # From here on, PR code runs. kubectl goes through the platform proxy.
+      - uses: ./.github/actions/e2e-run
+        with:
+          scenario: ${{ env.SCENARIO }}
+          env-id: ${{ env.ENV_ID }}
+          tag: ${{ env.TAG }}
+          context: ${{ env.ENV_ID }}
 
       # Deleting the vCluster removes the whole E2E environment. Uses the
       # teardown key from provision. The template's inactivity auto-delete
@@ -503,3 +441,57 @@ jobs:
             --project "${VCLUSTER_PROJECT}" \
             --delete-context=false \
             --config "${cfg}"
+
+  # Runs the scenario on kind when provision failed, so an outage of
+  # Tailscale, vCluster Platform or EKS still gives e2e feedback. Rules and
+  # limits: e2e/README.md.
+  #
+  # A non-empty env-id means provision passed its approval and started.
+  # A rejected approval leaves it empty, so rejecting can't skip to kind.
+  e2e-kind-fallback:
+    name: E2E (kind fallback) · litellm_chatbot_to_catalog_api
+    needs: [authorize, provision]
+    if: >-
+      ${{ !cancelled() &&
+      needs.authorize.result == 'success' &&
+      needs.provision.result == 'failure' &&
+      needs.provision.outputs.env-id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/pull/${{ needs.authorize.outputs.pr-number }}/merge
+          fetch-depth: 2 # for HEAD^2
+          persist-credentials: false
+
+      # Same pin as in e2e: the approval covered this head only.
+      - name: Check merge ref is the authorized head
+        env:
+          HEAD_SHA: ${{ needs.authorize.outputs.head-sha }}
+        run: |
+          actual="$(git rev-parse HEAD^2)"
+          if [ "${actual}" != "${HEAD_SHA}" ]; then
+            echo "::error::PR head moved to ${actual} after authorization (${HEAD_SHA}). Re-run all jobs to test the new head." >&2
+            exit 1
+          fi
+
+      - name: Check scenario allows kind fallback
+        id: allowed
+        run: |
+          # shellcheck source=/dev/null
+          if (source "e2e/${SCENARIO}/components.env" && [ "${KIND_FALLBACK:-}" = true ]); then
+            echo "::warning title=E2E ran on kind::vCluster provisioning failed. This run uses kind on the runner and can't catch EKS-only problems (registry pulls, node architecture, platform proxy)."
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=No E2E fallback::vCluster provisioning failed and ${SCENARIO} doesn't set KIND_FALLBACK=true. No E2E ran."
+          fi
+
+      - uses: ./.github/actions/e2e-run
+        if: ${{ steps.allowed.outputs.allowed == 'true' }}
+        with:
+          scenario: ${{ env.SCENARIO }}
+          env-id: e2e
+          tag: ${{ github.sha }}
