@@ -73,8 +73,8 @@ func clientIdentity(t *testing.T, ca *x509.Certificate, caKey ed25519.PrivateKey
 }
 
 func TestClientCertificateAccess(t *testing.T) {
-	// Given a client certificate, successful authentication is distinct from permission to read resources.
-	// Relevant kubeconfig fields for certificate cases (generated PEM bytes abbreviated):
+	// Given a valid client certificate, the server can still deny read access.
+	// Certificate fields in the kubeconfig:
 	//   clusters:
 	//   - name: target
 	//     cluster:
@@ -84,8 +84,8 @@ func TestClientCertificateAccess(t *testing.T) {
 	//     user:
 	//       client-certificate-data: <base64 of client certificate PEM>
 	//       client-key-data: <base64 of client private key PEM>
-	// The first CA verifies the server. The server's ClientCAs verifies the client certificate.
-	// Certificate cases omit user.token; noClient deliberately keeps a token instead.
+	// The client checks the server certificate using the CA in the kubeconfig.
+	// The server checks the client certificate using ClientCAs. Only noClient uses a token.
 	ca, caKey := clientCA(t)
 	for _, tt := range []struct {
 		name       string
@@ -207,7 +207,7 @@ func TestClientCertificateAccess(t *testing.T) {
 }
 
 func TestRejectInvalidClientCertificate(t *testing.T) {
-	// Given invalid certificate credentials, the probe must fail rather than report authorization.
+	// When the client credentials are invalid, the check fails without contacting the cluster.
 	ca, caKey := clientCA(t)
 	certificate, key := clientIdentity(t, ca, caKey, nil)
 	_, otherKey := clientIdentity(t, ca, caKey, nil)

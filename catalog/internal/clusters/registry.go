@@ -29,7 +29,11 @@ type Registry struct {
 // ValidatePendingRegistration checks a pending revision after an authorized write.
 // Supply the saved registration, never request data. Failure to record the result
 // does not invalidate the write.
-func (r *Registry) ValidatePendingRegistration(ctx context.Context, registration clusterregistry.Cluster, logger *log.Logger) {
+func (r *Registry) ValidatePendingRegistration(
+	ctx context.Context,
+	registration clusterregistry.Cluster,
+	logger *log.Logger,
+) {
 	if registration.ValidationStatus != clusterregistry.ValidationPending {
 		return
 	}
@@ -43,7 +47,12 @@ func (r *Registry) ValidatePendingRegistration(ctx context.Context, registration
 }
 
 // DeleteCluster removes the registration and attempts to clean up its uploaded kubeconfig.
-func (r *Registry) DeleteCluster(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID) error {
+func (r *Registry) DeleteCluster(
+	ctx context.Context,
+	caller clusterregistry.Caller,
+	workspace clusterregistry.Workspace,
+	id uuid.UUID,
+) error {
 	deleted, err := r.Registrations.DeleteCluster(ctx, caller, workspace, id)
 	if err != nil {
 		return fmt.Errorf("delete registration: %w", err)
@@ -56,7 +65,11 @@ func (r *Registry) DeleteCluster(ctx context.Context, caller clusterregistry.Cal
 
 // DeleteWorkspace removes an owned workspace and all its cluster registrations.
 // Uploaded credentials are cleaned up on a best-effort basis.
-func (r *Registry) DeleteWorkspace(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace) error {
+func (r *Registry) DeleteWorkspace(
+	ctx context.Context,
+	caller clusterregistry.Caller,
+	workspace clusterregistry.Workspace,
+) error {
 	// Use the committed deletion, not an earlier snapshot that might miss concurrent uploads.
 	deleted, err := r.Registrations.DeleteWorkspace(ctx, caller, workspace)
 	if err != nil {
@@ -96,11 +109,11 @@ func newRegistry(secrets corev1.SecretInterface) *Registry {
 			policy.BlockedEndpoints = append(policy.BlockedEndpoints, "https://"+net.JoinHostPort(host, "443"))
 		}
 		probe = connectiontest.NewKubernetesTester(managed.LoadKubeconfig, policy).ProbeConnection
-		uploads = NewUploadService(registrations, store, managed, probe)
+		uploads = NewUploadService(registrations, store.CreateCluster, managed, probe)
 	}
 	return &Registry{
 		Registrations:   registrations,
-		ConnectionTests: connectiontest.NewService(registrations, store, probe),
+		ConnectionTests: connectiontest.NewService(registrations, store.SaveClusterValidation, probe),
 		Uploads:         uploads,
 	}
 }

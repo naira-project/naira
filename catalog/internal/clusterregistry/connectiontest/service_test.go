@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Any store call panics through the nil embedded interface.
+// Only workspace lookup is allowed; other calls panic through the nil interface.
 type inaccessibleStore struct{ clusterregistry.Store }
 
 func (inaccessibleStore) GetWorkspace(context.Context, clusterregistry.Workspace) (clusterregistry.OwnedWorkspace, error) {
@@ -19,13 +19,25 @@ func (inaccessibleStore) GetWorkspace(context.Context, clusterregistry.Workspace
 }
 
 func TestCallerAccessIsCheckedBeforeLoadingClustersOrProbing(t *testing.T) {
-	// Given a store that cannot read registrations, denied callers must never reach it or the probe.
-	store := inaccessibleStore{}
-	registry := clusterregistry.NewService(store)
-	service := NewService(registry, store, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
+	// Given a user without access to the workspace.
+	// When they request a connection test.
+	// Then the service rejects the request before it reads the registration.
+	registry := clusterregistry.NewService(inaccessibleStore{})
+	saveValidation := func(
+		context.Context,
+		clusterregistry.Workspace,
+		uuid.UUID,
+		time.Time,
+		clusterregistry.ValidationResult,
+	) error {
+		t.Fatal("validation must not be saved without access")
+		return nil
+	}
+	probe := func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
 		t.Fatal("connection test must not run without access")
 		return clusterregistry.ValidationResult{}
-	})
+	}
+	service := NewService(registry, saveValidation, probe)
 	caller := clusterregistry.Caller{
 		Issuer:  "https://issuer.example.com",
 		Subject: "alice",
@@ -41,11 +53,14 @@ func TestCallerAccessIsCheckedBeforeLoadingClustersOrProbing(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
-func validationFixture(t *testing.T, probe ProbeFunc) (*clusterregistry.MemoryStore, *Service, clusterregistry.Caller, clusterregistry.Cluster) {
+func validationFixture(
+	t *testing.T,
+	probe ProbeFunc,
+) (*clusterregistry.MemoryStore, *Service, clusterregistry.Caller, clusterregistry.Cluster) {
 	t.Helper()
 	store := clusterregistry.NewMemoryStore()
 	registry := clusterregistry.NewService(store)
-	service := NewService(registry, store, probe)
+	service := NewService(registry, store.SaveClusterValidation, probe)
 	caller := clusterregistry.Caller{
 		Issuer:  "https://issuer.example.com",
 		Subject: "alice",
@@ -63,7 +78,7 @@ func validationFixture(t *testing.T, probe ProbeFunc) (*clusterregistry.MemorySt
 }
 
 func TestConnectionResultsAndContinuity(t *testing.T) {
-	// Given a registration with no trusted installation UID yet.
+	// Given a registration with no saved cluster UID.
 	report := clusterregistry.ValidationResult{
 		KubeSystemUID: "installation-a",
 		Checks: []clusterregistry.AccessCheck{{
@@ -74,7 +89,7 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	}
 	store, service, caller, cluster := validationFixture(t, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult { return report })
 
-	// When the first probe succeeds, its observed UID becomes the trusted identity.
+	// When the first connection test passes, the service saves the cluster UID.
 	result, err := service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
 	assert.Equal(t, clusterregistry.ValidationReady, result.Status)
@@ -86,7 +101,7 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	assert.Equal(t, result, *got.LastValidation)
 	assert.Equal(t, result.CheckedAt, *got.LastValidationAt)
 
-	// Then mutating either returned copy leaves the persisted report intact.
+	// Then changing either copy does not change the saved report.
 	result.Checks[0].Message = "mutated outside store"
 	got.LastValidation.Checks[0].Message = "mutated read"
 	list, err := store.ListClusters(t.Context(), cluster.Workspace)
@@ -94,7 +109,7 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	assert.Empty(t, list[0].LastValidation.Checks[0].Message)
 	list[0].LastValidation.Checks[0].Message = "mutated list"
 
-	// When credentials become unavailable, the failure must not erase the trusted UID.
+	// When we cannot load the credentials, we keep the saved UID.
 	report.Checks = []clusterregistry.AccessCheck{{
 		Name:    "credential",
 		Code:    "CREDENTIAL_UNAVAILABLE",
@@ -109,7 +124,7 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	assert.Equal(t, "installation-a", got.Kubernetes.KubeSystemUID)
 	assert.Equal(t, clusterregistry.ValidationFailed, got.ValidationStatus)
 
-	// When a different installation responds, passing access checks cannot replace the trusted UID.
+	// When another cluster responds, we reject it even if all access checks pass.
 	report.KubeSystemUID = "installation-b"
 	report.Checks = []clusterregistry.AccessCheck{{
 		Name:   "connection",
@@ -126,7 +141,7 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 	assert.Equal(t, "installation-a", got.Kubernetes.KubeSystemUID)
 	assert.Empty(t, got.LastValidation.Checks[0].Message)
 
-	// Then a successful probe of the original installation restores readiness.
+	// Then the registration is READY again once the original cluster passes the check.
 	report.KubeSystemUID = "installation-a"
 	result, err = service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 	require.NoError(t, err)
@@ -134,7 +149,7 @@ func TestConnectionResultsAndContinuity(t *testing.T) {
 }
 
 func TestStaleProbeCannotOverwriteRegistration(t *testing.T) {
-	// Given a probe paused on the original revision.
+	// Given a connection test that is still running.
 	started, finish := make(chan struct{}), make(chan struct{})
 	store, service, caller, cluster := validationFixture(t, func(ctx context.Context, _ clusterregistry.Cluster) clusterregistry.ValidationResult {
 		_, hasDeadline := ctx.Deadline()
@@ -156,11 +171,11 @@ func TestStaleProbeCannotOverwriteRegistration(t *testing.T) {
 	}()
 	<-started
 
-	// When the registration is renamed before the probe finishes.
+	// When the user renames the registration before the test finishes.
 	editErr := service.registry.RenameCluster(t.Context(), caller, cluster.Workspace, cluster.ID, "changed")
 	close(finish)
 
-	// Then a result for the stale revision must never overwrite the newer registration.
+	// Then we keep the new name and discard the old test result.
 	require.ErrorIs(t, <-done, clusterregistry.ErrValidationConflict)
 	require.NoError(t, editErr)
 	got, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
@@ -171,7 +186,7 @@ func TestStaleProbeCannotOverwriteRegistration(t *testing.T) {
 }
 
 func TestEmptyValidationResultFailsClosed(t *testing.T) {
-	// Given no probe evidence, the service must persist a failure rather than report readiness.
+	// When the probe returns no checks, the service saves FAILED, not READY.
 	store, service, caller, cluster := validationFixture(t, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
 		return clusterregistry.ValidationResult{}
 	})
@@ -186,7 +201,7 @@ func TestEmptyValidationResultFailsClosed(t *testing.T) {
 }
 
 func TestValidationResultComplete(t *testing.T) {
-	// Given probe evidence and an optional trusted UID, derive the result rather than trust the adapter's status.
+	// Given the check results and cluster UID, the service sets the status itself.
 	checkedAt := time.Date(2026, time.November, 4, 12, 0, 0, 0, time.UTC)
 	for _, tt := range []struct {
 		name     string

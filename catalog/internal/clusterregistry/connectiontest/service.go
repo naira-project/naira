@@ -24,27 +24,39 @@ const connectionTestTimeout = 30 * time.Second
 
 // ProbeFunc checks a saved connection without authorizing the caller, persisting or collecting resources.
 // Return safe, non-secret messages. Status and CheckedAt are ignored.
-type ProbeFunc func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult
+type ProbeFunc func(
+	ctx context.Context,
+	cluster clusterregistry.Cluster,
+) clusterregistry.ValidationResult
 
 // Service runs connection tests and saves results only for the tested revision.
 type Service struct {
-	registry *clusterregistry.Service
-	store    clusterregistry.Store
-	probe    ProbeFunc
+	registry       *clusterregistry.Service
+	saveValidation clusterregistry.SaveClusterValidationFunc
+	probe          ProbeFunc
 }
 
-// NewService requires the registry and its backing store. A nil probe disables tests.
-func NewService(registry *clusterregistry.Service, store clusterregistry.Store, probe ProbeFunc) *Service {
+// NewService requires saveValidation to write to the registry's store.
+// A nil probe disables connection tests.
+func NewService(
+	registry *clusterregistry.Service,
+	saveValidation clusterregistry.SaveClusterValidationFunc,
+	probe ProbeFunc,
+) *Service {
 	return &Service{
-		registry: registry,
-		store:    store,
-		probe:    probe,
+		registry:       registry,
+		saveValidation: saveValidation,
+		probe:          probe,
 	}
 }
 
 // ValidateReplacement verifies a candidate only when the existing installation
 // has a known UID. A nil report leaves an unverified registration pending.
-func ValidateReplacement(ctx context.Context, candidate clusterregistry.Cluster, probe ProbeFunc) (*clusterregistry.ValidationResult, error) {
+func ValidateReplacement(
+	ctx context.Context,
+	candidate clusterregistry.Cluster,
+	probe ProbeFunc,
+) (*clusterregistry.ValidationResult, error) {
 	if candidate.Kubernetes.KubeSystemUID == "" {
 		return nil, nil
 	}
@@ -66,7 +78,12 @@ func ValidateReplacement(ctx context.Context, candidate clusterregistry.Cluster,
 }
 
 // TestConnection checks access before loading the cluster and never imports resources.
-func (s *Service) TestConnection(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID) (clusterregistry.ValidationResult, error) {
+func (s *Service) TestConnection(
+	ctx context.Context,
+	caller clusterregistry.Caller,
+	workspace clusterregistry.Workspace,
+	id uuid.UUID,
+) (clusterregistry.ValidationResult, error) {
 	cluster, err := s.registry.GetCluster(ctx, caller, workspace, id)
 	if err != nil {
 		return clusterregistry.ValidationResult{}, fmt.Errorf("get cluster for validation: %w", err)
@@ -83,7 +100,10 @@ func (s *Service) TestSavedRevision(ctx context.Context, cluster clusterregistry
 	return nil
 }
 
-func (s *Service) testSavedConnection(ctx context.Context, cluster clusterregistry.Cluster) (clusterregistry.ValidationResult, error) {
+func (s *Service) testSavedConnection(
+	ctx context.Context,
+	cluster clusterregistry.Cluster,
+) (clusterregistry.ValidationResult, error) {
 	if s.probe == nil {
 		return clusterregistry.ValidationResult{}, fmt.Errorf("initialize validation: %w", ErrUnavailable)
 	}
@@ -93,13 +113,17 @@ func (s *Service) testSavedConnection(ctx context.Context, cluster clusterregist
 	result := s.probe(testCtx, cluster)
 	result = completeResult(result, cluster.Kubernetes.KubeSystemUID, time.Now().UTC())
 	// A probe timeout is reportable; it does not cancel the caller's context used to save the result.
-	if err := s.store.SaveClusterValidation(ctx, cluster.Workspace, cluster.ID, cluster.UpdatedAt, result); err != nil {
+	if err := s.saveValidation(ctx, cluster.Workspace, cluster.ID, cluster.UpdatedAt, result); err != nil {
 		return clusterregistry.ValidationResult{}, fmt.Errorf("save validation result: %w", err)
 	}
 	return result, nil
 }
 
-func completeResult(result clusterregistry.ValidationResult, knownUID string, checkedAt time.Time) clusterregistry.ValidationResult {
+func completeResult(
+	result clusterregistry.ValidationResult,
+	knownUID string,
+	checkedAt time.Time,
+) clusterregistry.ValidationResult {
 	if len(result.Checks) == 0 {
 		result.Checks = []clusterregistry.AccessCheck{{
 			Name:    "validation",

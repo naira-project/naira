@@ -95,7 +95,7 @@ func TestMemoryStoreDeleteWorkspaceRacesWithClusterCreation(t *testing.T) {
 	other.Workspace = Workspace{ID: "workspace-b"}
 	require.NoError(t, store.CreateCluster(t.Context(), other))
 
-	// When another registration races with deletion of workspace A.
+	// When we add a cluster to workspace A and delete that workspace at the same time.
 	start := make(chan struct{})
 	created := make(chan error, 1)
 	go func() {
@@ -105,7 +105,7 @@ func TestMemoryStoreDeleteWorkspaceRacesWithClusterCreation(t *testing.T) {
 	close(start)
 	deleted, err := store.DeleteWorkspace(t.Context(), workspace)
 	require.NoError(t, err)
-	// Then creation is either included in the deletion or rejected; it cannot leave an orphan.
+	// Then the store either rejects the new registration or deletes it with the workspace.
 	if err := <-created; err == nil {
 		assert.ElementsMatch(t, []Cluster{first, second}, deleted)
 	} else {
@@ -178,7 +178,7 @@ func TestMemoryStoreCreateRejectsDuplicatesAndInvalidClusters(t *testing.T) {
 }
 
 func TestMemoryStoreRejectsCrossWorkspaceAccess(t *testing.T) {
-	// Given a known cluster ID from workspace A, using it under workspace B is no better than guessing.
+	// Given a cluster ID from workspace A, the store cannot find it in workspace B.
 	store := newStoreWithWorkspaces(t)
 	cluster, err := NewCluster(CreateParams{
 		Name:          "private-name",
@@ -238,7 +238,7 @@ func TestMemoryStoreRejectsInvalidWorkspace(t *testing.T) {
 }
 
 func TestMemoryStoreConnectionChangeClearsFailedValidation(t *testing.T) {
-	// Given a failed check that never established a trusted installation UID.
+	// Given a failed check and no saved cluster UID.
 	createdAt := time.Now().UTC().Add(-time.Hour)
 	validatedAt := createdAt.Add(time.Minute)
 	base := Cluster{
@@ -262,7 +262,7 @@ func TestMemoryStoreConnectionChangeClearsFailedValidation(t *testing.T) {
 	store := newStoreWithWorkspaces(t)
 	require.NoError(t, store.CreateCluster(t.Context(), base))
 
-	// When the credentials change before another probe runs.
+	// When the credentials change before the next check.
 	params := UpdateParams{
 		Name:          base.Name,
 		CredentialRef: "replacement-reference",
@@ -271,7 +271,7 @@ func TestMemoryStoreConnectionChangeClearsFailedValidation(t *testing.T) {
 	updated, err := store.UpdateClusterConnection(t.Context(), base.Workspace, base.ID, base.UpdatedAt, params, nil)
 	require.NoError(t, err)
 
-	// Then the new revision is pending, without the previous failure report.
+	// Then the status goes back to PENDING and we clear the old report.
 	got, err := store.GetCluster(t.Context(), base.Workspace, base.ID)
 	require.NoError(t, err)
 	assert.True(t, got.UpdatedAt.After(base.UpdatedAt), "a connection edit advances the revision")
@@ -286,7 +286,7 @@ func TestMemoryStoreConnectionChangeClearsFailedValidation(t *testing.T) {
 }
 
 func TestMemoryStoreUpdateFailureIsAtomic(t *testing.T) {
-	// Given an existing registration, a rejected edit must leave the saved state untouched.
+	// When the store rejects an edit, the saved registration stays the same.
 	base, err := NewCluster(CreateParams{
 		Name:          "production",
 		Workspace:     Workspace{ID: "workspace-a"},
@@ -334,7 +334,7 @@ func TestMemoryStoreUpdateFailureIsAtomic(t *testing.T) {
 }
 
 func TestMemoryStoreCopiesMutableFields(t *testing.T) {
-	// Given validation data with pointers and slices, reading a registration must not expose shared state.
+	// When we edit a copy, the saved registration must not change.
 	store := newStoreWithWorkspaces(t)
 	createdAt := time.Now().UTC().Add(-time.Hour)
 	cluster := Cluster{
@@ -435,7 +435,7 @@ func TestMemoryStoreCanceledContext(t *testing.T) {
 }
 
 func TestMemoryStoreConcurrentCreate(t *testing.T) {
-	// Given distinct registration IDs competing for one name in the same workspace.
+	// Given several registrations with different IDs but the same name in one workspace.
 	store := newStoreWithWorkspaces(t)
 	const writers = 20
 	results := make(chan error, writers)
@@ -455,12 +455,12 @@ func TestMemoryStoreConcurrentCreate(t *testing.T) {
 		})
 	}
 
-	// When all writers try to register at once.
+	// When we try to save them all at once.
 	close(start)
 	wg.Wait()
 	close(results)
 
-	// Then exactly one succeeds and the others see a name conflict.
+	// Then only one succeeds. The others get a name conflict.
 	successes := 0
 	for err := range results {
 		if err == nil {
@@ -476,7 +476,7 @@ func TestMemoryStoreConcurrentCreate(t *testing.T) {
 }
 
 func TestMemoryStoreConcurrentRenameAndRead(t *testing.T) {
-	// Given registrations with distinct names in one workspace.
+	// Given registrations with different names in one workspace.
 	store := newStoreWithWorkspaces(t)
 	const writers = 20
 	results := make(chan error, writers)
@@ -493,7 +493,7 @@ func TestMemoryStoreConcurrentRenameAndRead(t *testing.T) {
 		require.NoError(t, store.CreateCluster(t.Context(), cluster))
 		wg.Go(func() {
 			<-start
-			// When writers race for the same name and mutate their own read results.
+			// When each request tries the same name and edits its own copy.
 			results <- store.RenameCluster(t.Context(), cluster.Workspace, cluster.ID, "shared-name")
 			got, err := store.GetCluster(t.Context(), cluster.Workspace, cluster.ID)
 			if assert.NoError(t, err) {
@@ -501,7 +501,7 @@ func TestMemoryStoreConcurrentRenameAndRead(t *testing.T) {
 			}
 			list, err := store.ListClusters(t.Context(), cluster.Workspace)
 			if assert.NoError(t, err) {
-				// Then no reader sees another reader's local changes.
+				// Then changes to one copy do not show up in another.
 				for _, item := range list {
 					assert.Empty(t, item.Kubernetes.KubeSystemUID)
 					item.Kubernetes.KubeSystemUID = "local-only"
@@ -513,7 +513,7 @@ func TestMemoryStoreConcurrentRenameAndRead(t *testing.T) {
 	wg.Wait()
 	close(results)
 
-	// Then only one rename succeeds and every registration survives.
+	// Then only one name changes and all registrations are still there.
 	successes := 0
 	for err := range results {
 		if err == nil {
@@ -594,7 +594,7 @@ func TestSaveValidationRejectsInvalidState(t *testing.T) {
 }
 
 func TestMemoryStoreRenamePreservesValidation(t *testing.T) {
-	// Given a validated connection, a name-only edit keeps its credentials and evidence.
+	// When only the name changes, we keep the credentials and the validation report.
 	store := newStoreWithWorkspaces(t)
 	cluster, err := NewCluster(CreateParams{
 		Name:          "production",

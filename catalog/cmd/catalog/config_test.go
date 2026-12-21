@@ -11,7 +11,7 @@ import (
 )
 
 func TestClusterCredentialNamespaceEnvironment(t *testing.T) {
-	// Given an optional upload namespace, the backend must distinguish disabled storage from invalid configuration.
+	// When the namespace is empty, uploads are disabled. The config is still valid.
 	path := filepath.Join(t.TempDir(), "plugins.yaml")
 	require.NoError(t, os.WriteFile(path, []byte("plugins: {}"), 0o600))
 	t.Setenv("PLUGIN_CONFIG_FILE", path)

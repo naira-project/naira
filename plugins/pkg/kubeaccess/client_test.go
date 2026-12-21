@@ -12,7 +12,7 @@ import (
 )
 
 func TestNewTargetClientDoesNotContactAPI(t *testing.T) {
-	// Given a usable configuration, building a client is an offline operation.
+	// Given a valid kubeconfig, we can create the client without contacting the cluster.
 	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("client initialization must not contact Kubernetes")
 	}))
@@ -32,7 +32,7 @@ func TestNewTargetClientDoesNotContactAPI(t *testing.T) {
 }
 
 func TestNewTargetClientDoesNotFallBackToLocalOrInClusterConfiguration(t *testing.T) {
-	// Given ambient credentials, an incomplete supplied kubeconfig must not inherit them.
+	// When the kubeconfig is incomplete, the client must not use other credentials.
 	server := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("invalid target credentials must not trigger fallback requests")
 	}))

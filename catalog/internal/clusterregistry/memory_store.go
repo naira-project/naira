@@ -205,7 +205,14 @@ func (s *MemoryStore) DeleteCluster(ctx context.Context, workspace Workspace, id
 	return cluster, nil
 }
 
-func (s *MemoryStore) UpdateClusterConnection(ctx context.Context, workspace Workspace, id uuid.UUID, expectedUpdate time.Time, params UpdateParams, report *ValidationResult) (Cluster, error) {
+func (s *MemoryStore) UpdateClusterConnection(
+	ctx context.Context,
+	workspace Workspace,
+	id uuid.UUID,
+	expectedUpdate time.Time,
+	params UpdateParams,
+	report *ValidationResult,
+) (Cluster, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -252,7 +259,13 @@ func (s *MemoryStore) UpdateClusterConnection(ctx context.Context, workspace Wor
 	return cloneCluster(updated), nil
 }
 
-func (s *MemoryStore) SaveClusterValidation(ctx context.Context, workspace Workspace, id uuid.UUID, expectedUpdate time.Time, result ValidationResult) error {
+func (s *MemoryStore) SaveClusterValidation(
+	ctx context.Context,
+	workspace Workspace,
+	id uuid.UUID,
+	expectedUpdate time.Time,
+	result ValidationResult,
+) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {

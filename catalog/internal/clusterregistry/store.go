@@ -14,6 +14,18 @@ var (
 	ErrValidationConflict = errors.New("cluster changed during validation; retry")
 )
 
+// CreateClusterFunc persists a new registration under the [Store.CreateCluster] contract.
+type CreateClusterFunc func(ctx context.Context, cluster Cluster) error
+
+// SaveClusterValidationFunc records a result under the [Store.SaveClusterValidation] contract.
+type SaveClusterValidationFunc func(
+	ctx context.Context,
+	workspace Workspace,
+	id uuid.UUID,
+	expectedUpdate time.Time,
+	result ValidationResult,
+) error
+
 // Store persists workspace ownership and cluster registrations. Cluster IDs are
 // globally unique and cluster names are unique within a workspace. Implementations
 // must reject empty workspace IDs and scope every cluster read and write to the
@@ -38,9 +50,22 @@ type Store interface {
 	// validation report, returning the saved registration. It rejects stale
 	// revisions. Changes to a verified connection require a successful report
 	// for the same installation.
-	UpdateClusterConnection(ctx context.Context, workspace Workspace, id uuid.UUID, expectedUpdate time.Time, params UpdateParams, report *ValidationResult) (Cluster, error)
+	UpdateClusterConnection(
+		ctx context.Context,
+		workspace Workspace,
+		id uuid.UUID,
+		expectedUpdate time.Time,
+		params UpdateParams,
+		report *ValidationResult,
+	) (Cluster, error)
 	// DeleteCluster removes and returns the stored registration atomically.
 	DeleteCluster(ctx context.Context, workspace Workspace, id uuid.UUID) (Cluster, error)
 	// SaveClusterValidation rejects stale revisions and never replaces an existing installation UID.
-	SaveClusterValidation(ctx context.Context, workspace Workspace, id uuid.UUID, expectedUpdate time.Time, result ValidationResult) error
+	SaveClusterValidation(
+		ctx context.Context,
+		workspace Workspace,
+		id uuid.UUID,
+		expectedUpdate time.Time,
+		result ValidationResult,
+	) error
 }

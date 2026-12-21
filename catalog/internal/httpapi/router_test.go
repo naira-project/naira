@@ -70,7 +70,7 @@ func newTestRouter(t *testing.T, reader catalog.Reader, runner pluginrun.PluginR
 }
 
 func TestNewRouterRequiresClusterRegistry(t *testing.T) {
-	// Given either registry dependency missing, construction fails before exposing any routes.
+	// When either registry service is missing, the router cannot start.
 	for _, tt := range []struct {
 		name     string
 		registry *clusters.Registry

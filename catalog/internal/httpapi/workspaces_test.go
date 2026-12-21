@@ -57,7 +57,7 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 		return rec
 	}
 	const collection = "/v1/workspaces"
-	// Given an empty registry, ownership and IDs come from the server, not the request body.
+	// Given an empty registry, the server sets the workspace ID and owner.
 	assert.JSONEq(t, `{"workspaces":[]}`, request("alice", http.MethodGet, collection, "").Body.String())
 	for _, body := range []string{`{}`, `null`, `{"name":" "}`, `{"name":"x\ny"}`, `{"name":"x","owner":"bob"}`, `{"name":"x","id":"chosen"}`} {
 		assert.Equal(t, http.StatusBadRequest, request("alice", http.MethodPost, collection, body).Code)
@@ -76,7 +76,7 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 	require.Equal(t, http.StatusCreated, bobCreated.Code)
 	assert.NotEqual(t, base, bobCreated.Header().Get("Location"))
 	const createBody = uploadBody
-	// When callers lack a valid identity, none of the management routes let them through.
+	// When the token is missing or invalid, the API returns 401.
 	for _, token := range []string{"", "invalid", "wrong-issuer", "missing-subject"} {
 		for _, attempt := range []struct {
 			method string
@@ -94,7 +94,7 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 			assert.Equal(t, http.StatusUnauthorized, request(token, attempt.method, attempt.path, createBody).Code)
 		}
 	}
-	// Then each authenticated caller sees only their workspace, even when the names match.
+	// Then Alice and Bob each see only their own workspace, even if the names match.
 	listed := request("alice", http.MethodGet, collection, "")
 	require.Equal(t, http.StatusOK, listed.Code)
 	assert.JSONEq(t, `{"workspaces":[`+created.Body.String()+`]}`, listed.Body.String())
@@ -106,7 +106,7 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 	}
 	assert.JSONEq(t, `{"registrations":[]}`, request("alice", http.MethodGet, base+"/registrations", "").Body.String())
 
-	// When a registration is incomplete or tries to set server-owned fields, reject it.
+	// When fields are missing or the user tries to set the ID or status, the API returns 400.
 	for _, body := range []string{
 		`{`, `null`, `{}`, createBody + ` {}`,
 		`{"name":"cluster-a","credentialRef":"private-reference"}`,
@@ -134,11 +134,11 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 	path := base + "/registrations/" + registration.ID.String()
 	assert.Equal(t, path, rec.Header().Get("Location"))
 	assert.Equal(t, http.StatusConflict, request("alice", http.MethodPost, base+"/registrations", createBody).Code)
-	// Given Bob's own workspace, he may reuse the name but not Alice's registration ID.
+	// Given his own workspace, Bob can reuse the name but not Alice's registration ID.
 	bobBase := bobCreated.Header().Get("Location")
 	assert.Equal(t, http.StatusCreated, request("bob", http.MethodPost, bobBase+"/registrations", createBody).Code)
 	assert.Equal(t, http.StatusNotFound, request("bob", http.MethodGet, bobBase+"/registrations/"+registration.ID.String(), "").Code)
-	// When Bob targets Alice's workspace, authorization wins even over malformed input.
+	// When Bob tries to use Alice's workspace, he gets 404 even with invalid JSON.
 	for _, attempt := range []struct{ method, path string }{
 		{method: http.MethodGet, path: base},
 		{method: http.MethodGet, path: base + "/registrations"},
@@ -153,7 +153,7 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 		assert.JSONEq(t, `{"error":"Not Found"}`, denied.Body.String())
 	}
 
-	// Then a foreign workspace and an unknown one have the same public error.
+	// Then a missing workspace and someone else's workspace both return 404.
 	for _, other := range []string{"other-workspace", "test-workspace-extra", "TEST-WORKSPACE", uuid.NewString()} {
 		otherBase := "/v1/workspaces/" + other
 		for _, attempt := range []struct {
@@ -173,7 +173,7 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 	}
 	assert.Equal(t, http.StatusNotFound, request("alice", http.MethodGet, base+"/registrations/"+uuid.NewString(), "").Code)
 	assert.Equal(t, http.StatusBadRequest, request("alice", http.MethodGet, base+"/registrations/invalid", "").Code)
-	// When Alice updates the registration, bad input leaves it unchanged and a valid edit keeps its identity.
+	// When Alice sends invalid data, nothing changes. A valid rename keeps the same ID.
 	const updateBody = `{"name":"renamed"}`
 	for _, field := range []string{`"kind":"github"`, `"workspaceId":"other"`} {
 		assert.Equal(t, http.StatusBadRequest, request("alice", http.MethodPut, path, strings.TrimSuffix(updateBody, "}")+","+field+"}").Code)
@@ -206,7 +206,7 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 	assert.JSONEq(t, `{"registrations":[]}`, request("alice", http.MethodGet, base+"/registrations", "").Body.String())
 	assert.Equal(t, http.StatusCreated, request("alice", http.MethodPost, base+"/registrations", strings.Replace(createBody, `"uploaded"`, `"renamed"`, 1)).Code)
 	assert.Equal(t, http.StatusCreated, request("alice", http.MethodPost, base+"/registrations", createBody).Code)
-	// When Alice deletes the workspace itself, the whole scope disappears, but Bob's is untouched.
+	// When Alice deletes her workspace, she also deletes its registrations, but not Bob's.
 	assert.Equal(t, http.StatusUnauthorized, request("", http.MethodDelete, base, "").Code)
 	denied := request("bob", http.MethodDelete, base, "")
 	assert.Equal(t, http.StatusNotFound, denied.Code)
@@ -223,12 +223,12 @@ func TestWorkspaceRegistrationAPI(t *testing.T) {
 }
 
 func TestRenameRegistrationWithoutUploads(t *testing.T) {
-	// Given a validated registration with uploads disabled, a rename must still be possible.
+	// When uploads are disabled, the owner can still rename a verified registration.
 	store := clusterregistry.NewMemoryStore()
 	registrations := clusterregistry.NewService(store)
 	registry := &clusters.Registry{
 		Registrations:   registrations,
-		ConnectionTests: connectiontest.NewService(registrations, store, nil),
+		ConnectionTests: connectiontest.NewService(registrations, store.SaveClusterValidation, nil),
 	}
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{
 		Client: workspaceTokenDecoder{},
@@ -273,8 +273,8 @@ func TestRenameRegistrationWithoutUploads(t *testing.T) {
 }
 
 func TestWorkspaceRoutesCheckAccessBeforeParsing(t *testing.T) {
-	// Given malformed input, the first error should come from the earliest boundary:
-	// authentication, workspace access, then parsing within an owned workspace.
+	// Given an invalid request, the API checks the token first, then workspace access.
+	// Only then does it parse the registration ID or request body.
 	registry := newTestClusterRegistry(t)
 	owned, err := registry.Registrations.CreateWorkspace(t.Context(), clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}, "Private workspace")
 	require.NoError(t, err)

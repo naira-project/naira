@@ -30,7 +30,12 @@ func NewManagedKubeconfigStore(nairaSecrets typedcorev1.SecretInterface) *Manage
 }
 
 // CreateKubeconfig writes an immutable Secret with a generated name. It never overwrites existing credentials.
-func (s *ManagedKubeconfigStore) CreateKubeconfig(ctx context.Context, workspace clusterregistry.Workspace, clusterID uuid.UUID, data []byte) (string, error) {
+func (s *ManagedKubeconfigStore) CreateKubeconfig(
+	ctx context.Context,
+	workspace clusterregistry.Workspace,
+	clusterID uuid.UUID,
+	data []byte,
+) (string, error) {
 	if s == nil || s.nairaSecrets == nil {
 		return "", fmt.Errorf("initialize credential storage: %w", ErrKubeconfigStoreUnavailable)
 	}
@@ -70,7 +75,11 @@ func managedSecretName(reference string) (string, error) {
 }
 
 // LoadKubeconfig returns credentials only when their stored workspace matches.
-func (s *ManagedKubeconfigStore) LoadKubeconfig(ctx context.Context, workspace clusterregistry.Workspace, reference string) ([]byte, error) {
+func (s *ManagedKubeconfigStore) LoadKubeconfig(
+	ctx context.Context,
+	workspace clusterregistry.Workspace,
+	reference string,
+) ([]byte, error) {
 	secret, err := s.getManagedSecret(ctx, workspace, reference)
 	if err != nil {
 		return nil, fmt.Errorf("get managed credential: %w", err)
@@ -82,7 +91,11 @@ func (s *ManagedKubeconfigStore) LoadKubeconfig(ctx context.Context, workspace c
 	return append([]byte(nil), data...), nil
 }
 
-func (s *ManagedKubeconfigStore) getManagedSecret(ctx context.Context, workspace clusterregistry.Workspace, reference string) (*corev1.Secret, error) {
+func (s *ManagedKubeconfigStore) getManagedSecret(
+	ctx context.Context,
+	workspace clusterregistry.Workspace,
+	reference string,
+) (*corev1.Secret, error) {
 	if s == nil || s.nairaSecrets == nil {
 		return nil, fmt.Errorf("initialize credential storage: %w", ErrKubeconfigStoreUnavailable)
 	}
@@ -101,7 +114,11 @@ func (s *ManagedKubeconfigStore) getManagedSecret(ctx context.Context, workspace
 }
 
 // DeleteKubeconfig removes only a managed Secret in the supplied workspace.
-func (s *ManagedKubeconfigStore) DeleteKubeconfig(ctx context.Context, workspace clusterregistry.Workspace, reference string) error {
+func (s *ManagedKubeconfigStore) DeleteKubeconfig(
+	ctx context.Context,
+	workspace clusterregistry.Workspace,
+	reference string,
+) error {
 	secret, err := s.getManagedSecret(ctx, workspace, reference)
 	if err != nil {
 		return fmt.Errorf("get credential for deletion: %w", err)

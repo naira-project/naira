@@ -12,7 +12,7 @@ import (
 )
 
 func TestManagedKubeconfigsEnforceWorkspaceAndReturnIndependentCopies(t *testing.T) {
-	// Given an uploaded Secret in workspace A, its reference alone does not grant access.
+	// Given a Secret in workspace A, workspace B cannot read or delete it by reference.
 	client := fake.NewClientset()
 	store := NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
 	workspace := clusterregistry.Workspace{ID: "workspace-a"}
@@ -21,7 +21,7 @@ func TestManagedKubeconfigsEnforceWorkspaceAndReturnIndependentCopies(t *testing
 	data, err := store.LoadKubeconfig(t.Context(), workspace, reference)
 	require.NoError(t, err)
 	assert.Equal(t, "private-config", string(data))
-	// When the consumer clears its copy, the next load still returns the saved bytes.
+	// When we clear our copy, we can still load the original kubeconfig.
 	clear(data)
 	data, err = store.LoadKubeconfig(t.Context(), workspace, reference)
 	require.NoError(t, err)

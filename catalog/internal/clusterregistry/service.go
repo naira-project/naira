@@ -133,7 +133,13 @@ func (s *Service) DeleteCluster(ctx context.Context, caller Caller, workspace Wo
 
 // UpdateClusterConnection applies an edit against the supplied registration's
 // revision and returns the saved state.
-func (s *Service) UpdateClusterConnection(ctx context.Context, caller Caller, cluster Cluster, params UpdateParams, report *ValidationResult) (Cluster, error) {
+func (s *Service) UpdateClusterConnection(
+	ctx context.Context,
+	caller Caller,
+	cluster Cluster,
+	params UpdateParams,
+	report *ValidationResult,
+) (Cluster, error) {
 	if err := s.CheckWorkspaceAccess(ctx, caller, cluster.Workspace); err != nil {
 		return Cluster{}, fmt.Errorf("authorize connection update: %w", err)
 	}

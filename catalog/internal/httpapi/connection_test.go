@@ -48,12 +48,12 @@ func testRegistrationDisconnect(t *testing.T, when string) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	registry := newUploadTestRegistry(store, fake.NewClientset(), func(probeCtx context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
-		// Given a probe in progress, the registration is already visible and pending.
+		// Given a connection test in progress, the saved registration is already PENDING.
 		stored, err := store.GetCluster(probeCtx, cluster.Workspace, cluster.ID)
 		assert.NoError(t, err)
 		assert.Equal(t, clusterregistry.ValidationPending, stored.ValidationStatus)
 		assert.Nil(t, stored.LastValidation)
-		// When the client disconnects, the bounded probe and its eventual write can still finish.
+		// When the client disconnects, the test can still finish and save its result.
 		if when == "during the probe" {
 			cancel()
 		}
@@ -88,7 +88,7 @@ func testRegistrationDisconnect(t *testing.T, when string) {
 	router.ServeHTTP(rec, req)
 	require.ErrorIs(t, ctx.Err(), context.Canceled)
 
-	// Then a later request still sees the saved registration and its completed validation.
+	// Then a later request can read the registration and the test result.
 	require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
 	var created registrationResource
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
@@ -101,7 +101,7 @@ func testRegistrationDisconnect(t *testing.T, when string) {
 }
 
 func TestManualConnectionEndpoint(t *testing.T) {
-	// Given a saved registration, count probe calls to distinguish rejection from a completed check.
+	// Given a saved registration, we count how often the connection test runs.
 	store := clusterregistry.NewMemoryStore()
 	caller := clusterregistry.Caller{Issuer: testIssuer, Subject: "alice"}
 	report := clusterregistry.ValidationResult{
@@ -119,10 +119,11 @@ func TestManualConnectionEndpoint(t *testing.T) {
 	service := clusterregistry.NewService(store)
 	workspace, err := service.CreateWorkspace(t.Context(), caller, "Private workspace")
 	require.NoError(t, err)
-	connectionTestService := connectiontest.NewService(service, store, func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
+	probe := func(context.Context, clusterregistry.Cluster) clusterregistry.ValidationResult {
 		called++
 		return report
-	})
+	}
+	connectionTestService := connectiontest.NewService(service, store.SaveClusterValidation, probe)
 	cluster, err := service.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
 		Name:          "target",
 		Workspace:     workspace.Workspace,
@@ -153,7 +154,7 @@ func TestManualConnectionEndpoint(t *testing.T) {
 	legacyPath := strings.TrimSuffix(path, ":test") + "/test"
 	assert.Equal(t, http.StatusNotFound, request("alice", legacyPath).Code)
 	assert.Equal(t, 0, called, "the removed subresource route must not invoke validation")
-	// When the owner runs the probe, the action returns the report without wrapping it.
+	// When the owner tests the connection, the response body is the report itself.
 	rec := request("alice", path)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var result clusterregistry.ValidationResult
@@ -179,7 +180,7 @@ func TestManualConnectionEndpoint(t *testing.T) {
 	require.NoError(t, json.Unmarshal(saved.Body.Bytes(), &registration))
 	assert.Equal(t, clusterregistry.ValidationReady, registration.ValidationStatus)
 	assert.Equal(t, &result, registration.LastValidation)
-	// Then an access failure is still a completed test, not an HTTP request failure.
+	// Then a failed access check still returns HTTP 200 with a FAILED report.
 	report.Checks[0].Passed = false
 	report.Checks[0].Code = "FORBIDDEN"
 	rec = request("alice", path)
@@ -190,7 +191,7 @@ func TestManualConnectionEndpoint(t *testing.T) {
 }
 
 func TestManualConnectionEndpointWithoutValidator(t *testing.T) {
-	// Given a saved registration but no validator, a test request must not change its state.
+	// Given no validator, a test request must leave the registration unchanged.
 	store := clusterregistry.NewMemoryStore()
 	registry := clusterregistry.NewService(store)
 	caller := clusterregistry.Caller{
@@ -211,7 +212,7 @@ func TestManualConnectionEndpointWithoutValidator(t *testing.T) {
 		Issuer: testIssuer,
 	}, &clusters.Registry{
 		Registrations:   registry,
-		ConnectionTests: connectiontest.NewService(registry, store, nil),
+		ConnectionTests: connectiontest.NewService(registry, store.SaveClusterValidation, nil),
 	})
 	require.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/v1/workspaces/"+workspace.ID+"/registrations/"+cluster.ID.String()+":test", nil)

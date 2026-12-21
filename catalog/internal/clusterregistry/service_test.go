@@ -17,7 +17,7 @@ func (inaccessibleStore) GetWorkspace(context.Context, Workspace) (OwnedWorkspac
 }
 
 func TestServiceDeniesBeforeClusterAccess(t *testing.T) {
-	// Given no usable caller or workspace, service calls must stop before touching registrations.
+	// When access is denied, the service must not read or change registrations.
 	caller := Caller{
 		Issuer:  "https://issuer.example",
 		Subject: "alice",
@@ -91,7 +91,7 @@ func TestServiceDeniesBeforeClusterAccess(t *testing.T) {
 }
 
 func TestServicePrivateWorkspaces(t *testing.T) {
-	// Given two owners, workspace and cluster display names do not establish identity or access.
+	// Given Alice and Bob each own a workspace named Production.
 	alice := Caller{
 		Issuer:  "https://issuer.example",
 		Subject: "alice",
@@ -111,7 +111,7 @@ func TestServicePrivateWorkspaces(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []OwnedWorkspace{workspace}, list)
 	}
-	// When the subject matches but the issuer differs, it is a different owner.
+	// When the issuer changes, the same subject ID refers to a different user.
 	sameSubject := Caller{Issuer: "https://other-issuer.example", Subject: alice.Subject}
 	_, err = service.GetWorkspace(t.Context(), sameSubject, aliceWorkspace.Workspace)
 	require.ErrorIs(t, err, ErrWorkspaceNotFound)

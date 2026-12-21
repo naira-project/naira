@@ -42,7 +42,7 @@ func TestClusterRejectsInvalidWorkspace(t *testing.T) {
 }
 
 func TestWorkspaceValueIsolation(t *testing.T) {
-	// Given a copied workspace reference, changing it must not move a saved registration.
+	// When we change the workspace ID on a copy, the saved registration stays in its workspace.
 	workspace := Workspace{ID: "workspace-a"}
 	params := CreateParams{
 		Name:          "production",

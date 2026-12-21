@@ -18,23 +18,35 @@ const credentialCleanupTimeout = 8 * time.Second
 // UploadService stores uploaded kubeconfigs separately from cluster metadata.
 type UploadService struct {
 	registrations *clusterregistry.Service
-	store         clusterregistry.Store
+	createCluster clusterregistry.CreateClusterFunc
 	kubeconfigs   *ManagedKubeconfigStore
 	probe         connectiontest.ProbeFunc
 }
 
-// NewUploadService requires the registration service and its backing store.
-func NewUploadService(registrations *clusterregistry.Service, store clusterregistry.Store, kubeconfigs *ManagedKubeconfigStore, probe connectiontest.ProbeFunc) *UploadService {
+// NewUploadService requires createCluster to write to the registration service's store.
+func NewUploadService(
+	registrations *clusterregistry.Service,
+	createCluster clusterregistry.CreateClusterFunc,
+	kubeconfigs *ManagedKubeconfigStore,
+	probe connectiontest.ProbeFunc,
+) *UploadService {
 	return &UploadService{
 		registrations: registrations,
-		store:         store,
+		createCluster: createCluster,
 		kubeconfigs:   kubeconfigs,
 		probe:         probe,
 	}
 }
 
 // CreateCluster validates the kubeconfig offline, stores it and creates a pending registration.
-func (s *UploadService) CreateCluster(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, name string, data []byte, contextName string) (clusterregistry.Cluster, error) {
+func (s *UploadService) CreateCluster(
+	ctx context.Context,
+	caller clusterregistry.Caller,
+	workspace clusterregistry.Workspace,
+	name string,
+	data []byte,
+	contextName string,
+) (clusterregistry.Cluster, error) {
 	if err := s.registrations.CheckWorkspaceAccess(ctx, caller, workspace); err != nil {
 		return clusterregistry.Cluster{}, fmt.Errorf("authorize credential upload: %w", err)
 	}
@@ -63,13 +75,18 @@ func (s *UploadService) CreateCluster(ctx context.Context, caller clusterregistr
 		return clusterregistry.Cluster{}, fmt.Errorf("store uploaded kubeconfig: %w", err)
 	}
 	cluster.CredentialRef = reference
-	if err := s.store.CreateCluster(ctx, cluster); err != nil {
+	if err := s.createCluster(ctx, cluster); err != nil {
 		return clusterregistry.Cluster{}, s.rollbackKubeconfig(ctx, workspace, reference, err)
 	}
 	return cluster, nil
 }
 
-func (s *UploadService) rollbackKubeconfig(ctx context.Context, workspace clusterregistry.Workspace, reference string, cause error) error {
+func (s *UploadService) rollbackKubeconfig(
+	ctx context.Context,
+	workspace clusterregistry.Workspace,
+	reference string,
+	cause error,
+) error {
 	// Client disconnects must not cancel cleanup of credentials already written.
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), credentialCleanupTimeout)
 	defer cancel()
@@ -82,7 +99,15 @@ func (s *UploadService) rollbackKubeconfig(ctx context.Context, workspace cluste
 // ReplaceKubeconfig validates verified installations before swapping credentials.
 // A failed candidate leaves the current registration and validation untouched.
 // An unverified installation is saved as pending for a post-save test.
-func (s *UploadService) ReplaceKubeconfig(ctx context.Context, caller clusterregistry.Caller, workspace clusterregistry.Workspace, id uuid.UUID, name string, data []byte, contextName string) (clusterregistry.Cluster, error) {
+func (s *UploadService) ReplaceKubeconfig(
+	ctx context.Context,
+	caller clusterregistry.Caller,
+	workspace clusterregistry.Workspace,
+	id uuid.UUID,
+	name string,
+	data []byte,
+	contextName string,
+) (clusterregistry.Cluster, error) {
 	cluster, err := s.registrations.GetCluster(ctx, caller, workspace, id)
 	if err != nil {
 		return clusterregistry.Cluster{}, fmt.Errorf("get registration for upload: %w", err)

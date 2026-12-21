@@ -27,14 +27,14 @@ func TestLiveClusterConnection(t *testing.T) {
 	if testing.Short() || directory == "" {
 		t.Skip("run scripts/test-workspace-clusters.sh for live checks")
 	}
-	// Given real target APIs, use in-memory metadata and a fake Secret store for Naira itself.
+	// Given two real clusters, Naira keeps registrations in memory and uses a fake Secret store.
 	client := fake.NewClientset()
 	kubeconfigs := clusters.NewManagedKubeconfigStore(client.CoreV1().Secrets("credentials"))
 	store := clusterregistry.NewMemoryStore()
 	service := clusterregistry.NewService(store)
 	// The host-side harness connects to kind's loopback ports; production upload policy is unchanged.
 	tester := connectiontest.NewKubernetesTester(kubeconfigs.LoadKubeconfig)
-	connectionTests := connectiontest.NewService(service, store, tester.ProbeConnection)
+	connectionTests := connectiontest.NewService(service, store.SaveClusterValidation, tester.ProbeConnection)
 	oidc := oidctest.New(t, "live-cluster")
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{
 		Client: gocloak.NewClient(oidc.BaseURL),
@@ -43,7 +43,7 @@ func TestLiveClusterConnection(t *testing.T) {
 	}, &clusters.Registry{
 		Registrations:   service,
 		ConnectionTests: connectionTests,
-		Uploads:         clusters.NewUploadService(service, store, kubeconfigs, tester.ProbeConnection),
+		Uploads:         clusters.NewUploadService(service, store.CreateCluster, kubeconfigs, tester.ProbeConnection),
 	})
 	require.NoError(t, err)
 	server := httptest.NewServer(router)
@@ -96,7 +96,7 @@ func TestLiveClusterConnection(t *testing.T) {
 	call(bob, http.MethodPut, firstPath, `{}`, http.StatusNotFound, nil)
 	call(alice, http.MethodGet, secondPath, "", http.StatusNotFound, nil)
 
-	// When the owner rotates to another reader on A, the same registration remains ready.
+	// When Alice switches to another reader on cluster A, the registration stays READY.
 	call(alice, http.MethodPut, firstPath, fixture("first", "a-rotated"), http.StatusNoContent, nil)
 	var rotated registrationResource
 	call(alice, http.MethodGet, firstPath, "", http.StatusOK, &rotated)
@@ -106,7 +106,8 @@ func TestLiveClusterConnection(t *testing.T) {
 	require.Equal(t, clusterregistry.ValidationReady, rotated.ValidationStatus)
 	require.NotNil(t, rotated.LastValidation)
 
-	// Then neither a different installation nor missing permissions can displace the active credential.
+	// When Alice tries credentials for cluster B or an account that cannot list services.
+	// Then Naira keeps her working credentials for cluster A.
 	for _, tt := range []struct{ file, code string }{
 		{file: "b-reader", code: "CLUSTER_CHANGED"},
 		{file: "a-no-services", code: "FORBIDDEN"},

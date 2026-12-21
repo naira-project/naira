@@ -7,17 +7,24 @@ import (
 	"github.com/naira-project/naira/plugins/pkg/kubeaccess"
 )
 
+// LoadKubeconfigFunc returns an independent copy of credentials scoped to a workspace.
+type LoadKubeconfigFunc func(
+	ctx context.Context,
+	workspace clusterregistry.Workspace,
+	reference string,
+) ([]byte, error)
+
 // KubernetesTester checks external clusters with workspace-scoped kubeconfigs.
 type KubernetesTester struct {
-	loadKubeconfig KubeconfigLoader
+	loadKubeconfig LoadKubeconfigFunc
 	policies       []kubeaccess.TargetPolicy
 }
 
-// KubeconfigLoader returns an independent copy of credentials scoped to a workspace.
-type KubeconfigLoader func(context.Context, clusterregistry.Workspace, string) ([]byte, error)
-
 // NewKubernetesTester requires a configured loader. Policies restrict target network access.
-func NewKubernetesTester(loadKubeconfig KubeconfigLoader, policies ...kubeaccess.TargetPolicy) *KubernetesTester {
+func NewKubernetesTester(
+	loadKubeconfig LoadKubeconfigFunc,
+	policies ...kubeaccess.TargetPolicy,
+) *KubernetesTester {
 	return &KubernetesTester{
 		loadKubeconfig: loadKubeconfig,
 		policies:       policies,
@@ -25,7 +32,10 @@ func NewKubernetesTester(loadKubeconfig KubeconfigLoader, policies ...kubeaccess
 }
 
 // ProbeConnection loads the credential and checks access without persisting or collecting resources.
-func (t *KubernetesTester) ProbeConnection(ctx context.Context, cluster clusterregistry.Cluster) clusterregistry.ValidationResult {
+func (t *KubernetesTester) ProbeConnection(
+	ctx context.Context,
+	cluster clusterregistry.Cluster,
+) clusterregistry.ValidationResult {
 	kubeconfig, err := t.loadKubeconfig(ctx, cluster.Workspace, cluster.CredentialRef)
 	if err != nil {
 		return clusterregistry.ValidationResult{Checks: []clusterregistry.AccessCheck{{

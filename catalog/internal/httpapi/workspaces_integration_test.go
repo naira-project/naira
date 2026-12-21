@@ -18,7 +18,7 @@ import (
 )
 
 func TestWorkspaceAPIWithSignedTokens(t *testing.T) {
-	// Given an empty registry and two users authenticated by the same trusted issuer.
+	// Given an empty registry and two users who signed in with the same provider.
 	oidc := oidctest.New(t, "workspaces")
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{
 		Client: gocloak.NewClient(oidc.BaseURL),
@@ -48,20 +48,20 @@ func TestWorkspaceAPIWithSignedTokens(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, body)
 	assert.JSONEq(t, `{"workspaces":[]}`, body)
 
-	// When Alice creates a workspace, she can register a cluster using its returned ID.
+	// When Alice creates a workspace, she uses its ID to register a cluster.
 	status, body = call(alice, http.MethodPost, "/v1/workspaces", `{"name":"Production"}`)
 	require.Equal(t, http.StatusCreated, status, body)
 	var workspace workspaceResource
 	require.NoError(t, json.Unmarshal([]byte(body), &workspace))
 	path := "/v1/workspaces/" + workspace.ID + "/registrations"
 	status, body = call(alice, http.MethodPost, path, uploadBody)
-	// Then the registration succeeds without exposing the credential reference.
+	// Then the response hides the token and the credential reference.
 	require.Equal(t, http.StatusCreated, status, body)
 	assert.NotContains(t, body, "private-upload-token")
 	assert.NotContains(t, body, "credentialRef")
 
-	// When Bob looks for Alice's workspace, his valid token does not grant access.
-	// Then the workspace is omitted from his list and looks just like a missing one by ID.
+	// When Bob looks for Alice's workspace with a valid token.
+	// Then it is missing from his list and he gets 404 if he uses its ID.
 	status, body = call(bob, http.MethodGet, path, "")
 	require.Equal(t, http.StatusNotFound, status)
 	assert.JSONEq(t, `{"error":"Not Found"}`, body)
@@ -72,8 +72,8 @@ func TestWorkspaceAPIWithSignedTokens(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, status)
 	assert.JSONEq(t, `{"error":"Not Found"}`, body)
 
-	// Given another issuer claiming the same subject, its token is rejected at
-	// authentication rather than treated as a signed-in user without access.
+	// When an untrusted issuer signs a token with Alice's user ID,
+	// the API rejects the token with 401, not 404.
 	untrustedIssuer := oidctest.New(t, "workspaces")
 	status, _ = call(untrustedIssuer.SignAccessToken(t, "alice"), http.MethodGet, path, "")
 	assert.Equal(t, http.StatusUnauthorized, status)

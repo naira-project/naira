@@ -66,7 +66,7 @@ func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
 	for _, authentication := range []string{"token", "certificate"} {
 		for _, profile := range []string{"reader", "no-services", "no-access"} {
 			t.Run(authentication+"/"+profile, func(t *testing.T) {
-				// Given a target that authenticates the kubeconfig identity and applies a separate permission profile.
+				// Given a cluster that checks who signed in and what they can read.
 				server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if authentication == "certificate" {
 						assert.Empty(t, r.Header.Get("Authorization"))
@@ -130,7 +130,7 @@ func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
 					"contexts": []any{map[string]any{"name": "reader", "context": map[string]any{"cluster": "target", "user": "reader"}}},
 				})
 				require.NoError(t, err)
-				// Given Alice's workspace, store the target identity independently of her own.
+				// Given Alice's workspace and a separate account for Kubernetes.
 				client := fake.NewClientset()
 				store := clusterregistry.NewMemoryStore()
 				registry := clusterregistry.NewService(store)
@@ -151,13 +151,13 @@ func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
 				require.NoError(t, err)
 				cluster.ID = clusterID
 				require.NoError(t, store.CreateCluster(t.Context(), cluster))
-				service := connectiontest.NewService(registry, store, tester.ProbeConnection)
+				service := connectiontest.NewService(registry, store.SaveClusterValidation, tester.ProbeConnection)
 
-				// When Alice tests the saved registration, the probe uses the credentials from the Secret.
+				// When Alice tests the connection, we use the credentials from the Secret.
 				result, err := service.TestConnection(t.Context(), caller, cluster.Workspace, cluster.ID)
 				require.NoError(t, err)
 
-				// Then successful authentication alone is not enough: readiness requires read permissions.
+				// Then the account must also have permission to read the required resources.
 				if profile == "reader" {
 					assert.Equal(t, clusterregistry.ValidationReady, result.Status)
 				} else {
