@@ -19,7 +19,7 @@ func TestNewTargetClientDoesNotContactAPI(t *testing.T) {
 	defer server.Close()
 	for _, contextName := range []string{"", "test"} {
 		t.Run("context="+contextName, func(t *testing.T) {
-			targetClient, check := newTargetClient(kubeconfig(t, server, nil), server.URL, contextName)
+			targetClient, check := newTargetClient(kubeconfig(t, server, nil), server.URL, contextName, nil)
 			require.NotNil(t, targetClient)
 			assert.Equal(t, Check{
 				Name:    "configuration",
@@ -66,7 +66,7 @@ func TestNewTargetClientDoesNotFallBackToLocalOrInClusterConfiguration(t *testin
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			targetClient, check := newTargetClient(tt.kubeconfig, server.URL, "")
+			targetClient, check := newTargetClient(tt.kubeconfig, server.URL, "", nil)
 			assert.Nil(t, targetClient)
 			assert.False(t, check.Passed)
 			assert.Equal(t, tt.wantCode, check.Code)

@@ -11,7 +11,11 @@ import (
 )
 
 // newTargetClient authenticates only with the supplied kubeconfig, without local or in-cluster fallback.
-func newTargetClient(kubeconfig []byte, endpoint, contextName string, policies ...TargetPolicy) (*kubernetes.Clientset, Check) {
+func newTargetClient(
+	kubeconfig []byte,
+	endpoint, contextName string,
+	policy *TargetPolicy,
+) (*kubernetes.Clientset, Check) {
 	config, err := clientcmd.Load(kubeconfig)
 	if err != nil {
 		return nil, failed("configuration", "INVALID_CONFIG", "Cannot parse kubeconfig.")
@@ -53,7 +57,7 @@ func newTargetClient(kubeconfig []byte, endpoint, contextName string, policies .
 	targetConfig.Timeout = 8 * time.Second
 	// Environment proxies could bypass direct-target checks or forward credentials elsewhere.
 	targetConfig.Proxy = func(*http.Request) (*url.URL, error) { return nil, nil }
-	for _, policy := range policies {
+	if policy != nil {
 		policy.apply(targetConfig)
 	}
 	targetClient, err := kubernetes.NewForConfig(targetConfig)

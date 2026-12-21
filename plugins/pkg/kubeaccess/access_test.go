@@ -77,7 +77,7 @@ func TestCheckKubernetesAccess(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			result := CheckAccess(t.Context(), kubeconfig(t, server, nil), server.URL, "")
+			result := CheckAccess(t.Context(), kubeconfig(t, server, nil), server.URL, "", nil)
 			if tt.status == http.StatusUnauthorized {
 				require.Len(t, result.Checks, 2)
 				assert.Equal(t, "UNAUTHORIZED", result.Checks[1].Code)
@@ -157,7 +157,7 @@ func TestRejectUnsafeKubeconfig(t *testing.T) {
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			result := CheckAccess(t.Context(), kubeconfig(t, server, tt.mutate), server.URL, "test")
+			result := CheckAccess(t.Context(), kubeconfig(t, server, tt.mutate), server.URL, "test", nil)
 			require.Len(t, result.Checks, 1)
 			code := tt.code
 			if code == "" {
@@ -173,11 +173,11 @@ func TestRejectUnsafeKubeconfig(t *testing.T) {
 		if contextName == "test" {
 			endpoint = "https://different.example"
 		}
-		result := CheckAccess(t.Context(), kubeconfig(t, server, nil), endpoint, contextName)
+		result := CheckAccess(t.Context(), kubeconfig(t, server, nil), endpoint, contextName, nil)
 		require.Len(t, result.Checks, 1)
 		assert.False(t, result.Checks[0].Passed)
 	}
-	result := CheckAccess(t.Context(), []byte("not: [valid"), server.URL, "")
+	result := CheckAccess(t.Context(), []byte("not: [valid"), server.URL, "", nil)
 	require.Len(t, result.Checks, 1)
 	assert.Equal(t, "INVALID_CONFIG", result.Checks[0].Code)
 }
@@ -187,12 +187,12 @@ func TestTLSAndCancellation(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
 	defer server.Close()
 	data := kubeconfig(t, server, func(c map[string]any, _ map[string]any) { delete(c, "certificate-authority-data") })
-	result := CheckAccess(t.Context(), data, server.URL, "")
+	result := CheckAccess(t.Context(), data, server.URL, "", nil)
 	require.Len(t, result.Checks, 2)
 	assert.Equal(t, "TLS_ERROR", result.Checks[1].Code)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	result = CheckAccess(ctx, kubeconfig(t, server, nil), server.URL, "")
+	result = CheckAccess(ctx, kubeconfig(t, server, nil), server.URL, "", nil)
 	require.Len(t, result.Checks, 2)
 	assert.Equal(t, "CANCELED", result.Checks[1].Code)
 }

@@ -29,7 +29,7 @@ func TestKubernetesTesterDoesNotExposeInvalidKubeconfig(t *testing.T) {
 	workspace := clusterregistry.Workspace{ID: "workspace-a"}
 	tester := connectiontest.NewKubernetesTester(func(context.Context, clusterregistry.Workspace, string) ([]byte, error) {
 		return []byte("private-invalid-kubeconfig"), nil
-	})
+	}, nil)
 	result := tester.ProbeConnection(t.Context(), clusterregistry.Cluster{
 		Workspace: workspace,
 	})
@@ -141,7 +141,7 @@ func TestConnectionUsesTargetIdentityFromSecretKubeconfig(t *testing.T) {
 				clusterID := uuid.New()
 				reference, err := kubeconfigs.CreateKubeconfig(t.Context(), workspace.Workspace, clusterID, kubeconfig)
 				require.NoError(t, err)
-				tester := connectiontest.NewKubernetesTester(kubeconfigs.LoadKubeconfig)
+				tester := connectiontest.NewKubernetesTester(kubeconfigs.LoadKubeconfig, nil)
 				cluster, err := clusterregistry.NewCluster(clusterregistry.CreateParams{
 					Name:          profile,
 					Workspace:     workspace.Workspace,

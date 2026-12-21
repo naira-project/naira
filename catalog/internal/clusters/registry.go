@@ -104,7 +104,7 @@ func newRegistry(secrets corev1.SecretInterface) *Registry {
 	var uploads *UploadService
 	if secrets != nil {
 		managed := NewManagedKubeconfigStore(secrets)
-		policy := kubeaccess.TargetPolicy{BlockedEndpoints: []string{"https://kubernetes.default.svc"}}
+		policy := &kubeaccess.TargetPolicy{BlockedEndpoints: []string{"https://kubernetes.default.svc"}}
 		if host := os.Getenv("KUBERNETES_SERVICE_HOST"); host != "" {
 			policy.BlockedEndpoints = append(policy.BlockedEndpoints, "https://"+net.JoinHostPort(host, "443"))
 		}

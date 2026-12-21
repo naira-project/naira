@@ -17,17 +17,17 @@ type LoadKubeconfigFunc func(
 // KubernetesTester checks external clusters with workspace-scoped kubeconfigs.
 type KubernetesTester struct {
 	loadKubeconfig LoadKubeconfigFunc
-	policies       []kubeaccess.TargetPolicy
+	policy         *kubeaccess.TargetPolicy
 }
 
-// NewKubernetesTester requires a configured loader. Policies restrict target network access.
+// NewKubernetesTester requires a configured loader. Use a non-nil policy for uploaded kubeconfigs.
 func NewKubernetesTester(
 	loadKubeconfig LoadKubeconfigFunc,
-	policies ...kubeaccess.TargetPolicy,
+	policy *kubeaccess.TargetPolicy,
 ) *KubernetesTester {
 	return &KubernetesTester{
 		loadKubeconfig: loadKubeconfig,
-		policies:       policies,
+		policy:         policy,
 	}
 }
 
@@ -46,7 +46,7 @@ func (t *KubernetesTester) ProbeConnection(
 	}
 	defer clear(kubeconfig)
 	connection := cluster.Kubernetes.Connection
-	result := kubeaccess.CheckAccess(ctx, kubeconfig, connection.APIEndpoint, connection.Context, t.policies...)
+	result := kubeaccess.CheckAccess(ctx, kubeconfig, connection.APIEndpoint, connection.Context, t.policy)
 	checks := make([]clusterregistry.AccessCheck, 0, len(result.Checks)+1)
 	checks = append(checks, clusterregistry.AccessCheck{
 		Name:    "credential",

@@ -33,7 +33,7 @@ func TestLiveClusterConnection(t *testing.T) {
 	store := clusterregistry.NewMemoryStore()
 	service := clusterregistry.NewService(store)
 	// The host-side harness connects to kind's loopback ports; production upload policy is unchanged.
-	tester := connectiontest.NewKubernetesTester(kubeconfigs.LoadKubeconfig)
+	tester := connectiontest.NewKubernetesTester(kubeconfigs.LoadKubeconfig, nil)
 	connectionTests := connectiontest.NewService(service, store.SaveClusterValidation, tester.ProbeConnection)
 	oidc := oidctest.New(t, "live-cluster")
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{

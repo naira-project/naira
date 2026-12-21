@@ -171,7 +171,7 @@ func TestClientCertificateAccess(t *testing.T) {
 				user["client-certificate-data"] = base64.StdEncoding.EncodeToString(certificate)
 				user["client-key-data"] = base64.StdEncoding.EncodeToString(key)
 			})
-			result := CheckAccess(t.Context(), data, server.URL, "test")
+			result := CheckAccess(t.Context(), data, server.URL, "test", nil)
 			if !tt.connection {
 				require.Len(t, result.Checks, 2)
 				assert.True(t, result.Checks[0].Passed)
@@ -253,7 +253,7 @@ func TestRejectInvalidClientCertificate(t *testing.T) {
 					tt.mutate(cluster, user)
 				}
 			})
-			result := CheckAccess(t.Context(), data, server.URL, "")
+			result := CheckAccess(t.Context(), data, server.URL, "", nil)
 			require.Len(t, result.Checks, 1)
 			assert.Equal(t, "configuration", result.Checks[0].Name)
 			code := tt.code

@@ -31,7 +31,7 @@ func PrepareKubeconfig(data []byte, contextName string) ([]byte, string, string,
 		return nil, "", "", fmt.Errorf("select kubeconfig context: %w", ErrInvalidKubeconfig)
 	}
 	endpoint := config.Clusters[selected.Cluster].Server
-	if _, check := newTargetClient(data, endpoint, contextName); !check.Passed {
+	if _, check := newTargetClient(data, endpoint, contextName, nil); !check.Passed {
 		return nil, "", "", fmt.Errorf("validate kubeconfig connection: %w", ErrInvalidKubeconfig)
 	}
 	// Other contexts may contain unrelated credentials; an upload must not retain them.

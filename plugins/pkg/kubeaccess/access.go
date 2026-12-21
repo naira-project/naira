@@ -28,10 +28,16 @@ type Result struct {
 // selected server. Authentication requires either an embedded ServiceAccount token
 // or an embedded client certificate and private key, never both.
 // Exec, external files, proxies, impersonation, insecure TLS and HTTP are rejected.
+// A nil policy skips target address and redirect checks. Use it only for trusted targets.
 // Results contain neither credentials nor raw API errors.
-func CheckAccess(ctx context.Context, kubeconfig []byte, endpoint, contextName string, policies ...TargetPolicy) Result {
+func CheckAccess(
+	ctx context.Context,
+	kubeconfig []byte,
+	endpoint, contextName string,
+	policy *TargetPolicy,
+) Result {
 	result := Result{Checks: make([]Check, 0, 6)}
-	targetClient, configuration := newTargetClient(kubeconfig, endpoint, contextName, policies...)
+	targetClient, configuration := newTargetClient(kubeconfig, endpoint, contextName, policy)
 	result.Checks = append(result.Checks, configuration)
 	if !configuration.Passed {
 		return result
