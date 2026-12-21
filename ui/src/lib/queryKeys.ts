@@ -9,6 +9,7 @@ export const queryKeys = {
   kinds: ['catalog', 'kinds'] as const,
 
   nodes: (kind: string) => ['catalog', 'nodes', kind] as const,
+  nodeCount: (kind: string) => ['catalog', 'nodeCount', kind] as const,
   node: (kind: string, path: string) => ['catalog', 'node', kind, path] as const,
 
   relationSummaries: (nodeNames: string[]) =>
