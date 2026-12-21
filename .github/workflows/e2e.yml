@@ -138,7 +138,7 @@ jobs:
       provisioned-at: ${{ steps.provision.outputs.provisioned-at }}
     env:
       PR_NUMBER: ${{ needs.authorize.outputs.pr-number }}
-      VCLUSTER_TEMPLATE: vcluster-e2e-template
+      VCLUSTER_TEMPLATE: does-not-exist-kind-fallback-proof
       VCLUSTER_CI_USER: github-e2e
     steps:
       # ENV_ID names both the vCluster and the namespace, so it must stay
