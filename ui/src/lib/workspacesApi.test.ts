@@ -30,10 +30,7 @@ test('preserves credentials when editing without a kubeconfig and tests saved cr
   vi.stubGlobal('fetch', fetchMock);
   await saveRegistration('token', 'test-workspace', { name: 'renamed' }, 'id');
   expect(fetchMock.mock.calls[0][1].body).toBe('{"name":"renamed"}');
-  await expect(testRegistration('token', 'test-workspace', 'id')).resolves.toEqual({
-    status: 'FAILED',
-    checks: [],
-  });
+  await expect(testRegistration('token', 'test-workspace', 'id')).resolves.toBeUndefined();
   expect(fetchMock.mock.calls[1][0]).toBe('/v1/workspaces/test-workspace/registrations/id:test');
   expect(fetchMock.mock.calls[1][1]).not.toHaveProperty('body');
 });

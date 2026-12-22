@@ -46,11 +46,7 @@ export function useWorkspaceClusters(session: string, workspace: string) {
     // Do not use mutation caches: their variables would retain uploaded credentials.
     saveRegistration: (input: ClusterInput, id?: string) =>
       run(() => saveRegistration(token, workspace, input, id)),
-    testConnection: (id: string) =>
-      run(async () => {
-        // Probe only the selected registration. The following GET refreshes the workspace list.
-        await testRegistration(token, workspace, id);
-      }),
+    testConnection: (id: string) => run(() => testRegistration(token, workspace, id)),
     deleteRegistration: (id: string) => run(() => deleteRegistration(token, workspace, id)),
   };
 }

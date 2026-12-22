@@ -67,13 +67,14 @@ func validationFixture(
 	}
 	workspace, err := registry.CreateWorkspace(t.Context(), caller, "Private workspace")
 	require.NoError(t, err)
-	cluster, err := registry.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
+	cluster, err := clusterregistry.NewCluster(clusterregistry.CreateParams{
 		Name:          "production",
 		Workspace:     workspace.Workspace,
 		CredentialRef: "credential-a",
 		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
 	})
 	require.NoError(t, err)
+	require.NoError(t, store.CreateCluster(t.Context(), cluster))
 	return store, service, caller, cluster
 }
 

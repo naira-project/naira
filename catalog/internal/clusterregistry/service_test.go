@@ -60,10 +60,7 @@ func TestServiceDeniesBeforeClusterAccess(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cluster, err := service.CreateCluster(t.Context(), tt.caller, CreateParams{Workspace: tt.workspace})
-			require.ErrorIs(t, err, tt.want)
-			assert.Equal(t, Cluster{}, cluster)
-			cluster, err = service.GetCluster(t.Context(), tt.caller, tt.workspace, uuid.New())
+			cluster, err := service.GetCluster(t.Context(), tt.caller, tt.workspace, uuid.New())
 			require.ErrorIs(t, err, tt.want)
 			assert.Equal(t, Cluster{}, cluster)
 			list, err := service.ListClusters(t.Context(), tt.caller, tt.workspace)
@@ -79,9 +76,7 @@ func TestServiceDeniesBeforeClusterAccess(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	workspace := Workspace{ID: "private-workspace"}
-	_, err := service.CreateCluster(ctx, caller, CreateParams{Workspace: workspace})
-	require.ErrorIs(t, err, context.Canceled)
-	_, err = service.GetCluster(ctx, caller, workspace, uuid.New())
+	_, err := service.GetCluster(ctx, caller, workspace, uuid.New())
 	require.ErrorIs(t, err, context.Canceled)
 	_, err = service.ListClusters(ctx, caller, workspace)
 	require.ErrorIs(t, err, context.Canceled)
@@ -100,7 +95,8 @@ func TestServicePrivateWorkspaces(t *testing.T) {
 		Issuer:  alice.Issuer,
 		Subject: "bob",
 	}
-	service := NewService(NewMemoryStore())
+	store := NewMemoryStore()
+	service := NewService(store)
 	aliceWorkspace, err := service.CreateWorkspace(t.Context(), alice, "Production")
 	require.NoError(t, err)
 	bobWorkspace, err := service.CreateWorkspace(t.Context(), bob, "Production")
@@ -122,15 +118,13 @@ func TestServicePrivateWorkspaces(t *testing.T) {
 		CredentialRef: "secret:production",
 		Kubernetes:    KubernetesConnection{APIEndpoint: "https://production.example.com"},
 	}
-	first, err := service.CreateCluster(t.Context(), alice, params)
+	first, err := NewCluster(params)
 	require.NoError(t, err)
-	_, err = service.CreateCluster(t.Context(), bob, params)
-	require.ErrorIs(t, err, ErrWorkspaceNotFound)
-	_, err = service.CreateCluster(t.Context(), alice, params)
-	require.ErrorIs(t, err, ErrAlreadyExists)
+	require.NoError(t, store.CreateCluster(t.Context(), first))
 	params.Workspace = bobWorkspace.Workspace
-	second, err := service.CreateCluster(t.Context(), bob, params)
+	second, err := NewCluster(params)
 	require.NoError(t, err)
+	require.NoError(t, store.CreateCluster(t.Context(), second))
 	list, err := service.ListClusters(t.Context(), bob, bobWorkspace.Workspace)
 	require.NoError(t, err)
 	assert.Equal(t, []Cluster{second}, list)
@@ -159,9 +153,6 @@ func TestServicePrivateWorkspaces(t *testing.T) {
 	deleted, err := service.DeleteCluster(t.Context(), alice, workspace, first.ID)
 	require.NoError(t, err)
 	assert.Equal(t, first, deleted)
-	params.Workspace, params.Name = workspace, ""
-	_, err = service.CreateCluster(t.Context(), alice, params)
-	require.ErrorIs(t, err, ErrInvalidCluster)
 	workspaces, err := NewService(NewMemoryStore()).ListWorkspaces(t.Context(), alice)
 	require.NoError(t, err)
 	assert.Empty(t, workspaces, "a fresh process starts with no workspaces")

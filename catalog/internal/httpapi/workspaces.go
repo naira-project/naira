@@ -257,11 +257,10 @@ func newCreateRegistrationHandler(registry *clusters.Registry, logger *log.Logge
 		saveCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 		defer cancel()
 		data := []byte(input.Kubeconfig)
-		defer clear(data)
+		input.Kubeconfig = ""
 		registration, err := registry.Uploads.CreateCluster(saveCtx, caller, workspace, input.Name, data, input.Kubernetes.Context)
 		clear(data)
 		cancel()
-		input.Kubeconfig = ""
 		if err != nil {
 			return fmt.Errorf("create registration: %w", err)
 		}
@@ -329,7 +328,6 @@ func newUpdateRegistrationHandler(registry *clusters.Registry, logger *log.Logge
 			}
 			data := []byte(input.Kubeconfig)
 			input.Kubeconfig = ""
-			defer clear(data)
 			updated, err := registry.Uploads.ReplaceKubeconfig(ctx, caller, workspace, id, input.Name, data, input.Kubernetes.Context)
 			clear(data)
 			if err != nil {

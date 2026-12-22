@@ -123,12 +123,7 @@ export async function saveRegistration(
 }
 
 export async function testRegistration(token: string | null, workspace: string, id: string) {
-  const response = await request(
-    `${registrationsUrl(workspace)}/${encodeURIComponent(id)}:test`,
-    token,
-    'POST',
-  );
-  return (await response.json()) as ValidationResult;
+  await request(`${registrationsUrl(workspace)}/${encodeURIComponent(id)}:test`, token, 'POST');
 }
 
 export async function deleteRegistration(token: string | null, workspace: string, id: string) {

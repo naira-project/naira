@@ -28,6 +28,10 @@ func TestPrepareKubeconfigSelectsOnlyRequestedContextWithoutNetwork(t *testing.T
 	config.CurrentContext = "unused"
 	data, err := clientcmd.Write(*config)
 	require.NoError(t, err)
+	// A missing context must not fall back to the current one.
+	_, _, _, err = PrepareKubeconfig(data, "missing")
+	require.ErrorIs(t, err, ErrInvalidKubeconfig)
+
 	// When the user selects "test", we keep only that context, its cluster and its user.
 	prepared, endpoint, selected, err := PrepareKubeconfig(data, "test")
 	require.NoError(t, err)

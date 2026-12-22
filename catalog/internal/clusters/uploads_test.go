@@ -461,6 +461,16 @@ func TestUploadsAuthorizeAndValidateBeforeWritingSecrets(t *testing.T) {
 	workspace := newOwnedWorkspace(t, registry.Registrations, caller)
 	_, err := registry.Uploads.CreateCluster(t.Context(), clusterregistry.Caller{}, workspace, "cluster", []byte(uploadedKubeconfig), "")
 	require.ErrorIs(t, err, clusterregistry.ErrUnauthenticated)
+	bob := clusterregistry.Caller{
+		Issuer:  caller.Issuer,
+		Subject: "bob",
+	}
+	_, err = registry.Uploads.CreateCluster(t.Context(), bob, workspace, "cluster", []byte(uploadedKubeconfig), "")
+	require.ErrorIs(t, err, clusterregistry.ErrWorkspaceNotFound)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = registry.Uploads.CreateCluster(ctx, caller, workspace, "cluster", []byte(uploadedKubeconfig), "")
+	require.ErrorIs(t, err, context.Canceled)
 	_, err = registry.Uploads.CreateCluster(t.Context(), caller, clusterregistry.Workspace{ID: "other"}, "cluster", []byte(uploadedKubeconfig), "")
 	require.ErrorIs(t, err, clusterregistry.ErrWorkspaceNotFound)
 	_, err = registry.Uploads.CreateCluster(t.Context(), caller, workspace, "cluster", []byte("private-invalid-config"), "")

@@ -74,20 +74,6 @@ func (s *Service) DeleteWorkspace(ctx context.Context, caller Caller, workspace 
 	return deleted, nil
 }
 
-func (s *Service) CreateCluster(ctx context.Context, caller Caller, params CreateParams) (Cluster, error) {
-	if err := s.CheckWorkspaceAccess(ctx, caller, params.Workspace); err != nil {
-		return Cluster{}, fmt.Errorf("authorize cluster creation: %w", err)
-	}
-	cluster, err := NewCluster(params)
-	if err != nil {
-		return Cluster{}, fmt.Errorf("construct cluster: %w", err)
-	}
-	if err := s.store.CreateCluster(ctx, cluster); err != nil {
-		return Cluster{}, fmt.Errorf("create cluster: %w", err)
-	}
-	return cluster, nil
-}
-
 func (s *Service) GetCluster(ctx context.Context, caller Caller, workspace Workspace, id uuid.UUID) (Cluster, error) {
 	if err := s.CheckWorkspaceAccess(ctx, caller, workspace); err != nil {
 		return Cluster{}, fmt.Errorf("authorize cluster read: %w", err)

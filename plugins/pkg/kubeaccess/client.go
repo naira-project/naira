@@ -8,6 +8,7 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
 // newTargetClient authenticates only with the supplied kubeconfig, without local or in-cluster fallback.
@@ -16,17 +17,20 @@ func newTargetClient(
 	endpoint, contextName string,
 	policy *TargetPolicy,
 ) (*kubernetes.Clientset, Check) {
-	config, err := clientcmd.Load(kubeconfig)
-	if err != nil {
-		return nil, failed("configuration", "INVALID_CONFIG", "Cannot parse kubeconfig.")
+	config, failure := loadKubeconfig(kubeconfig, contextName)
+	if config == nil {
+		return nil, failure
 	}
-	if contextName == "" {
-		contextName = config.CurrentContext
-	}
-	selected := config.Contexts[contextName]
-	if selected == nil || config.Clusters[selected.Cluster] == nil || config.AuthInfos[selected.AuthInfo] == nil {
-		return nil, failed("configuration", "INVALID_CONTEXT", "The selected context, cluster or user is missing.")
-	}
+	return clientForConfig(config, endpoint, policy)
+}
+
+// clientForConfig requires a kubeconfig with a selected context, cluster and user.
+func clientForConfig(
+	config *clientcmdapi.Config,
+	endpoint string,
+	policy *TargetPolicy,
+) (*kubernetes.Clientset, Check) {
+	selected := config.Contexts[config.CurrentContext]
 	cluster, user := config.Clusters[selected.Cluster], config.AuthInfos[selected.AuthInfo]
 	server, parseErr := url.Parse(cluster.Server)
 	if parseErr != nil || server.Scheme != "https" || server.Hostname() == "" || server.User != nil || server.RawQuery != "" || server.Fragment != "" ||
@@ -50,7 +54,8 @@ func newTargetClient(
 	if strings.TrimSpace(user.Token) == "" && !hasCertificate {
 		return nil, failed("configuration", "MISSING_CREDENTIAL", "Kubeconfig must contain an embedded token or a client certificate and private key.")
 	}
-	targetConfig, err := clientcmd.NewNonInteractiveClientConfig(*config, contextName, &clientcmd.ConfigOverrides{}, nil).ClientConfig()
+	clientConfig := clientcmd.NewNonInteractiveClientConfig(*config, config.CurrentContext, &clientcmd.ConfigOverrides{}, nil)
+	targetConfig, err := clientConfig.ClientConfig()
 	if err != nil {
 		return nil, failed("configuration", "INVALID_CONFIG", "Cannot build the selected Kubernetes connection.")
 	}

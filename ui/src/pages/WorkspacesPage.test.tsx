@@ -116,6 +116,38 @@ test('creates a private workspace, registers and tests a cluster, then removes i
   client.clear();
 });
 
+test('shows only one cluster action at a time', async () => {
+  const workspace = { id: 'development', name: 'Development' };
+  const cluster = {
+    id: 'cluster-id',
+    name: 'production',
+    kubernetes: { apiEndpoint: 'https://target.example.com' },
+    validationStatus: 'READY',
+  };
+  vi.stubGlobal('fetch', async (url: string) =>
+    Response.json(
+      url === '/v1/workspaces' ? { workspaces: [workspace] } : { registrations: [cluster] },
+    ),
+  );
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspacesPage />
+    </QueryClientProvider>,
+  );
+
+  const remove = await screen.findByRole('button', { name: 'Remove production' });
+  for (const action of ['Add cluster', 'Edit']) {
+    fireEvent.click(remove);
+    expect(screen.getByRole('button', { name: 'Confirm removal' })).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Cluster registration' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: action }));
+    expect(screen.queryByRole('button', { name: 'Confirm removal' })).not.toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Cluster registration' })).toBeInTheDocument();
+  }
+  client.clear();
+});
+
 test('confirms workspace deletion and switches to the remaining workspace', async () => {
   // Given two workspaces, deleting the selected one must leave the other available.
   const workspace = { id: 'development', name: 'Development' };

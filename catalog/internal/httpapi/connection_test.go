@@ -100,6 +100,23 @@ func testRegistrationDisconnect(t *testing.T, when string) {
 	assert.Equal(t, clusterregistry.ValidationReady, stored.ValidationStatus)
 }
 
+func createTestRegistration(
+	t *testing.T,
+	store *clusterregistry.MemoryStore,
+	workspace clusterregistry.Workspace,
+) clusterregistry.Cluster {
+	t.Helper()
+	cluster, err := clusterregistry.NewCluster(clusterregistry.CreateParams{
+		Name:          "target",
+		Workspace:     workspace,
+		CredentialRef: "private-reference",
+		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
+	})
+	require.NoError(t, err)
+	require.NoError(t, store.CreateCluster(t.Context(), cluster))
+	return cluster
+}
+
 func TestManualConnectionEndpoint(t *testing.T) {
 	// Given a saved registration, we count how often the connection test runs.
 	store := clusterregistry.NewMemoryStore()
@@ -124,13 +141,7 @@ func TestManualConnectionEndpoint(t *testing.T) {
 		return report
 	}
 	connectionTestService := connectiontest.NewService(service, store.SaveClusterValidation, probe)
-	cluster, err := service.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
-		Name:          "target",
-		Workspace:     workspace.Workspace,
-		CredentialRef: "private-reference",
-		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
-	})
-	require.NoError(t, err)
+	cluster := createTestRegistration(t, store, workspace.Workspace)
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{Client: workspaceTokenDecoder{}, Issuer: testIssuer}, &clusters.Registry{
 		Registrations:   service,
 		ConnectionTests: connectionTestService,
@@ -200,13 +211,7 @@ func TestManualConnectionEndpointWithoutValidator(t *testing.T) {
 	}
 	workspace, err := registry.CreateWorkspace(t.Context(), caller, "Private workspace")
 	require.NoError(t, err)
-	cluster, err := registry.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
-		Name:          "target",
-		Workspace:     workspace.Workspace,
-		CredentialRef: "private-reference",
-		Kubernetes:    clusterregistry.KubernetesConnection{APIEndpoint: "https://cluster.example.com"},
-	})
-	require.NoError(t, err)
+	cluster := createTestRegistration(t, store, workspace.Workspace)
 	router, err := NewRouter(nil, nil, nil, nil, keycloak.Config{
 		Client: workspaceTokenDecoder{},
 		Issuer: testIssuer,

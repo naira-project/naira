@@ -165,10 +165,13 @@ function WorkspacePicker({ session }: { session: string }) {
   );
 }
 
+type ClusterAction =
+  | { type: 'form'; cluster?: Registration }
+  | { type: 'remove'; cluster: Registration };
+
 function WorkspaceClusters({ session, workspace }: { session: string; workspace: Workspace }) {
   const clusters = useWorkspaceClusters(session, workspace.id);
-  const [editing, setEditing] = useState<Registration | 'new' | null>(null);
-  const [deleting, setDeleting] = useState<Registration | null>(null);
+  const [action, setAction] = useState<ClusterAction | null>(null);
 
   return (
     <section className="space-y-5">
@@ -187,17 +190,17 @@ function WorkspaceClusters({ session, workspace }: { session: string; workspace:
           >
             Refresh
           </Button>
-          <Button onClick={() => setEditing('new')} disabled={clusters.busy}>
+          <Button onClick={() => setAction({ type: 'form' })} disabled={clusters.busy}>
             Add cluster
           </Button>
         </div>
       </header>
       {clusters.error && <p role="alert">{clusters.error}</p>}
-      {deleting && (
+      {action?.type === 'remove' && (
         <Card>
           <CardContent className="space-y-2">
             <p>
-              Remove {deleting.name} from this workspace? This does not delete the Kubernetes
+              Remove {action.cluster.name} from this workspace? This does not delete the Kubernetes
               cluster.
             </p>
             <div className="flex gap-2">
@@ -205,33 +208,33 @@ function WorkspaceClusters({ session, workspace }: { session: string; workspace:
                 variant="destructive"
                 disabled={clusters.busy}
                 onClick={async () => {
-                  if (await clusters.deleteRegistration(deleting.id)) setDeleting(null);
+                  if (await clusters.deleteRegistration(action.cluster.id)) setAction(null);
                 }}
               >
                 Confirm removal
               </Button>
-              <Button variant="outline" disabled={clusters.busy} onClick={() => setDeleting(null)}>
+              <Button variant="outline" disabled={clusters.busy} onClick={() => setAction(null)}>
                 Cancel removal
               </Button>
             </div>
           </CardContent>
         </Card>
       )}
-      {editing && (
+      {action?.type === 'form' && (
         <Card>
           <CardContent className="space-y-3">
-            {editing !== 'new' && (
+            {action.cluster && (
               <p className="text-sm text-muted-foreground">
                 The table shows the test result for saved credentials. A rejected replacement does
                 not change that result.
               </p>
             )}
             <ClusterRegistrationForm
-              key={editing === 'new' ? 'new' : editing.id}
-              registration={editing === 'new' ? undefined : editing}
+              key={action.cluster?.id ?? 'new'}
+              registration={action.cluster}
               busy={clusters.busy}
               onSave={clusters.saveRegistration}
-              onCancel={() => setEditing(null)}
+              onCancel={() => setAction(null)}
             />
           </CardContent>
         </Card>
@@ -269,7 +272,7 @@ function WorkspaceClusters({ session, workspace }: { session: string; workspace:
                   <Button
                     variant="outline"
                     disabled={clusters.busy}
-                    onClick={() => setEditing(cluster)}
+                    onClick={() => setAction({ type: 'form', cluster })}
                   >
                     Edit
                   </Button>
@@ -283,10 +286,7 @@ function WorkspaceClusters({ session, workspace }: { session: string; workspace:
                     variant="outline"
                     disabled={clusters.busy}
                     aria-label={`Remove ${cluster.name}`}
-                    onClick={() => {
-                      setEditing(null);
-                      setDeleting(cluster);
-                    }}
+                    onClick={() => setAction({ type: 'remove', cluster })}
                   >
                     Remove
                   </Button>

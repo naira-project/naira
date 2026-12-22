@@ -77,10 +77,17 @@ the backend logs the failure and still returns `204`. There is no background orp
 reconciliation yet.
 
 The Helm chart enables uploads by default (`catalog.clusterValidation.uploads.enabled`).
-It creates the credentials namespace and grants Naira `get`, `create`, `delete`
-only there, without granting writes to Secrets in the application namespace.
-The namespace must be reserved for Naira credentials. For non-Helm deployments,
-set `CLUSTER_CREDENTIAL_NAMESPACE` and provision equivalent RBAC. An empty setting
+It creates a namespace reserved for Naira credentials and grants the `catalog`
+ServiceAccount `get`, `create` and `delete` on Secrets in that namespace.
+Catalog and all plugin sidecars share this account. Only run trusted plugins.
+Enabling `depl-uses-litellm` also grants the account cluster-wide `get` and `list`
+on Secrets, including uploaded kubeconfigs.
+
+**Disabling uploads or Catalog during a Helm upgrade removes the credentials
+namespace and all its Secrets.** Uninstalling the release does the same.
+
+For non-Helm deployments, set `CLUSTER_CREDENTIAL_NAMESPACE` to a dedicated
+namespace and provision equivalent RBAC. An empty setting
 disables new registrations and connection tests. Workspace management and
 name-only edits do not require credential storage.
 
@@ -212,7 +219,6 @@ plugin gRPC or `Collect`.
   Use one Catalog replica. Persistence remains open for issue #291.
 - Uploaded Secret values survive a backend restart, but the in-memory registration
   pointing to them does not. They are not automatically recovered or garbage-collected.
-  Helm uninstall removes the dedicated credentials namespace and its contents.
 - Connection checks do not schedule discovery or import resources.
 - Existing catalog graph, plugin operations and schedules are **not workspace
   scoped** and do not consume these registrations. This feature is not yet

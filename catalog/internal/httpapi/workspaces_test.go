@@ -239,7 +239,7 @@ func TestRenameRegistrationWithoutUploads(t *testing.T) {
 	owned, err := registrations.CreateWorkspace(t.Context(), caller, "Private workspace")
 	require.NoError(t, err)
 	workspace := owned.Workspace
-	cluster, err := registrations.CreateCluster(t.Context(), caller, clusterregistry.CreateParams{
+	cluster, err := clusterregistry.NewCluster(clusterregistry.CreateParams{
 		Workspace:     workspace,
 		Name:          "original",
 		CredentialRef: "managed-kubeconfig:00000000-0000-0000-0000-000000000001",
@@ -249,6 +249,7 @@ func TestRenameRegistrationWithoutUploads(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	require.NoError(t, store.CreateCluster(t.Context(), cluster))
 	require.NoError(t, store.SaveClusterValidation(t.Context(), workspace, cluster.ID, cluster.UpdatedAt, clusterregistry.ValidationResult{
 		Status:        clusterregistry.ValidationReady,
 		CheckedAt:     time.Now().UTC(),
