@@ -30,6 +30,11 @@ catalog:
   image: {repository: naira-catalog, tag: ""}
   port: 8090
 
+  # Credential storage for uploaded kubeconfigs. See docs/workspaces.md.
+  clusterValidation:
+    uploads:
+      enabled: true
+
   # Pod placement and security, same keys on ui and portal. Empty values render
   # nothing.
   podAnnotations: {}

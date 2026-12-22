@@ -80,6 +80,8 @@ OpenMetadata from the test-dependencies chart.
 
 ## Plugins
 
+For cluster registration and kubeconfig storage, see [Workspaces & Clusters](../../../docs/workspaces.md).
+
 One entry in `catalog.plugins` drives the sidecar, its RBAC and its config
 file. Plugin `env` string values are rendered with `tpl`, so a literal `{{`
 in a value fails the render.

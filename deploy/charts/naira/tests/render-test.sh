@@ -723,4 +723,22 @@ must_fail "database named like the admin is reserved" \
   --set database.admin.username=dbadmin \
   --set database.databases.dbadmin.enabled=true --set database.databases.dbadmin.secret.existingSecret=x
 
+# Given uploads, write privileges belong in the credentials namespace, not the application namespace.
+check "cluster uploads: dedicated credentials namespace" "naira-cluster-credentials" \
+  "$(render | yq 'select(.kind == "Namespace" and .metadata.name == "naira-cluster-credentials") | .metadata.name')"
+check "cluster uploads: backend namespace configuration" "naira-cluster-credentials" \
+  "$(render | yq "$CATALOG | .containers[0].env[] | select(.name == \"CLUSTER_CREDENTIAL_NAMESPACE\") | .value")"
+check "cluster uploads: minimal namespaced Secret writes" "naira-cluster-credentials|get,create,delete" \
+  "$(render | yq 'select(.kind == "Role" and .metadata.name == "catalog-cluster-credentials") | .metadata.namespace + "|" + (.rules[0].verbs | join(","))')"
+check "cluster uploads: ServiceAccount from application namespace" "naira|catalog" \
+  "$(render | yq 'select(.kind == "RoleBinding" and .metadata.name == "catalog-cluster-credentials") | .subjects[0].namespace + "|" + .subjects[0].name')"
+check "cluster uploads: disabled creates no credentials namespace" "0" \
+  "$(render --set catalog.clusterValidation.uploads.enabled=false | yq ea '[select(.kind == "Namespace" and .metadata.name == "naira-cluster-credentials")] | length')"
+check "cluster uploads: disabled creates no write Role" "0" \
+  "$(render --set catalog.clusterValidation.uploads.enabled=false | yq ea '[select(.kind == "Role" and .metadata.name == "catalog-cluster-credentials")] | length')"
+LONG_NAMESPACE=abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijk
+LONG_CREDENTIAL_NAMESPACE=$(render --namespace "$LONG_NAMESPACE" | yq 'select(.kind == "Namespace") | .metadata.name')
+check "cluster uploads: long namespace stays separate" "yes" \
+  "$(test "$LONG_NAMESPACE" != "$LONG_CREDENTIAL_NAMESPACE" && test "${#LONG_CREDENTIAL_NAMESPACE}" -le 63 && echo yes)"
+
 exit $fail

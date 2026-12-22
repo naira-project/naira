@@ -10,6 +10,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestClusterCredentialNamespaceEnvironment(t *testing.T) {
+	// When the namespace is empty, uploads are disabled. The config is still valid.
+	path := filepath.Join(t.TempDir(), "plugins.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("plugins: {}"), 0o600))
+	t.Setenv("PLUGIN_CONFIG_FILE", path)
+	for _, namespace := range []string{"", "naira-cluster-credentials"} {
+		t.Setenv("CLUSTER_CREDENTIAL_NAMESPACE", namespace)
+		config, err := loadConfig()
+		require.NoError(t, err)
+		assert.Equal(t, namespace, config.ClusterCredentialNamespace)
+	}
+}
+
 func TestLoadPluginConfig(t *testing.T) {
 	tests := []struct {
 		name             string

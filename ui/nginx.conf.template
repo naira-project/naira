@@ -8,6 +8,10 @@ server {
     index index.html;
 
     location /v1/ {
+        client_max_body_size 4m;
+        # Uploaded kubeconfigs must not spill into proxy request-body temporary files.
+        proxy_request_buffering off;
+        proxy_http_version 1.1;
         set $catalog_upstream ${CATALOG_UPSTREAM};
         proxy_pass $catalog_upstream;
     }

@@ -18,26 +18,36 @@ type TokenDecoder interface {
 	DecodeAccessToken(ctx context.Context, accessToken, realm string) (*jwt.Token, *jwt.MapClaims, error)
 }
 
-// Config holds the client, realm, and expected issuer needed for token verification.
+// Config holds the settings for token verification.
 type Config struct {
 	Client TokenDecoder
 	Realm  string
+	// Issuer is the trusted OIDC realm URL (e.g. https://sso.example.com/realms/naira).
+	// It must match the token's iss claim exactly to reject tokens from other issuers.
 	Issuer string
 }
 
 // TokenClaims holds the user identity extracted from a verified Keycloak JWT.
+// Issuer (iss) and UserID (sub) identify the user together; sub is scoped to its issuer.
 type TokenClaims struct {
+	Issuer            string
 	UserID            string
 	Email             string
 	PreferredUsername string
 }
 
-// NewAuthMiddleware returns an HTTP middleware that validates the Bearer
-// token from each request's Authorization header against cfg.Issuer via
-// cfg.Client, rejecting the request with 401 if the header is missing, the
-// token is malformed or invalid, or the issuer does not match. It does not
-// perform any authorization/permission checks. On success, it parses the
-// token's claims into a TokenClaims and stores them on the request context.
+// ClaimsFromContext returns verified TokenClaims: Issuer and UserID are set;
+// Email (email) and PreferredUsername (preferred_username) may be empty.
+// If the context has no verified claims, it returns TokenClaims{}.
+func ClaimsFromContext(ctx context.Context) TokenClaims {
+	claims, _ := ctx.Value(claimsKey).(TokenClaims)
+	return claims
+}
+
+// NewAuthMiddleware verifies the request's Bearer token with cfg.Client and
+// checks its issuer against cfg.Issuer. It returns HTTP 401 on authentication
+// failure and stores TokenClaims in the request context on success.
+// It does not check permissions.
 func NewAuthMiddleware(cfg Config) (func(http.Handler) http.Handler, error) {
 	if cfg.Client == nil {
 		return nil, errors.New("keycloak: Config.Client must not be nil")
@@ -95,6 +105,7 @@ func writeJSONError(w http.ResponseWriter, status int, message string) {
 func parseTokenClaims(rawClaims *jwt.MapClaims) TokenClaims {
 	claims := *rawClaims
 	tc := TokenClaims{
+		Issuer:            stringClaim(claims, "iss"),
 		UserID:            stringClaim(claims, "sub"),
 		Email:             stringClaim(claims, "email"),
 		PreferredUsername: stringClaim(claims, "preferred_username"),
