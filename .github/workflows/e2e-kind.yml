@@ -1,0 +1,66 @@
+# SPDX-FileCopyrightText: 2026 Naira Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Runs every scenario with KIND_FALLBACK=true on kind, so the kind fallback
+# in e2e.yml doesn't break unnoticed between outages. See e2e/README.md.
+# Holds no secrets, so it also runs on PRs that change the kind path.
+name: E2E on kind
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  pull_request:
+    paths:
+      - .github/actions/e2e-run/**
+      - .github/workflows/e2e-kind.yml
+      - e2e/*/components.env
+      - e2e/base/**
+      - e2e/components/**
+      - e2e/scripts/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  discover:
+    name: Find kind-capable scenarios
+    runs-on: ubuntu-latest
+    outputs:
+      scenarios: ${{ steps.find.outputs.scenarios }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List scenarios with KIND_FALLBACK=true
+        id: find
+        run: |
+          set -euo pipefail
+          scenarios="$(./e2e/scripts/kind-fallback-scenarios.sh | jq -Rsc 'split("\n") | map(select(. != ""))')"
+          echo "Scenarios: ${scenarios}"
+          echo "scenarios=${scenarios}" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    name: E2E on kind · ${{ matrix.scenario }}
+    needs: discover
+    if: ${{ needs.discover.outputs.scenarios != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJSON(needs.discover.outputs.scenarios) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/e2e-run
+        with:
+          scenario: ${{ matrix.scenario }}
+          env-id: e2e
+          tag: ${{ github.sha }}
