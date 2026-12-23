@@ -14,10 +14,12 @@
 //
 // Under each "projects" entry, the file may list "observes" entries. Each
 // names a catalog node (the observed node) by kind and catalog path, and the
-// plugin links that node to a metrics node of the project. The path is taken
-// literally. Workload nodes (deployment, service) have paths starting with the
+// plugin links that node to a metrics node of the project.
+// Workload nodes (deployment, service) have paths starting with the
 // UID of their cluster's kube-system namespace, so it must be written out, e.g.
-// from: kubectl get ns kube-system -o jsonpath='{.metadata.uid}'
+// from:
+//
+//  kubectl get ns kube-system -o jsonpath='{.metadata.uid}'
 //
 // The file holds API secrets, so mount it from a Secret. See
 // sample_config.yaml for the schema.

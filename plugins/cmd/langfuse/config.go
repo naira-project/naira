@@ -67,7 +67,6 @@ type projectConfig struct {
 // to that metrics node. With a TraceName, they are computed only from traces with that name.
 type observesEntry struct {
 	Kind string `yaml:"kind"`
-	// Path is the node's catalog path, used as is.
 	Path      string `yaml:"path"`
 	TraceName string `yaml:"trace_name"`
 
@@ -318,7 +317,6 @@ func (c *langfuseConfig) validate() error {
 					report(o.line, "projects[%d].observes[%d]: field %q must not contain '/'", i, j, field.name)
 				}
 			}
-			// The error doesn't quote the path: it may be a misplaced secret.
 			if o.Path != "" && slices.Contains(strings.Split(o.Path, "/"), "") {
 				report(o.line, "projects[%d].observes[%d]: field \"path\" must not have empty segments", i, j)
 			}

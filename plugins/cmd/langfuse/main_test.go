@@ -121,8 +121,7 @@ func TestCollectEmitsMetricsNodeAndRelation(t *testing.T) {
 }
 
 // The catalog rejects a snapshot whose relations reach undeclared nodes, so
-// every node a relation names must be claimed, once, even though this plugin
-// knows nothing else about the observed ones.
+// every node a relation names must be claimed, once.
 func TestCollectDeclaresAllRelationEndpoints(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -304,12 +303,11 @@ projects:
 			response, err := p.Collect(t.Context())
 			require.NoError(t, err)
 
-			// Read from the slice, not a map, so a node claimed twice shows up.
 			declared := make([]pluginapi.NodeID, 0, len(response.Nodes))
 			for _, node := range response.Nodes {
 				declared = append(declared, node.ID)
 				if node.ID.Kind != "langfuse_metrics" {
-					assert.Empty(t, node.Properties, "an observed node claim carries no properties of its own")
+					assert.Empty(t, node.Properties, "an observed node claim must not have properties:", node.ID)
 				}
 			}
 			assert.ElementsMatch(t, tt.want, declared)

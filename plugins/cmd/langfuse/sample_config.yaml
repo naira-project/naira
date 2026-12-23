@@ -58,13 +58,11 @@ projects:
     observes:
       # Required; node kind, e.g. deployment or application.
       - kind: deployment
-        # Required; the node's catalog path, as the catalog shows it, used
-        # literally. Workload nodes (deployment, service) have paths starting
+        # Required; the node's catalog path, as the catalog shows it.
+        # Workload nodes (deployment, service) have paths starting
         # with their cluster's id (the kube-system namespace UID), which is new
         # whenever the cluster is recreated. Get it with:
         #   kubectl get ns kube-system -o jsonpath='{.metadata.uid}'
-        # Other nodes take their own path, e.g. litellm/rag-assistant for a
-        # LiteLLM application.
         path: cluster-uid/naira-deps/triage-agent
         # Optional; a Langfuse trace name. In Langfuse, each trace can have a
         # name, set by the application that sends the trace. So several

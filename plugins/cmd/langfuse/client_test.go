@@ -277,11 +277,10 @@ func TestTracesURL(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			project := testProject(tt.uiBaseURL)
-			// Differs from UIBaseURL: the link must not be built from it.
-			project.APIBaseURL = "http://langfuse-web.langfuse.svc.cluster.local:3000"
-
-			assert.Equal(t, tt.want, tracesURL(project))
+			assert.Equal(t, tt.want, tracesURL(projectConfig{
+				UIBaseURL: tt.uiBaseURL,
+				ProjectID: "cm0demo",
+			})
 		})
 	}
 }
