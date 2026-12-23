@@ -10,13 +10,24 @@ import (
 
 	"github.com/naira-project/naira/catalog/internal/auth/keycloak"
 	"github.com/naira-project/naira/catalog/internal/catalog"
+	"github.com/naira-project/naira/catalog/internal/clusterregistry"
 	"github.com/naira-project/naira/catalog/internal/pluginrun"
 )
 
-// NewRouter wires up the catalog HTTP API.
-// catalogReader serves read-only graph queries (nodes/relations);
-// runner drives and reports on asynchronous plugin runs (plugins/operations).
-func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plugins catalog.PluginConfigsByName, logger *log.Logger, kc keycloak.Config) (http.Handler, error) {
+// NewRouter constructs the Catalog HTTP API for graph queries, asynchronous
+// plugin runs and private workspaces.
+func NewRouter(
+	catalogReader catalog.Reader,
+	runner pluginrun.PluginRunner,
+	plugins catalog.PluginConfigsByName,
+	logger *log.Logger,
+	kc keycloak.Config,
+	workspaces *clusterregistry.Service,
+) (http.Handler, error) {
+	if workspaces == nil {
+		return nil, fmt.Errorf("workspace service is required")
+	}
+
 	authMiddleware, err := keycloak.NewAuthMiddleware(kc)
 	if err != nil {
 		return nil, fmt.Errorf("creating auth middleware: %w", err)
@@ -38,6 +49,13 @@ func NewRouter(catalogReader catalog.Reader, runner pluginrun.PluginRunner, plug
 
 		r.Get("/auth/verify", func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusNoContent)
+		})
+
+		r.Get("/workspaces", newListWorkspacesHandler(workspaces))
+		r.Post("/workspaces", newCreateWorkspaceHandler(workspaces))
+		r.Route("/workspaces/{workspaceID}", func(r chi.Router) {
+			r.Get("/", newGetWorkspaceHandler(workspaces))
+			r.Delete("/", newDeleteWorkspaceHandler(workspaces))
 		})
 
 		r.Get("/plugins", newListPluginsHandler(plugins, logger))
