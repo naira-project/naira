@@ -26,18 +26,23 @@ type Config struct {
 }
 
 // TokenClaims holds the user identity extracted from a verified Keycloak JWT.
+// Issuer (iss) and UserID (sub) identify the user together; sub is scoped to its issuer.
 type TokenClaims struct {
+	Issuer            string
 	UserID            string
 	Email             string
 	PreferredUsername string
 }
 
-// NewAuthMiddleware returns an HTTP middleware that validates the Bearer
-// token from each request's Authorization header against cfg.Issuer via
-// cfg.Client, rejecting the request with 401 if the header is missing, the
-// token is malformed or invalid, or the issuer does not match. It does not
-// perform any authorization/permission checks. On success, it parses the
-// token's claims into a TokenClaims and stores them on the request context.
+// ClaimsFromContext returns verified claims, or TokenClaims{} if none are present.
+func ClaimsFromContext(ctx context.Context) TokenClaims {
+	claims, _ := ctx.Value(claimsKey).(TokenClaims)
+	return claims
+}
+
+// NewAuthMiddleware verifies the Bearer token and issuer, returning HTTP 401
+// on failure. It stores verified claims in the request context on success.
+// It does not check permissions.
 func NewAuthMiddleware(cfg Config) (func(http.Handler) http.Handler, error) {
 	if cfg.Client == nil {
 		return nil, errors.New("keycloak: Config.Client must not be nil")
@@ -67,13 +72,8 @@ func NewAuthMiddleware(cfg Config) (func(http.Handler) http.Handler, error) {
 				return
 			}
 
-			if stringClaim(*rawClaims, "iss") != cfg.Issuer {
-				writeJSONError(w, http.StatusUnauthorized, "invalid token")
-				return
-			}
-
 			claims := parseTokenClaims(rawClaims)
-			if claims.UserID == "" {
+			if claims.Issuer != cfg.Issuer || claims.UserID == "" {
 				writeJSONError(w, http.StatusUnauthorized, "invalid token")
 				return
 			}
@@ -95,6 +95,7 @@ func writeJSONError(w http.ResponseWriter, status int, message string) {
 func parseTokenClaims(rawClaims *jwt.MapClaims) TokenClaims {
 	claims := *rawClaims
 	tc := TokenClaims{
+		Issuer:            stringClaim(claims, "iss"),
 		UserID:            stringClaim(claims, "sub"),
 		Email:             stringClaim(claims, "email"),
 		PreferredUsername: stringClaim(claims, "preferred_username"),

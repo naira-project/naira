@@ -13,12 +13,11 @@ import (
 )
 
 func TestListPluginsEndpoint(t *testing.T) {
-	router, err := NewRouter(&mocks.CatalogReaderMock{}, &mocks.PluginRunnerMock{}, catalog.PluginConfigsByName{
+	router := newTestRouter(t, &mocks.CatalogReaderMock{}, &mocks.PluginRunnerMock{}, catalog.PluginConfigsByName{
 		"zeta":   {Schedule: "0 0 * * *"},
 		"alpha":  {Schedule: "*/5 * * * *"},
 		"manual": {},
-	}, discardLogger, testKeycloak)
-	require.NoError(t, err)
+	})
 
 	tests := []struct {
 		name            string
@@ -62,10 +61,9 @@ func TestListPluginsEndpoint(t *testing.T) {
 }
 
 func TestGetPluginEndpoint(t *testing.T) {
-	router, err := NewRouter(&mocks.CatalogReaderMock{}, &mocks.PluginRunnerMock{}, catalog.PluginConfigsByName{
+	router := newTestRouter(t, &mocks.CatalogReaderMock{}, &mocks.PluginRunnerMock{}, catalog.PluginConfigsByName{
 		"mlflow": {Schedule: "*/5 * * * *"},
-	}, discardLogger, testKeycloak)
-	require.NoError(t, err)
+	})
 
 	tests := []struct {
 		name           string
