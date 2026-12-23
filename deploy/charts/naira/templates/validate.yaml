@@ -23,8 +23,8 @@ silently does nothing.
 {{- fail (printf "catalog.plugins: %s and %s both use port %s" (get $ports $port) $name $port) }}
 {{- end }}
 {{- $_ := set $ports $port $name }}
-{{- if gt (len (printf "plugin-%s" $name)) 63 }}
-{{- fail (printf "catalog.plugins.%s: name too long; the sidecar name plugin-%s exceeds 63 characters" $name $name) }}
+{{- if gt (len $name) 40 }}
+{{- fail (printf "catalog.plugins.%s: plugin name exceeds 40 characters" $name) }}
 {{- end }}
 {{- if and $p.config (not $p.config.existingConfigMap) (not $p.config.data) }}
 {{- fail (printf "catalog.plugins.%s.config: set existingConfigMap or data" $name) }}
@@ -65,6 +65,9 @@ CreateContainerConfigError; fail here with the fix instead.
 {{- fail (printf "postgresql.auth.existingSecret must equal the database.admin Secret %q" (include "naira.dbAdminSecretName" .)) }}
 {{- end }}
 {{- $dbs := 0 }}
+{{- if and .Values.catalog.enabled (not .Values.database.databases.catalog.enabled) }}
+{{- fail "database.databases.catalog.enabled must be true when catalog.enabled" }}
+{{- end }}
 {{- range $name, $db := .Values.database.databases }}
 {{- if $db.enabled }}
 {{- $dbs = add1 $dbs }}

@@ -1,7 +1,7 @@
 # envsubst template — substituted variables: ${NAMESPACE}
-# LiteLLM's backing store — opt-in, deployed only by scenarios whose
-# components.env lists it (e.g. litellm_chatbot_to_catalog_api, for
-# litellm's virtual-key API).
+# Hosts two databases: "catalog" (catalog's store, with its own role) and
+# "litellm" (LiteLLM's store, needed for its virtual-key API). They are kept
+# separate because LiteLLM's Prisma migrations drop tables they don't know.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -12,6 +12,20 @@ stringData:
   POSTGRES_DB: litellm
   POSTGRES_USER: litellm
   POSTGRES_PASSWORD: litellm-local-password
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: ${NAMESPACE}
+data:
+  01-create-catalog-db.sh: |
+    #!/bin/sh
+    set -eu
+    psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+    CREATE ROLE catalog LOGIN PASSWORD 'catalog-local-password';
+    CREATE DATABASE catalog OWNER catalog;
+    SQL
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -56,6 +70,10 @@ spec:
           volumeMounts:
             - name: postgres-data
               mountPath: /var/lib/postgresql/data
+            - name: postgres-init
+              mountPath: /docker-entrypoint-initdb.d/01-create-catalog-db.sh
+              subPath: 01-create-catalog-db.sh
+              readOnly: true
           # Fast, frequent startupProbe (postgres:16-alpine is typically ready
           # in a couple of seconds) instead of a fixed initialDelaySeconds on
           # readiness — becomes ready as soon as it actually is rather than
@@ -94,6 +112,10 @@ spec:
         - name: postgres-data
           persistentVolumeClaim:
             claimName: postgres-data
+        - name: postgres-init
+          configMap:
+            name: postgres-init
+            defaultMode: 0555
 ---
 apiVersion: v1
 kind: Service

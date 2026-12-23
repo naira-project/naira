@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+var snapshotV1 = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+
 func TestValidateSnapshotInput(t *testing.T) {
 	t.Parallel()
 

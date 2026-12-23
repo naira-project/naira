@@ -59,7 +59,7 @@ to and the cluster can pull from; see [`e2e/README.md`](../README.md).
 | `catalog` + 2 plugin sidecars (`litellm`, `depl-uses-litellm`) | Only these 2 — see `components.env` |
 | `keycloak` | Auth — seeded with a `naira-portal` client and a `testuser`/`testpass` user |
 | `litellm` | Seeded (via static config, no seed script) with exactly 2 models: `openai`, `mistral` |
-| `postgres` | `litellm`'s backing store — needed for its virtual-key API (see below), nothing else uses it |
+| `postgres` | Two databases: `catalog` (catalog's store) and `litellm` (LiteLLM's store, needed for its virtual-key API — see below). Separate because LiteLLM's migrations drop tables they don't know |
 | `chatbot1` | Calls `litellm`'s `openai` model — the Deployment `depl_uses_litellm` discovers |
 
 Nothing else — no MLflow, OpenMetadata, llama.cpp, UI, or portal. They're

@@ -416,10 +416,9 @@ must_fail "plugin without an image" \
 must_fail "secretKeyRef without key" \
   "secretKeyRef.key is required" \
   "${LITELLM_ONLY[@]}" --set catalog.plugins.litellm.env.LITELLM_API_KEY.secretKeyRef.key=null
-# 57 characters: "plugin-" plus the name goes over the 63 of a container name.
-LONG=$(printf 'a%.0s' {1..57})
-must_fail "plugin name over 56 characters" \
-  "name too long" \
+LONG=$(printf 'a%.0s' {1..41})
+must_fail "plugin name over 40 characters" \
+  "plugin name exceeds 40 characters" \
   --set "catalog.plugins.${LONG}.enabled=true" \
   --set "catalog.plugins.${LONG}.port=50099" \
   --set "catalog.plugins.${LONG}.image.repository=x"
@@ -656,6 +655,16 @@ check "db-init targets the subchart Service as the admin user" \
 check "db-init reads each database password from its Secret" \
   "catalog-db" \
   "$(yq "$DB_JOB | .env[] | select(.name == \"DB_PASSWORD_0\") | .valueFrom.secretKeyRef.name" <<<"$out")"
+check "catalog reads the PostgreSQL URL from its database Secret" \
+  "POSTGRES_URL catalog-db url" \
+  "$(yq 'select(.kind == "Deployment" and .metadata.name == "catalog")
+         | .spec.template.spec.containers[0].env[] | select(.name == "POSTGRES_URL")
+         | .name + " " + .valueFrom.secretKeyRef.name + " " + .valueFrom.secretKeyRef.key' <<<"$out")"
+check "catalog PostgreSQL URL percent-encodes database passwords" \
+  "true" \
+  "$(render --set database.databases.catalog.secret.existingSecret= --set database.databases.catalog.secret.create=true --set-string 'database.databases.catalog.secret.password=p@ss:/ word' \
+    | yq -r 'select(.kind == "Secret" and .metadata.name == "catalog-db") | .stringData.url' \
+    | grep -q 'p%40ss%3A%2F%20word' && echo true || echo false)"
 check "db-init gets sslmode, retries and a deadline" \
   "prefer 60 900" \
   "$(yq ea '[select(.kind == "Job")] | .[0]
@@ -669,6 +678,11 @@ check "dev: litellm Secret has username and password" \
   "litellm litellm-local-password" \
   "$(render_raw "${DEV[@]}" \
     | yq 'select(.kind == "Secret" and .metadata.name == "litellm-db") | .stringData.username + " " + .stringData.password')"
+check "dev: catalog Secret has a PostgreSQL URL" \
+  "postgres://catalog:***@postgres.naira.svc.cluster.local:5432/catalog?sslmode=prefer" \
+  "$(render_raw "${DEV[@]}" \
+    | yq 'select(.kind == "Secret" and .metadata.name == "catalog-db") | .stringData.url' \
+    | sed -E 's/:[^:@]+@/:***@/')"
 
 out=$(render --set postgresql.enabled=false --set database.host=pg.example.com)
 check "external server: no StatefulSet, db-init uses database.host" \
@@ -676,7 +690,7 @@ check "external server: no StatefulSet, db-init uses database.host" \
   "$(yq ea '[select(.kind == "StatefulSet")] | length' <<<"$out") $(yq "$DB_JOB | .env[] | select(.name == \"PGHOST\") | .value" <<<"$out")"
 check "no databases and no subchart: no db-init, no Secret needed" \
   "0" \
-  "$(render_raw --set postgresql.enabled=false --set database.databases.catalog.enabled=false \
+  "$(render_raw --set catalog.enabled=false --set postgresql.enabled=false --set database.databases.catalog.enabled=false \
       -f "$CHART/ci/default-values.yaml" --set database.admin.secret.existingSecret= \
     | yq ea '[select(.kind == "Job" or (.kind == "ConfigMap" and .metadata.name == "db-init"))] | length')"
 
