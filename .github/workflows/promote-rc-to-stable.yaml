@@ -75,8 +75,15 @@ jobs:
             -f sha="$FILE_SHA" \
             -f content="$(base64 -w0 .release-please-manifest.json)"
 
-          # Create the PR without the override footer
-          gh pr create \
+          OPEN_PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH_NAME" \
+            --state open --json url,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not)) | .[0].url // empty')
+          if [[ -n "$OPEN_PR" ]]; then
+            echo "Release PR already open: $OPEN_PR"
+            exit 0
+          fi
+
+          gh pr create --repo "$GITHUB_REPOSITORY" \
             --title "fix: finalize stable release promotion" \
             --body "Merging this PR updates the baseline configuration to trigger a stable release. Release Please will naturally squash the RC changelog." \
-            --base main --head "$BRANCH_NAME" || true
+            --base main --head "$BRANCH_NAME"
