@@ -53,8 +53,9 @@ catalog:
   # NetworkPolicy ingress rules) for other callers. Egress is not restricted.
   networkPolicy: {enabled: false, extraIngress: []}
 
-  # Secret `catalog-secrets` (or existingSecret) holding LITELLM_API_KEY and
-  # OPENMETADATA_ADMIN_PASSWORD. Supplied by the operator; create is for kind.
+  # Secret `catalog-secrets` (or existingSecret). Needed only when an enabled
+  # plugin reads keys from it (e.g. LITELLM_API_KEY, OPENMETADATA_ADMIN_PASSWORD,
+  # GITHUB_TOKEN, BEDROCK_AWS_*). Supplied by the operator; create is for kind.
   secret:
     existingSecret: ""
     create: false
@@ -99,7 +100,8 @@ catalog:
   #   config      {mountPath, existingConfigMap | data}: files mounted as a directory
   plugins:
     litellm:
-      enabled: true
+      # Off by default: requires a catalog Secret containing LITELLM_API_KEY.
+      enabled: false
       image: {repository: naira-plugin-litellm, tag: ""}
       port: 50051
       schedule: "0 0 * * *"
@@ -173,7 +175,8 @@ catalog:
             verbs: ["get", "list"]
 
     openmetadata:
-      enabled: true
+      # Off by default: requires a catalog Secret containing OPENMETADATA_ADMIN_PASSWORD.
+      enabled: false
       image: {repository: naira-plugin-openmetadata, tag: ""}
       port: 50056
       pathPrefix: openmetadata
@@ -219,6 +222,36 @@ catalog:
           - apiGroups: ["apps"]
             resources: ["deployments"]
             verbs: ["get", "list"]
+    bedrock:
+      # Off by default: AWS credentials are required. Add them to the catalog
+      # Secret (keys BEDROCK_AWS_ACCESS_KEY_ID and
+      # BEDROCK_AWS_SECRET_ACCESS_KEY) before enabling. The IAM user needs
+      # bedrock:ListFoundationModels, cloudwatch:ListMetrics and
+      # cloudwatch:GetMetricData.
+      enabled: false
+      image: {repository: naira-plugin-bedrock, tag: ""}
+      port: 50060
+      schedule: "0 0 * * *"
+      pathPrefix: bedrock
+      env:
+        REGIONS: "us-east-1 eu-central-1"
+        AWS_ACCESS_KEY_ID: {secretKeyRef: {key: BEDROCK_AWS_ACCESS_KEY_ID}}
+        AWS_SECRET_ACCESS_KEY: {secretKeyRef: {key: BEDROCK_AWS_SECRET_ACCESS_KEY}}
+        METRICS_LOOKBACK: "24h"
+
+    openai-api-models:
+      # Off by default: requires a catalog Secret containing LITELLM_API_KEY.
+      enabled: false
+      image: {repository: naira-plugin-openai-api-models, tag: ""}
+      port: 50061
+      schedule: "0 0 * * *"
+      # Note: using the same pathPrefix and BASE_URL as with the litellm plugin
+      # showcases how data from different plugins accessing the same API can be
+      # merged into a single node in the catalog.
+      pathPrefix: litellm
+      env:
+        OPENAI_API_MODELS_BASE_URL: http://litellm.naira-deps.svc.cluster.local:4000
+        OPENAI_API_MODELS_API_KEY: {secretKeyRef: {key: LITELLM_API_KEY}}
 
 ui:
   enabled: true
@@ -237,9 +270,10 @@ ui:
     allowedPaths: []
     # Empty -> [GET, POST]
     allowedMethods: []
-  # Served as /config.json (schema: ui/src/lib/runtimeConfig.ts). Empty -> no
-  # file is served and nothing is configured (no logs links).
-  # Served behind the same auth as /v1/.
+  # Served as /config.json (schema: ui/src/lib/runtimeConfig.ts). Remove all
+  # config keys to stop serving this file. Served behind the same auth as /v1/.
+  # catalogGraph.minimumGroupSize controls how many related nodes are required
+  # before the catalog graph collapses them into a group (default: 5).
   # Example, "View Logs" links to Grafana Explore on a Loki datasource:
   #   logs:
   #     explorerUrl: https://grafana.example.com
@@ -297,6 +331,8 @@ portal:
     allowPrivilegeEscalation: false
     seccompProfile: {type: RuntimeDefault}
   startupProbe: {periodSeconds: 2, failureThreshold: 30}
+  # Local HTTP only; see naira-openmfp-portal/README.md#session-cookies.
+  allowInsecureLocalhostCookies: false
 
 # PostgreSQL: the cloudpirates/postgres subchart. For an external server set
 # enabled=false and database.host.

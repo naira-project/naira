@@ -1,0 +1,8 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+<title>Inference endpoints illustration</title>
+<g id="24User Interface">
+<path id="Vector" d="M5.83333 3.5H10.5C11.7887 3.5 12.8333 4.54467 12.8333 5.83333V10.5C12.8333 11.7887 11.7887 12.8333 10.5 12.8333H5.83333C4.54467 12.8333 3.5 11.7887 3.5 10.5V5.83333C3.5 4.54467 4.54467 3.5 5.83333 3.5Z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="#7968F5"/>
+<path id="Vector_2" d="M8.16667 12.8333V17.5C8.16667 18.1188 8.4125 18.7123 8.85008 19.1499C9.28767 19.5875 9.88116 19.8333 10.5 19.8333H15.1667" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="#7968F5"/>
+<path id="Vector_3" d="M17.5 15.1667H22.1667C23.4553 15.1667 24.5 16.2113 24.5 17.5V22.1667C24.5 23.4553 23.4553 24.5 22.1667 24.5H17.5C16.2113 24.5 15.1667 23.4553 15.1667 22.1667V17.5C15.1667 16.2113 16.2113 15.1667 17.5 15.1667Z" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="#7968F5"/>
+</g>
+</svg>

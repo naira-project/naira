@@ -9,13 +9,11 @@ OpenMFP Portal
 
 ## Installation
 
-Install dependencies for the root, frontend, and backend:
-
 ```bash
 npm install
-cd frontend && npm install && cd ..
-cd backend && npm install && cd ..
 ```
+
+This will install dependencies for both frontend and backend.
 
 ## Development
 
@@ -27,6 +25,16 @@ npm start
 
 - With `tilt up` running in the repo root, frontend will be available at `http://localhost:3000`.
 - Click on the button at the upper right part of the OpenMFP portal and go to `Settings`. There, toggle **Is Development Mode active?** and click on `Save`.
+
+## Session cookies
+
+Session cookies are `HttpOnly`, `SameSite=Strict` and `Secure` by default.
+Over plain `http://localhost`, some clients (e.g. Safari) drop `Secure` cookies, so the
+session is lost after the Keycloak callback and login redirects in a loop.
+
+Set `ALLOW_INSECURE_LOCALHOST_COOKIES=true` (Helm:
+`portal.allowInsecureLocalhostCookies`, enabled in `values-dev.yaml`) to drop
+`Secure` for HTTP requests to `localhost` only. Leave it off in production.
 
 ## Build
 

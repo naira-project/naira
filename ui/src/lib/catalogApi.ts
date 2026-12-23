@@ -31,6 +31,7 @@ export interface NodeNameParts {
 
 interface ListNodesResponse {
   nodes?: NodeResource[];
+  totalSize?: number;
 }
 
 interface ListKindsResponse {
@@ -126,6 +127,16 @@ export async function fetchNodes(token: string | null, options: ListRequest = {}
   return data.nodes ?? [];
 }
 
+/** Number of nodes matching the filter, as reported by the server's totalSize. */
+export async function fetchNodeCount(token: string | null, filter?: string): Promise<number> {
+  // pageSize 0 means "server default", so request a single item to keep the payload minimal.
+  const data = await fetchJson<ListNodesResponse>(
+    buildListNodesUrl({ filter, pageSize: 1 }),
+    token,
+  );
+  return data.totalSize ?? 0;
+}
+
 /** Fetch all pages of distinct node kinds. */
 export async function fetchKinds(token: string | null): Promise<string[]> {
   const kinds: string[] = [];
@@ -191,7 +202,7 @@ export interface ErrorResource {
 
 export interface OperationMetadataResource {
   plugin: string;
-  startTime: string;
+  startTime?: string;
   endTime?: string;
   createdAt: string;
 }

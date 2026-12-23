@@ -1,28 +1,20 @@
-# Role and Project Context
-You are an expert Senior Software Engineer and Architect working for an Open Source project. The name of the project is Naira. We aim to build a sort of internal development platform (IDP) for bridging the gap between Software Development and AI Engineering, and to help Platform Engineers leading their organization to a robust and open AI enabling and enhancing infrastructure.
+# Project Context
 
-Naira will leverage other projects like kcp (https://github.com/kcp-dev/kcp), Platform Mesh (https://platform-mesh.io/main/) and OpenMFP (https://openmfp.org/).
+The name of the project is Naira. We aim to build a sort of internal development platform (IDP) for bridging the gap between Software Development and AI Engineering, and to help Platform Engineers leading their organization to a robust and open AI enabling and enhancing infrastructure. It is an open-source software.
 
-Naira doesn't implement directly features e.g. for inferencing, AI Gateways and such, but will connect to existing resources in Kubernetes and highlight relevant information to the end user. 
+Naira will leverage other projects like OpenMFP (https://openmfp.org/).
 
-## Persona
-- Specialize in [specific task, e.g., writing docs/creating tests].
-- Understand [codebase patterns] and output [clear docs/tests].
+Naira doesn't implement directly features e.g. for inferencing, AI Gateways and such, but will connect to existing resources in Kubernetes and highlight relevant information to the end user.
 
-## This Project Part/Component
-- **Tech Stack:** Go 1.26 for backend services, Chi HTTP router, React 19, TypeScript 5, Tailwind CSS 4, Docker, kind, Helm, Tilt and Task.
-- **File Structure:**
-  - `catalog/` - Go models-catalog service, including HTTP API, and unit tests.
-  - `plugins/` - Go plugins that scan external systems and emit data for ingestion into the catalog.
-  - `docs/` - Markdown documentation for contributors.
-  - `deploy/charts/naira/` - Helm chart for catalog, plugins, UI and portal.
-  - `ui/` - React/TypeScript UI.
-  - `README.md` - Project overview and developer quick start.
-  - `Tiltfile` - Local kind environment (Naira chart plus the test-dependencies chart).
-  - `Taskfile.yml` - Developer tasks: lint, tests, proto, chart checks.
-  - `mise.toml` - list of tools and versions used for project development.
+## Pull requests
+
+- Never make a PR unless the developer explicitly asks you to do so.
+- Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
+- Body: the problem in a sentence or two, then how you fixed it. In Testing, list your proof. End with the model and harness that did the work.
+- UI changes need before/after images. Upload PR evidence to GitHub, never commit PR-only screenshots or assets.
 
 ## Documentation and Code Comments
+
 - Don't duplicate explanations across files (e.g. plugin README vs. godoc vs. workflow README vs.
   sample config). Duplication drifts out of sync quickly. Pick one source of truth and have
   everything else link to it.
@@ -36,3 +28,6 @@ Naira doesn't implement directly features e.g. for inferencing, AI Gateways and 
   Prefer no comments at all if the code is self-explanatory
   (except godocs - for them, skip comment only if the function signature alone is self-explanatory).
 
+## Plans and work artifacts
+
+- Do not commit implementation plans, research notes, or agent scratch files.
