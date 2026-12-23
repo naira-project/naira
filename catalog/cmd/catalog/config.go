@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/naira-project/naira/catalog/internal/catalog"
@@ -36,7 +35,7 @@ type envConfig struct {
 	KeycloakRealm           string        `env:"KEYCLOAK_REALM"`
 	KeycloakIssuer          string        `env:"KEYCLOAK_ISSUER"`
 	// PostgresURL is a PostgreSQL connection string, in URL or keyword/value format.
-	PostgresURL string `env:"POSTGRES_URL"`
+	PostgresURL string `env:"POSTGRES_URL,required"`
 }
 
 type pluginConfig struct {
@@ -52,9 +51,6 @@ func loadConfig() (config, error) {
 	var raw envConfig
 	if err := env.Load(&raw, nil); err != nil {
 		return config{}, fmt.Errorf("load environment configuration: %w", err)
-	}
-	if strings.TrimSpace(raw.PostgresURL) == "" {
-		return config{}, fmt.Errorf("POSTGRES_URL (PostgreSQL connection string) is required")
 	}
 
 	plugins, err := loadAndValidatePluginConfig(raw.PluginConfigFile)
