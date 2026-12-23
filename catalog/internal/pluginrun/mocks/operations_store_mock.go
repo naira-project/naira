@@ -5,16 +5,17 @@ package mocks
 
 import (
 	"context"
-	"github.com/naira-project/naira/catalog/internal/operations"
 	"sync"
+
+	"github.com/naira-project/naira/catalog/internal/operations"
 )
 
-// OperationsMock is a mock implementation of operations.Store.
+// OperationsStoreMock is a mock implementation of operations.Store.
 //
 //	func TestSomethingThatUsesStore(t *testing.T) {
 //
 //		// make and configure a mocked operations.Store
-//		mockedStore := &OperationsMock{
+//		mockedStore := &OperationsStoreMock{
 //			CreateFunc: func(ctx context.Context, name string, plugin string) (operations.Operation, error) {
 //				panic("mock out the Create method")
 //			},
@@ -36,7 +37,7 @@ import (
 //		// and then make assertions.
 //
 //	}
-type OperationsMock struct {
+type OperationsStoreMock struct {
 	// CreateFunc mocks the Create method.
 	CreateFunc func(ctx context.Context, name string, plugin string) (operations.Operation, error)
 
@@ -102,9 +103,9 @@ type OperationsMock struct {
 }
 
 // Create calls CreateFunc.
-func (mock *OperationsMock) Create(ctx context.Context, name string, plugin string) (operations.Operation, error) {
+func (mock *OperationsStoreMock) Create(ctx context.Context, name string, plugin string) (operations.Operation, error) {
 	if mock.CreateFunc == nil {
-		panic("OperationsMock.CreateFunc: method is nil but Store.Create was just called")
+		panic("OperationsStoreMock.CreateFunc: method is nil but Store.Create was just called")
 	}
 	callInfo := struct {
 		Ctx    context.Context
@@ -125,7 +126,7 @@ func (mock *OperationsMock) Create(ctx context.Context, name string, plugin stri
 // Check the length with:
 //
 //	len(mockedStore.CreateCalls())
-func (mock *OperationsMock) CreateCalls() []struct {
+func (mock *OperationsStoreMock) CreateCalls() []struct {
 	Ctx    context.Context
 	Name   string
 	Plugin string
@@ -142,9 +143,9 @@ func (mock *OperationsMock) CreateCalls() []struct {
 }
 
 // Get calls GetFunc.
-func (mock *OperationsMock) Get(ctx context.Context, name string) (operations.Operation, error) {
+func (mock *OperationsStoreMock) Get(ctx context.Context, name string) (operations.Operation, error) {
 	if mock.GetFunc == nil {
-		panic("OperationsMock.GetFunc: method is nil but Store.Get was just called")
+		panic("OperationsStoreMock.GetFunc: method is nil but Store.Get was just called")
 	}
 	callInfo := struct {
 		Ctx  context.Context
@@ -163,7 +164,7 @@ func (mock *OperationsMock) Get(ctx context.Context, name string) (operations.Op
 // Check the length with:
 //
 //	len(mockedStore.GetCalls())
-func (mock *OperationsMock) GetCalls() []struct {
+func (mock *OperationsStoreMock) GetCalls() []struct {
 	Ctx  context.Context
 	Name string
 } {
@@ -178,9 +179,9 @@ func (mock *OperationsMock) GetCalls() []struct {
 }
 
 // List calls ListFunc.
-func (mock *OperationsMock) List(ctx context.Context, filter operations.Filter) ([]operations.Operation, error) {
+func (mock *OperationsStoreMock) List(ctx context.Context, filter operations.Filter) ([]operations.Operation, error) {
 	if mock.ListFunc == nil {
-		panic("OperationsMock.ListFunc: method is nil but Store.List was just called")
+		panic("OperationsStoreMock.ListFunc: method is nil but Store.List was just called")
 	}
 	callInfo := struct {
 		Ctx    context.Context
@@ -199,7 +200,7 @@ func (mock *OperationsMock) List(ctx context.Context, filter operations.Filter) 
 // Check the length with:
 //
 //	len(mockedStore.ListCalls())
-func (mock *OperationsMock) ListCalls() []struct {
+func (mock *OperationsStoreMock) ListCalls() []struct {
 	Ctx    context.Context
 	Filter operations.Filter
 } {
@@ -214,9 +215,9 @@ func (mock *OperationsMock) ListCalls() []struct {
 }
 
 // MarkFailed calls MarkFailedFunc.
-func (mock *OperationsMock) MarkFailed(ctx context.Context, name string, statusErr *operations.StatusError) error {
+func (mock *OperationsStoreMock) MarkFailed(ctx context.Context, name string, statusErr *operations.StatusError) error {
 	if mock.MarkFailedFunc == nil {
-		panic("OperationsMock.MarkFailedFunc: method is nil but Store.MarkFailed was just called")
+		panic("OperationsStoreMock.MarkFailedFunc: method is nil but Store.MarkFailed was just called")
 	}
 	callInfo := struct {
 		Ctx       context.Context
@@ -237,7 +238,7 @@ func (mock *OperationsMock) MarkFailed(ctx context.Context, name string, statusE
 // Check the length with:
 //
 //	len(mockedStore.MarkFailedCalls())
-func (mock *OperationsMock) MarkFailedCalls() []struct {
+func (mock *OperationsStoreMock) MarkFailedCalls() []struct {
 	Ctx       context.Context
 	Name      string
 	StatusErr *operations.StatusError
@@ -254,9 +255,9 @@ func (mock *OperationsMock) MarkFailedCalls() []struct {
 }
 
 // MarkRunning calls MarkRunningFunc.
-func (mock *OperationsMock) MarkRunning(ctx context.Context, name string) error {
+func (mock *OperationsStoreMock) MarkRunning(ctx context.Context, name string) error {
 	if mock.MarkRunningFunc == nil {
-		panic("OperationsMock.MarkRunningFunc: method is nil but Store.MarkRunning was just called")
+		panic("OperationsStoreMock.MarkRunningFunc: method is nil but Store.MarkRunning was just called")
 	}
 	callInfo := struct {
 		Ctx  context.Context
@@ -275,7 +276,7 @@ func (mock *OperationsMock) MarkRunning(ctx context.Context, name string) error 
 // Check the length with:
 //
 //	len(mockedStore.MarkRunningCalls())
-func (mock *OperationsMock) MarkRunningCalls() []struct {
+func (mock *OperationsStoreMock) MarkRunningCalls() []struct {
 	Ctx  context.Context
 	Name string
 } {

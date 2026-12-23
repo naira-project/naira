@@ -358,7 +358,7 @@ database:
   # Empty -> postgres.<release namespace>.svc.cluster.local (the subchart).
   host: ""
   port: 5432
-  # libpq sslmode used by db-init and the catalog DSN. The subchart serves no
+  # libpq sslmode used by db-init and the catalog PostgreSQL URL. The subchart serves no
   # TLS; set require or stricter for an external server.
   sslmode: prefer
   # Admin for db-init: a superuser, or a role with CREATEROLE and CREATEDB (e.g.
@@ -372,7 +372,7 @@ database:
       password: ""
   # Keyed by name; database and its owner role share it. Each reads its password
   # from Secret `<name>-db` (or existingSecret), keys username and password.
-  # The catalog Secret must also provide a `dsn` key.
+  # The catalog Secret must also provide a `url` key (a PostgreSQL connection string).
   # Supplied by the operator; create is for kind.
   databases:
     catalog:

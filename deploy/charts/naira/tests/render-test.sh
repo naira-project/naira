@@ -655,15 +655,15 @@ check "db-init targets the subchart Service as the admin user" \
 check "db-init reads each database password from its Secret" \
   "catalog-db" \
   "$(yq "$DB_JOB | .env[] | select(.name == \"DB_PASSWORD_0\") | .valueFrom.secretKeyRef.name" <<<"$out")"
-check "catalog reads the DSN from its database Secret" \
-  "POSTGRES_DSN catalog-db dsn" \
+check "catalog reads the PostgreSQL URL from its database Secret" \
+  "POSTGRES_URL catalog-db url" \
   "$(yq 'select(.kind == "Deployment" and .metadata.name == "catalog")
-         | .spec.template.spec.containers[0].env[] | select(.name == "POSTGRES_DSN")
+         | .spec.template.spec.containers[0].env[] | select(.name == "POSTGRES_URL")
          | .name + " " + .valueFrom.secretKeyRef.name + " " + .valueFrom.secretKeyRef.key' <<<"$out")"
-check "catalog DSN percent-encodes database passwords" \
+check "catalog PostgreSQL URL percent-encodes database passwords" \
   "true" \
   "$(render --set database.databases.catalog.secret.existingSecret= --set database.databases.catalog.secret.create=true --set-string 'database.databases.catalog.secret.password=p@ss:/ word' \
-    | yq -r 'select(.kind == "Secret" and .metadata.name == "catalog-db") | .stringData.dsn' \
+    | yq -r 'select(.kind == "Secret" and .metadata.name == "catalog-db") | .stringData.url' \
     | grep -q 'p%40ss%3A%2F%20word' && echo true || echo false)"
 check "db-init gets sslmode, retries and a deadline" \
   "prefer 60 900" \
@@ -678,10 +678,10 @@ check "dev: litellm Secret has username and password" \
   "litellm litellm-local-password" \
   "$(render_raw "${DEV[@]}" \
     | yq 'select(.kind == "Secret" and .metadata.name == "litellm-db") | .stringData.username + " " + .stringData.password')"
-check "dev: catalog Secret has a PostgreSQL DSN" \
+check "dev: catalog Secret has a PostgreSQL URL" \
   "postgres://catalog:***@postgres.naira.svc.cluster.local:5432/catalog?sslmode=prefer" \
   "$(render_raw "${DEV[@]}" \
-    | yq 'select(.kind == "Secret" and .metadata.name == "catalog-db") | .stringData.dsn' \
+    | yq 'select(.kind == "Secret" and .metadata.name == "catalog-db") | .stringData.url' \
     | sed -E 's/:[^:@]+@/:***@/')"
 
 out=$(render --set postgresql.enabled=false --set database.host=pg.example.com)

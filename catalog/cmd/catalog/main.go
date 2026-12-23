@@ -38,7 +38,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	pgPool, err := pgstore.Connect(ctx, config.PostgresDSN)
+	pgPool, err := pgstore.Connect(ctx, config.PostgresURL)
 	if err != nil {
 		logger.Fatalf("failed to connect to postgres: %v", err)
 	}

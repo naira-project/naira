@@ -72,11 +72,11 @@ func TestLoadPluginConfig(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRequiresPostgresDSN(t *testing.T) {
-	t.Setenv("POSTGRES_DSN", " ")
+func TestLoadConfigRequiresPostgresURL(t *testing.T) {
+	t.Setenv("POSTGRES_URL", " ")
 
 	_, err := loadConfig()
-	require.ErrorContains(t, err, "POSTGRES_DSN is required")
+	require.ErrorContains(t, err, "POSTGRES_URL (PostgreSQL connection string) is required")
 }
 
 func TestPluginConfigsByName_Validate(t *testing.T) {

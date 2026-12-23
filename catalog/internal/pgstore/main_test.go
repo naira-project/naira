@@ -51,7 +51,7 @@ func run(m *testing.M) int {
 
 	ctx := context.Background()
 
-	container, err := postgres.Run(ctx, "postgres:17",
+	container, err := postgres.Run(ctx, "postgres:18.6",
 		postgres.WithDatabase("catalog"),
 		postgres.WithUsername("catalog"),
 		postgres.WithPassword("catalog"),

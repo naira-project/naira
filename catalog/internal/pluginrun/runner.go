@@ -29,7 +29,25 @@ type PluginRunner interface {
 
 type Plugin = pluginapi.Plugin
 
-const operationUpdateTimeout = 5 * time.Second
+// SnapshotCommitFunc atomically writes a plugin snapshot into the graph and
+// moves the operation tracking the run from RUNNING to SUCCEEDED.
+//
+// operationName is the name of the operation (as returned in
+// [operations.Operation].Name) that was created for this plugin run.
+type SnapshotCommitFunc func(
+	ctx context.Context,
+	operationName, pluginName string,
+	snapshotID uuid.UUID,
+	nodes []catalog.NodeClaim,
+	relations []catalog.RelationClaim,
+) (catalog.SnapshotResult, error)
+
+const (
+	operationUpdateTimeout = 5 * time.Second
+	// snapshotCommitTimeout is separate from the plugin timeout. It leaves room
+	// for waiting on the global snapshot advisory lock held by other commits.
+	snapshotCommitTimeout = time.Minute
+)
 
 var (
 	ErrInvalidPluginName    = errors.New("invalid plugin name")
@@ -38,7 +56,7 @@ var (
 )
 
 type Runner struct {
-	commitSnapshot catalog.SnapshotCommitFunc
+	commitSnapshot SnapshotCommitFunc
 	operations     operations.Store
 	plugins        map[string]Plugin
 	logger         *log.Logger
@@ -51,7 +69,7 @@ func NewRunner(
 	// appCtx is used as the parent context for asynchronous plugin runs; it
 	// should be cancelled on application shutdown.
 	appCtx context.Context,
-	commitSnapshot catalog.SnapshotCommitFunc,
+	commitSnapshot SnapshotCommitFunc,
 	operationStore operations.Store,
 	plugins map[string]Plugin,
 	pluginTimeout time.Duration,
@@ -168,7 +186,7 @@ func (r *Runner) Wait() {
 
 // executePluginRun runs a single plugin and updates the operation outcome.
 func (r *Runner) executePluginRun(operationName, pluginName string) {
-	updateCtx, cancel := context.WithTimeout(r.appCtx, operationUpdateTimeout)
+	updateCtx, cancel := r.updateContext()
 	defer cancel()
 	if err := r.operations.MarkRunning(updateCtx, operationName); err != nil {
 		r.logf("marking operation %q as running: %v", operationName, err)
@@ -181,17 +199,20 @@ func (r *Runner) executePluginRun(operationName, pluginName string) {
 		return
 	}
 
-	runCtx, cancel := context.WithTimeout(r.appCtx, r.pluginTimeout)
-	defer cancel()
+	collectCtx, cancelCollect := context.WithTimeout(r.appCtx, r.pluginTimeout)
+	defer cancelCollect()
 
-	response, err := plugin.Collect(runCtx)
+	response, err := plugin.Collect(collectCtx)
 	if err != nil {
 		r.failOperation(operationName, pluginName, fmt.Errorf("collecting response from plugin %q: %w", pluginName, err))
 		return
 	}
 
+	commitCtx, cancelCommit := context.WithTimeout(r.appCtx, snapshotCommitTimeout)
+	defer cancelCommit()
+
 	snapshotID := uuid.New()
-	result, err := r.commitSnapshot(runCtx, operationName, pluginName, snapshotID, response.Nodes, response.Relations)
+	result, err := r.commitSnapshot(commitCtx, operationName, pluginName, snapshotID, response.Nodes, response.Relations)
 	if err != nil {
 		r.failOperation(operationName, pluginName, fmt.Errorf("upserting graph from plugin %q: %w", pluginName, err))
 		return
@@ -205,11 +226,16 @@ func (r *Runner) failOperation(operationName, pluginName string, err error) {
 
 	r.logf("plugin %q run failed: %v", pluginName, err)
 
-	updateCtx, updateCancel := context.WithTimeout(r.appCtx, operationUpdateTimeout)
+	updateCtx, updateCancel := r.updateContext()
 	defer updateCancel()
 	if updateErr := r.operations.MarkFailed(updateCtx, operationName, statusErr); updateErr != nil {
 		r.logf("marking operation %q as failed: %v", operationName, updateErr)
 	}
+}
+
+// updateContext returns a context for operation state updates.
+func (r *Runner) updateContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.appCtx, operationUpdateTimeout)
 }
 
 func (r *Runner) hasActiveOperation(ctx context.Context, pluginName string) bool {

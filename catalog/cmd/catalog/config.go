@@ -22,7 +22,7 @@ type config struct {
 	KeycloakBaseURL         string
 	KeycloakRealm           string
 	KeycloakIssuer          string
-	PostgresDSN             string
+	PostgresURL             string
 }
 
 type envConfig struct {
@@ -35,7 +35,8 @@ type envConfig struct {
 	KeycloakBaseURL         string        `env:"KEYCLOAK_BASE_URL"`
 	KeycloakRealm           string        `env:"KEYCLOAK_REALM"`
 	KeycloakIssuer          string        `env:"KEYCLOAK_ISSUER"`
-	PostgresDSN             string        `env:"POSTGRES_DSN"`
+	// PostgresURL is a PostgreSQL connection string, in URL or keyword/value format.
+	PostgresURL string `env:"POSTGRES_URL"`
 }
 
 type pluginConfig struct {
@@ -52,8 +53,8 @@ func loadConfig() (config, error) {
 	if err := env.Load(&raw, nil); err != nil {
 		return config{}, fmt.Errorf("load environment configuration: %w", err)
 	}
-	if strings.TrimSpace(raw.PostgresDSN) == "" {
-		return config{}, fmt.Errorf("POSTGRES_DSN is required")
+	if strings.TrimSpace(raw.PostgresURL) == "" {
+		return config{}, fmt.Errorf("POSTGRES_URL (PostgreSQL connection string) is required")
 	}
 
 	plugins, err := loadAndValidatePluginConfig(raw.PluginConfigFile)
@@ -71,7 +72,7 @@ func loadConfig() (config, error) {
 		KeycloakBaseURL:         raw.KeycloakBaseURL,
 		KeycloakRealm:           raw.KeycloakRealm,
 		KeycloakIssuer:          raw.KeycloakIssuer,
-		PostgresDSN:             raw.PostgresDSN,
+		PostgresURL:             raw.PostgresURL,
 	}, nil
 }
 

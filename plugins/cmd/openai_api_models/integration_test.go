@@ -109,7 +109,7 @@ RUN mkdir -p /models && \
 	// Start a mock OIDC (i.e. Keycloak-like) server.
 	oidc := oidctest.New(t, "test-realm")
 
-	postgresContainer, err := postgres.Run(ctx, "postgres:17",
+	postgresContainer, err := postgres.Run(ctx, "postgres:18.6",
 		postgres.WithDatabase("catalog"),
 		postgres.WithUsername("catalog"),
 		postgres.WithPassword("catalog"),
@@ -117,7 +117,7 @@ RUN mkdir -p /models && \
 	)
 	require.NoError(t, err, "starting postgres container")
 	t.Cleanup(func() { _ = postgresContainer.Terminate(context.Background()) })
-	postgresDSN, err := postgresContainer.ConnectionString(ctx, "sslmode=disable")
+	postgresURL, err := postgresContainer.ConnectionString(ctx, "sslmode=disable")
 	require.NoError(t, err, "getting postgres connection string")
 
 	// Build and start the plugin.
@@ -143,7 +143,7 @@ plugins:
 `, pluginAddr)), 0o600), "writing config.yaml")
 	buildAndStart(ctx, t, "github.com/naira-project/naira/catalog/cmd/catalog", []string{
 		"PORT=" + fmt.Sprint(catalogPort),
-		"POSTGRES_DSN=" + postgresDSN,
+		"POSTGRES_URL=" + postgresURL,
 		"PLUGIN_CONFIG_FILE=" + configPath,
 		"PLUGIN_CONNECTION_TIMEOUT=" + pluginConnectionTimeout.String(),
 		"PLUGIN_TIMEOUT=" + pluginRunTimeout.String(),

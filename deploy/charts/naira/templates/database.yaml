@@ -44,7 +44,7 @@ stringData:
   username: {{ $name | quote }}
   password: {{ $db.secret.password | quote }}
   {{- if eq $name "catalog" }}
-  dsn: {{ printf "postgres://%s:%s@%s:%v/%s?sslmode=%s" (urlquery $name) (urlquery $db.secret.password | replace "+" "%20") (include "naira.dbHost" $) $.Values.database.port (urlquery $name) (urlquery $.Values.database.sslmode) | quote }}
+  url: {{ printf "postgres://%s:%s@%s:%v/%s?sslmode=%s" (urlquery $name) (urlquery $db.secret.password | replace "+" "%20") (include "naira.dbHost" $) $.Values.database.port (urlquery $name) (urlquery $.Values.database.sslmode) | quote }}
   {{- end }}
 ---
 {{- end }}
