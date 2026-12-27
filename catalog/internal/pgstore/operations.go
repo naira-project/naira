@@ -19,6 +19,14 @@ const (
 	operationColumns       = "name, plugin, state, start_time, end_time, error_message, nodes_upserted, relations_upserted, created_at"
 )
 
+const (
+	// Defined in migrations/0001_init.sql.
+	activeOperationIndex = "operations_one_active_per_plugin"
+	// SQLSTATE unique_violation, see
+	// https://www.postgresql.org/docs/current/errcodes-appendix.html
+	uniqueViolationCode = "23505"
+)
+
 // Operations persists the lifecycle of plugin-run operations.
 type Operations struct {
 	pool *pgxpool.Pool
@@ -33,7 +41,8 @@ func NewOperations(pool *pgxpool.Pool) *Operations {
 // deletes the oldest operations of that plugin, keeping the newest
 // [maxOperationsPerPlugin].
 //
-// It fails with [operations.ErrAlreadyExists] if name is taken.
+// It fails with [operations.ErrAlreadyExists] if name is taken, or with
+// [operations.ErrActiveOperationExists] if plugin has an unfinished operation.
 func (o *Operations) Create(ctx context.Context, name, plugin string) (operations.Operation, error) {
 	var op operations.Operation
 	err := pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
@@ -49,6 +58,9 @@ func (o *Operations) Create(ctx context.Context, name, plugin string) (operation
 		op, err = scanOperation(row)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("operation %q: %w", name, operations.ErrAlreadyExists)
+		}
+		if isUniqueViolation(err, activeOperationIndex) {
+			return fmt.Errorf("plugin %q: %w", plugin, operations.ErrActiveOperationExists)
 		}
 		if err != nil {
 			return fmt.Errorf("inserting operation %q: %w", name, err)
@@ -203,6 +215,15 @@ func transition(ctx context.Context, q querier, name string, to operations.State
 		return fmt.Errorf("reading state of operation %q: %w", name, err)
 	}
 	return fmt.Errorf("operation %q is %s, cannot move to %s: %w", name, current, to, operations.ErrInvalidTransition)
+}
+
+// isUniqueViolation reports whether err is a violation of the given unique
+// constraint or index.
+func isUniqueViolation(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) &&
+		pgErr.Code == uniqueViolationCode &&
+		pgErr.ConstraintName == constraint
 }
 
 func scanOperation(row pgx.Row) (operations.Operation, error) {

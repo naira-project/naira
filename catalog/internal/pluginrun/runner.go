@@ -50,9 +50,8 @@ const (
 )
 
 var (
-	ErrInvalidPluginName    = errors.New("invalid plugin name")
-	ErrPluginNotFound       = errors.New("plugin not found")
-	ErrPluginAlreadyRunning = errors.New("plugin already has a running operation")
+	ErrInvalidPluginName = errors.New("invalid plugin name")
+	ErrPluginNotFound    = errors.New("plugin not found")
 )
 
 type Runner struct {
@@ -96,10 +95,8 @@ func NewRunner(
 // RunPluginAsync starts an asynchronous plugin run and returns the operation
 // that tracks its progress.
 //
-// NOTE: The check for active operations (hasActiveOperation) and operation creation
-// are not atomic. This creates a possible race where two concurrent requests for
-// the same plugin could both pass the check before either creates the operation.
-// The ErrPluginAlreadyRunning error is therefore "best effort" rather than a strict guarantee.
+// It fails with [ErrPluginAlreadyRunning] if the plugin has an unfinished
+// operation.
 func (r *Runner) RunPluginAsync(ctx context.Context, pluginName string) (operations.Operation, error) {
 	pluginName = normalizePluginName(pluginName)
 	if pluginName == "" {
@@ -108,10 +105,6 @@ func (r *Runner) RunPluginAsync(ctx context.Context, pluginName string) (operati
 
 	if _, ok := r.plugins[pluginName]; !ok {
 		return operations.Operation{}, fmt.Errorf("looking up plugin %q: %w", pluginName, ErrPluginNotFound)
-	}
-
-	if r.hasActiveOperation(ctx, pluginName) {
-		return operations.Operation{}, fmt.Errorf("plugin %q: %w", pluginName, ErrPluginAlreadyRunning)
 	}
 
 	op, err := r.operations.Create(ctx, "plugin-run-"+uuid.NewString(), pluginName)
@@ -236,21 +229,6 @@ func (r *Runner) failOperation(operationName, pluginName string, err error) {
 // updateContext returns a context for operation state updates.
 func (r *Runner) updateContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.appCtx, operationUpdateTimeout)
-}
-
-func (r *Runner) hasActiveOperation(ctx context.Context, pluginName string) bool {
-	ops, err := r.operations.List(ctx, operations.Filter{Plugin: pluginName})
-	if err != nil {
-		r.logf("listing operations for plugin %q: %v", pluginName, err)
-		return false
-	}
-
-	for _, op := range ops {
-		if op.State == operations.StatePending || op.State == operations.StateRunning {
-			return true
-		}
-	}
-	return false
 }
 
 func normalizePluginName(pluginName string) string {

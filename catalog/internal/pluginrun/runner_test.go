@@ -40,7 +40,6 @@ func newOperationsStoreMock() *mocks.OperationsStoreMock {
 		CreateFunc: func(_ context.Context, name, plugin string) (operations.Operation, error) {
 			return operations.Operation{Name: name, Plugin: plugin, State: operations.StatePending}, nil
 		},
-		ListFunc:        func(context.Context, operations.Filter) ([]operations.Operation, error) { return nil, nil },
 		MarkRunningFunc: func(context.Context, string) error { return nil },
 		MarkFailedFunc:  func(context.Context, string, *operations.StatusError) error { return nil },
 	}
@@ -198,25 +197,7 @@ func TestRunPluginAsyncRejectsUnknownPlugin(t *testing.T) {
 	require.ErrorIs(t, err, ErrPluginNotFound)
 }
 
-func TestRunPluginAsyncRejectsParallelRun(t *testing.T) {
-	opStore := newOperationsStoreMock()
-	opStore.ListFunc = func(_ context.Context, filter operations.Filter) ([]operations.Operation, error) {
-		return []operations.Operation{{
-			Name:   "plugin-run-active",
-			Plugin: filter.Plugin,
-			State:  operations.StateRunning,
-		}}, nil
-	}
-	runner := NewRunner(t.Context(), nil, opStore, map[string]Plugin{
-		"mlflow": stubPlugin{},
-	}, foreverTimeout, nil)
-
-	_, err := runner.RunPluginAsync(t.Context(), "mlflow")
-	require.ErrorIs(t, err, ErrPluginAlreadyRunning)
-	assert.Empty(t, opStore.CreateCalls())
-}
-
-func TestRunPluginAsyncReturnsWhilePluginRunsAndRejectsSecondRun(t *testing.T) {
+func TestRunPluginAsyncCreatesOperation(t *testing.T) {
 	release := make(chan struct{})
 	plugin := funcPlugin(func(ctx context.Context) (catalog.CollectResponse, error) {
 		select {
@@ -225,32 +206,33 @@ func TestRunPluginAsyncReturnsWhilePluginRunsAndRejectsSecondRun(t *testing.T) {
 		}
 		return catalog.CollectResponse{}, nil
 	})
-
 	opStore := newOperationsStoreMock()
-	// Report every created operation as still pending.
-	opStore.ListFunc = func(_ context.Context, filter operations.Filter) ([]operations.Operation, error) {
-		var ops []operations.Operation
-		for _, c := range createCalls(opStore) {
-			if c.Plugin == filter.Plugin {
-				ops = append(ops, operations.Operation{Name: c.Name, Plugin: c.Plugin, State: operations.StatePending})
-			}
-		}
-		return ops, nil
-	}
 	runner := NewRunner(t.Context(), noopCommit, opStore, map[string]Plugin{"mlflow": plugin}, foreverTimeout, nil)
 
+	// Returns while the plugin is still collecting.
 	op, err := runner.RunPluginAsync(t.Context(), "mlflow")
 	require.NoError(t, err)
-	assert.Equal(t, "mlflow", op.Plugin)
-	assert.Equal(t, operations.StatePending, op.State)
-	assert.Equal(t, []createCall{{Name: op.Name, Plugin: "mlflow"}}, createCalls(opStore))
 
-	_, err = runner.RunPluginAsync(t.Context(), "mlflow")
-	require.ErrorIs(t, err, ErrPluginAlreadyRunning)
-	assert.Len(t, createCalls(opStore), 1)
+	assert.Equal(t, []createCall{{Name: op.Name, Plugin: "mlflow"}}, createCalls(opStore))
+	assert.Equal(t, "mlflow", op.Plugin)
 
 	close(release)
 	runner.Wait()
+}
+
+func TestRunPluginAsyncRejectsParallelRun(t *testing.T) {
+	opStore := newOperationsStoreMock()
+	opStore.CreateFunc = func(context.Context, string, string) (operations.Operation, error) {
+		return operations.Operation{}, operations.ErrActiveOperationExists
+	}
+	runner := NewRunner(t.Context(), nil, opStore, map[string]Plugin{
+		"mlflow": stubPlugin{},
+	}, foreverTimeout, nil)
+
+	_, err := runner.RunPluginAsync(t.Context(), "mlflow")
+	require.ErrorIs(t, err, operations.ErrActiveOperationExists)
+	runner.Wait()
+	assert.Empty(t, opStore.MarkRunningCalls())
 }
 
 func TestRunAllPluginsAsyncReturnsOperations(t *testing.T) {

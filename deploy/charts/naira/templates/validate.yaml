@@ -23,6 +23,10 @@ silently does nothing.
 {{- fail (printf "catalog.plugins: %s and %s both use port %s" (get $ports $port) $name $port) }}
 {{- end }}
 {{- $_ := set $ports $port $name }}
+{{- /*
+40 is maxIdentifierLength in catalog/internal/catalog/store_types.go. The catalog
+fails every run of a plugin with a longer name.
+*/}}
 {{- if gt (len $name) 40 }}
 {{- fail (printf "catalog.plugins.%s: plugin name exceeds 40 characters" $name) }}
 {{- end }}

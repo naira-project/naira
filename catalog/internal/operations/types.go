@@ -9,9 +9,10 @@ import (
 )
 
 var (
-	ErrNotFound          = errors.New("operation not found")
-	ErrAlreadyExists     = errors.New("operation already exists")
-	ErrInvalidTransition = errors.New("invalid operation state transition")
+	ErrNotFound              = errors.New("operation not found")
+	ErrAlreadyExists         = errors.New("operation already exists")
+	ErrInvalidTransition     = errors.New("invalid operation state transition")
+	ErrActiveOperationExists = errors.New("plugin already has an unfinished operation")
 )
 
 type State string
@@ -52,7 +53,8 @@ type Filter struct {
 }
 
 type Store interface {
-	// Create stores a new PENDING operation and returns it.
+	// Create stores a new PENDING operation and returns it. It fails with
+	// ErrActiveOperationExists if the plugin has a PENDING or RUNNING operation.
 	Create(ctx context.Context, name, plugin string) (Operation, error)
 	Get(ctx context.Context, name string) (Operation, error)
 	List(ctx context.Context, filter Filter) ([]Operation, error)
