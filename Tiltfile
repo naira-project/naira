@@ -4,6 +4,11 @@
 #
 #   tilt up -- --deps-repo=<path>
 #
+# Handbooks from their own repositories, built and installed next to the how-to
+# (docs/handbooks.md):
+#
+#   tilt up -- --handbook-repo=../example-handbook
+#
 # Developer tasks (lint, tests, proto) are in the Taskfile: they don't need Tilt.
 
 NAMESPACE = 'idp-system'  # test-dependencies reaches PostgreSQL at postgres.idp-system
@@ -15,8 +20,10 @@ DEPS_OCI = 'oci://ghcr.io/naira-project/charts/test-dependencies'
 DEPS_VERSION = '0.1.0'
 
 config.define_string('deps-repo', usage='Path to a naira-project/test-dependencies checkout')
+config.define_string_list('handbook-repo', usage='Path to a handbook repository, such as ../example-handbook, to build and install next to the how-to. Repeatable.')
 cfg = config.parse()
 DEPS_REPO = cfg.get('deps-repo', '')
+HANDBOOK_REPOS = cfg.get('handbook-repo', [])
 if DEPS_REPO:
     DEPS_CHART = os.path.abspath(DEPS_REPO) + '/charts/test-dependencies'
     if not os.path.exists(DEPS_CHART + '/Chart.yaml'):
@@ -47,11 +54,40 @@ if os.path.exists(CHART + '/Chart.lock'):
             local('helm dependency build ' + CHART)
             break
 
+NAIRA_VALUES = [CHART + '/values-dev.yaml']
+DEV_VALUES = read_yaml(CHART + '/values-dev.yaml')
+
+# Handbooks from --handbook-repo, after the ones in values-dev.yaml. Helm merges the
+# handbooks map, so a generated values file in the gitignored .local/ adds only these.
+# The id is the package name, as in the build.
+PLACEHOLDER_DIGEST = 'sha256:' + '0' * 64
+REPO_HANDBOOK_IMAGES = {}
+if HANDBOOK_REPOS:
+    repo_handbooks = {}
+    order = len(DEV_VALUES.get('handbooks') or {})
+    for path in HANDBOOK_REPOS:
+        path = os.path.abspath(path)
+        if not os.path.exists(path + '/Dockerfile') or not os.path.exists(path + '/package.json'):
+            fail('--handbook-repo %s: no Dockerfile and package.json there.' % path)
+        pkg = read_json(path + '/package.json')
+        image = 'local/naira-handbook-' + pkg['name']
+        REPO_HANDBOOK_IMAGES[image] = path
+        repo_handbooks[pkg['name']] = {
+            'contract': 'naira.handbook/v1alpha1',
+            'label': pkg.get('naira', {}).get('title', pkg['name']),
+            'order': order,
+            'image': image + '@' + PLACEHOLDER_DIGEST,
+        }
+        order += 1
+    local('mkdir -p .local && cat > .local/handbook-repos-values.yaml',
+          stdin=str(encode_yaml({'handbooks': repo_handbooks})), quiet=True, echo_off=True)
+    NAIRA_VALUES.append('.local/handbook-repos-values.yaml')
+
 yaml = helm(
     CHART,
     name='naira',
     namespace=NAMESPACE,
-    values=[CHART + '/values-dev.yaml'],
+    values=NAIRA_VALUES,
 )
 namespace_yaml = blob('apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' % NAMESPACE)
 k8s_yaml([namespace_yaml, yaml])
@@ -145,6 +181,14 @@ for svc, ports in DEPS_FORWARDS.items():
 # names: naira-catalog, naira-ui, naira-portal, naira-plugin-<name>. Build
 # only the images the rendered chart uses, so enabling a plugin in values is
 # enough. Tilt loads the images into kind itself.
+#
+# The chart takes a handbook image only by digest from an allowed registry, so
+# values-dev.yaml names the dev handbooks as local/naira-handbook-<id>@sha256:<placeholder>.
+# Tilt replaces those references with the images it builds from handbook/<id>, and
+# for --handbook-repo from that repository.
+HANDBOOK_IMAGES = dict({
+    'local/naira-handbook-howto': 'handbook/howto',
+}, **REPO_HANDBOOK_IMAGES)
 images = []
 for o in objs:
     if o['kind'] != 'Deployment':
@@ -152,7 +196,10 @@ for o in objs:
     # Plugins are native sidecars, i.e. initContainers.
     pod = o['spec']['template']['spec']
     for c in pod.get('initContainers', []) + pod['containers']:
-        repo = c['image'].split(':')[0]
+        repo = c['image'].split('@')[0].split(':')[0]
+        # Any other image pinned by digest is pulled, not built: the handbook gateway's Envoy.
+        if '@' in c['image'] and repo not in HANDBOOK_IMAGES:
+            continue
         if repo not in images:
             images.append(repo)
 
@@ -164,6 +211,8 @@ for repo in images:
         docker_build(repo, 'ui')
     elif repo == 'naira-portal':
         docker_build(repo, 'naira-openmfp-portal')
+    elif repo in HANDBOOK_IMAGES:
+        docker_build(repo, HANDBOOK_IMAGES[repo])
     elif repo.startswith('naira-plugin-'):
         dir = repo[len('naira-plugin-'):].replace('-', '_')
         docker_build(repo, '.', dockerfile='plugins/cmd/%s/Dockerfile' % dir,
@@ -189,3 +238,16 @@ k8s_resource(new_name='naira-config', objects=config_objects,
 k8s_resource('catalog', resource_deps=['naira-config'], port_forwards=['8090:8090'], labels=['naira'])
 k8s_resource('portal', resource_deps=['naira-config'], port_forwards=['3000:3000'], labels=['naira'])
 k8s_resource('ui', resource_deps=['naira-config'], port_forwards=['3001:80'], labels=['naira'])
+
+# The handbook gateway and the handbooks, when values-dev.yaml lists any. The gateway is
+# forwarded to handbookGateway.port, which is the port in the handbooks' addresses.
+HANDBOOK_PORT = (DEV_VALUES.get('handbookGateway') or {}).get('port') or \
+    read_yaml(CHART + '/values.yaml')['handbookGateway']['port']
+for o in objs:
+    if o['kind'] != 'Deployment':
+        continue
+    name = o['metadata']['name']
+    if name == 'handbook-gateway':
+        k8s_resource(name, resource_deps=['naira-config'], port_forwards=['%d:8080' % HANDBOOK_PORT], labels=['naira'])
+    elif o['metadata'].get('labels', {}).get('app.kubernetes.io/component') == 'handbook':
+        k8s_resource(name, resource_deps=['naira-config'], labels=['naira'])

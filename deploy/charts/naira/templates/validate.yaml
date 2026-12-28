@@ -101,3 +101,47 @@ CreateContainerConfigError; fail here with the fix instead.
 {{- fail "database.admin.secret: set existingSecret or create" }}
 {{- end }}
 {{- end }}
+{{- /*
+Handbooks. values.schema.json checks the shape of each entry and of handbookGateway;
+these checks span several values. Any failure stops the whole render, so the previous
+release keeps running.
+*/}}
+{{- $primaries := list }}
+{{- range $id, $w := .Values.handbooks }}
+{{- if eq (printf "handbook-%s" $id) (include "naira.handbookGatewayName" $) }}
+{{- fail (printf "handbooks.%s: id is reserved, it would name the same objects as the handbook gateway" $id) }}
+{{- end }}
+{{- if include "naira.handbookEnabled" $w }}
+{{- $image := toString $w.image }}
+{{- $registries := default (list) $.Values.handbookGateway.allowedRegistries }}
+{{- if not $registries }}
+{{- fail (printf "handbooks.%s: handbookGateway.allowedRegistries is empty, so no handbook image is allowed" $id) }}
+{{- end }}
+{{- $allowed := false }}
+{{- range $registries }}
+{{- if hasPrefix (printf "%s/" (trimSuffix "/" (toString .))) $image }}
+{{- $allowed = true }}
+{{- end }}
+{{- end }}
+{{- if not $allowed }}
+{{- fail (printf "handbooks.%s: image %q is not from an allowed registry (handbookGateway.allowedRegistries: %s)" $id $image (join ", " $registries)) }}
+{{- end }}
+{{- if eq (toString $w.primary) "true" }}
+{{- $primaries = append $primaries $id }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if gt (len $primaries) 1 }}
+{{- fail (printf "handbooks: more than one primary handbook (%s); set primary on one handbook only" (join ", " $primaries)) }}
+{{- end }}
+{{- if include "naira.hasHandbooks" . }}
+{{- if not (include "naira.keycloakEndpoint" .) }}
+{{- fail (printf "keycloak.baseUrl: must be an http or https URL with a host, got %q" (toString (default "" .Values.keycloak.baseUrl))) }}
+{{- end }}
+{{- if not .Values.keycloak.issuer }}
+{{- fail "keycloak.issuer is required" }}
+{{- end }}
+{{- if not .Values.keycloak.realm }}
+{{- fail "keycloak.realm is required" }}
+{{- end }}
+{{- end }}
