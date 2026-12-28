@@ -31,6 +31,12 @@ type Reader interface {
 	ListKinds(ctx context.Context) ([]string, error)
 }
 
+// SnapshotResult reports the number of graph objects written by a snapshot.
+type SnapshotResult struct {
+	NodesUpserted     int
+	RelationsUpserted int
+}
+
 type PluginClaim struct {
 	SnapshotID uuid.UUID
 	Properties map[string]string

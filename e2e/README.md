@@ -1,9 +1,10 @@
 # E2E environments
 
 `e2e/components/` holds every piece any E2E scenario might deploy: `catalog`
-(always deployed, with a configurable set of plugin sidecars), `keycloak`
+(always deployed, with a configurable set of plugin sidecars), `postgres`
+(always deployed, catalog's database, also hosts LiteLLM's), `keycloak`
 (always deployed, for auth), and opt-in standalone components — `litellm`,
-`mlflow`, `llamacpp`, `openmetadata`, `postgres`, `ui`, `portal`, `chatbot1`.
+`mlflow`, `llamacpp`, `openmetadata`, `ui`, `portal`, `chatbot1`.
 
 Each scenario is a directory directly under `e2e/` (e.g.
 [`litellm_chatbot_to_catalog_api/`](litellm_chatbot_to_catalog_api/README.md))

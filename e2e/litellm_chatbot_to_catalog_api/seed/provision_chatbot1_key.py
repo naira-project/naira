@@ -6,8 +6,7 @@ key (see components/litellm.yaml's LITELLM_MASTER_KEY), which is valid for
 every model on the instance — depl_uses_litellm would then discover
 chatbot1 -> openai AND chatbot1 -> mistral, not the single edge the
 litellm_chatbot_to_catalog_api scenario asserts on. A model-scoped virtual
-key needs LiteLLM's key-management API, which needs a database — that's why
-this scenario deploys postgres.
+key needs LiteLLM's key-management API, which needs a database (postgres).
 
 Uses the seed Job's own in-cluster ServiceAccount (RBAC: get/patch on
 Secrets in this namespace, see seed-job.yaml) to patch the Secret directly —

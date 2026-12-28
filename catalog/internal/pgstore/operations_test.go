@@ -2,6 +2,7 @@ package pgstore_test
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,6 +60,52 @@ func TestOperations_CreateDuplicate(t *testing.T) {
 	assert.Equal(t, created, got)
 }
 
+func TestOperations_CreateRejectsSecondActive(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+
+	_, err := e.operations.Create(t.Context(), "op-1", "litellm")
+	require.NoError(t, err)
+
+	_, err = e.operations.Create(t.Context(), "op-2", "litellm")
+	require.ErrorIs(t, err, operations.ErrActiveOperationExists, "while PENDING")
+
+	require.NoError(t, e.operations.MarkRunning(t.Context(), "op-1"))
+	_, err = e.operations.Create(t.Context(), "op-2", "litellm")
+	require.ErrorIs(t, err, operations.ErrActiveOperationExists, "while RUNNING")
+
+	_, err = e.operations.Create(t.Context(), "other-1", "other")
+	require.NoError(t, err, "other plugins are not blocked")
+
+	require.NoError(t, e.operations.MarkFailed(t.Context(), "op-1", nil))
+	_, err = e.operations.Create(t.Context(), "op-2", "litellm")
+	require.NoError(t, err, "allowed once the previous one finished")
+}
+
+func TestOperations_CreateConcurrentlyAllowsOneActive(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+
+	errs := make([]error, 8)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Go(func() {
+			_, errs[i] = e.operations.Create(t.Context(), fmt.Sprintf("op-%d", i), "litellm")
+		})
+	}
+	wg.Wait()
+
+	succeeded := 0
+	for _, err := range errs {
+		if err == nil {
+			succeeded++
+			continue
+		}
+		assert.ErrorIs(t, err, operations.ErrActiveOperationExists)
+	}
+	assert.Equal(t, 1, succeeded)
+}
+
 func TestOperations_GetNotFound(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -75,8 +122,11 @@ func TestOperations_CreateDeletesOldestPerPlugin(t *testing.T) {
 	// maxOperationsPerPlugin is 5: after 7 creates only the newest 5 remain.
 	// Operations are created one after another, so names sort like creation order.
 	for i := range 7 {
-		_, err := e.operations.Create(t.Context(), fmt.Sprintf("a-%d", i), "a")
+		name := fmt.Sprintf("a-%d", i)
+		_, err := e.operations.Create(t.Context(), name, "a")
 		require.NoError(t, err)
+		// Finish it, so that the next Create is allowed.
+		require.NoError(t, e.operations.MarkFailed(t.Context(), name, nil))
 	}
 	_, err := e.operations.Create(t.Context(), "b-0", "b")
 	require.NoError(t, err)
@@ -98,7 +148,7 @@ func TestOperations_ListUsesNameAsTieBreakerWhenCreatedAtIsEqual(t *testing.T) {
 	for _, name := range []string{"op-a", "op-c", "op-b"} {
 		_, err := e.pool.Exec(t.Context(), `
 			INSERT INTO operations (name, plugin, state, created_at)
-			VALUES ($1, 'plugin', 'PENDING', $2)
+			VALUES ($1, 'plugin', 'FAILED', $2)
 		`, name, t0)
 		require.NoError(t, err)
 	}
@@ -115,9 +165,9 @@ func TestOperations_List(t *testing.T) {
 	// Created in this order, so the newest is b-1.
 	_, err := e.operations.Create(t.Context(), "a-1", "a")
 	require.NoError(t, err)
+	require.NoError(t, e.operations.MarkFailed(t.Context(), "a-1", nil))
 	_, err = e.operations.Create(t.Context(), "a-2", "a")
 	require.NoError(t, err)
-	require.NoError(t, e.operations.MarkFailed(t.Context(), "a-2", nil))
 	_, err = e.operations.Create(t.Context(), "b-1", "b")
 	require.NoError(t, err)
 
@@ -139,7 +189,7 @@ func TestOperations_List(t *testing.T) {
 		{
 			name:   "by state",
 			filter: operations.Filter{State: operations.StatePending},
-			want:   []string{"b-1", "a-1"},
+			want:   []string{"b-1", "a-2"},
 		},
 		{
 			name: "by plugin and state",
@@ -147,7 +197,7 @@ func TestOperations_List(t *testing.T) {
 				Plugin: "a",
 				State:  operations.StatePending,
 			},
-			want: []string{"a-1"},
+			want: []string{"a-2"},
 		},
 		{
 			name:   "no match",

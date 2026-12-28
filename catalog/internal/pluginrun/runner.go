@@ -20,16 +20,6 @@ import (
 	"github.com/naira-project/naira/plugins/pkg/pluginapi"
 )
 
-// RunnerOperationStore is the operation storage contract required by Runner.
-//
-// MarkSucceeded is needed by the in-memory implementation. Persistent stores
-// should complete the operation together with the graph update instead.
-// FIXME: Remove RunnerOperationStore once the Memory store is removed.
-type RunnerOperationStore interface {
-	operations.Store
-	MarkSucceeded(ctx context.Context, name string, nodesUpserted, relationsUpserted int) error
-}
-
 type PluginRunner interface {
 	RunPluginAsync(ctx context.Context, plugin string) (operations.Operation, error)
 	RunAllPluginsAsync(ctx context.Context) []operations.Operation
@@ -39,30 +29,47 @@ type PluginRunner interface {
 
 type Plugin = pluginapi.Plugin
 
-const operationUpdateTimeout = 5 * time.Second
+// SnapshotCommitFunc atomically writes a plugin snapshot into the graph and
+// moves the operation tracking the run from RUNNING to SUCCEEDED.
+//
+// operationName is the name of the operation (as returned in
+// [operations.Operation].Name) that was created for this plugin run.
+type SnapshotCommitFunc func(
+	ctx context.Context,
+	operationName, pluginName string,
+	snapshotID uuid.UUID,
+	nodes []catalog.NodeClaim,
+	relations []catalog.RelationClaim,
+) (catalog.SnapshotResult, error)
+
+const (
+	operationUpdateTimeout = 5 * time.Second
+	// snapshotCommitTimeout is separate from the plugin timeout. It leaves room
+	// for waiting on the global snapshot advisory lock held by other commits.
+	snapshotCommitTimeout = time.Minute
+)
 
 var (
-	ErrInvalidPluginName    = errors.New("invalid plugin name")
-	ErrPluginNotFound       = errors.New("plugin not found")
-	ErrPluginAlreadyRunning = errors.New("plugin already has a running operation")
+	ErrInvalidPluginName = errors.New("invalid plugin name")
+	ErrPluginNotFound    = errors.New("plugin not found")
 )
 
 type Runner struct {
-	store         catalog.Store
-	operations    RunnerOperationStore
-	plugins       map[string]Plugin
-	logger        *log.Logger
-	wg            sync.WaitGroup
-	appCtx        context.Context
-	pluginTimeout time.Duration
+	commitSnapshot SnapshotCommitFunc
+	operations     operations.Store
+	plugins        map[string]Plugin
+	logger         *log.Logger
+	wg             sync.WaitGroup
+	appCtx         context.Context
+	pluginTimeout  time.Duration
 }
 
 func NewRunner(
 	// appCtx is used as the parent context for asynchronous plugin runs; it
 	// should be cancelled on application shutdown.
 	appCtx context.Context,
-	store catalog.Store,
-	operationStore RunnerOperationStore,
+	commitSnapshot SnapshotCommitFunc,
+	operationStore operations.Store,
 	plugins map[string]Plugin,
 	pluginTimeout time.Duration,
 	logger *log.Logger,
@@ -76,22 +83,20 @@ func NewRunner(
 	}
 
 	return &Runner{
-		appCtx:        appCtx,
-		store:         store,
-		operations:    operationStore,
-		plugins:       registeredPlugins,
-		pluginTimeout: pluginTimeout,
-		logger:        logger,
+		appCtx:         appCtx,
+		commitSnapshot: commitSnapshot,
+		operations:     operationStore,
+		plugins:        registeredPlugins,
+		pluginTimeout:  pluginTimeout,
+		logger:         logger,
 	}
 }
 
 // RunPluginAsync starts an asynchronous plugin run and returns the operation
 // that tracks its progress.
 //
-// NOTE: The check for active operations (hasActiveOperation) and operation creation
-// are not atomic. This creates a possible race where two concurrent requests for
-// the same plugin could both pass the check before either creates the operation.
-// The ErrPluginAlreadyRunning error is therefore "best effort" rather than a strict guarantee.
+// It fails with [ErrPluginAlreadyRunning] if the plugin has an unfinished
+// operation.
 func (r *Runner) RunPluginAsync(ctx context.Context, pluginName string) (operations.Operation, error) {
 	pluginName = normalizePluginName(pluginName)
 	if pluginName == "" {
@@ -100,10 +105,6 @@ func (r *Runner) RunPluginAsync(ctx context.Context, pluginName string) (operati
 
 	if _, ok := r.plugins[pluginName]; !ok {
 		return operations.Operation{}, fmt.Errorf("looking up plugin %q: %w", pluginName, ErrPluginNotFound)
-	}
-
-	if r.hasActiveOperation(ctx, pluginName) {
-		return operations.Operation{}, fmt.Errorf("plugin %q: %w", pluginName, ErrPluginAlreadyRunning)
 	}
 
 	op, err := r.operations.Create(ctx, "plugin-run-"+uuid.NewString(), pluginName)
@@ -178,7 +179,7 @@ func (r *Runner) Wait() {
 
 // executePluginRun runs a single plugin and updates the operation outcome.
 func (r *Runner) executePluginRun(operationName, pluginName string) {
-	updateCtx, cancel := context.WithTimeout(r.appCtx, operationUpdateTimeout)
+	updateCtx, cancel := r.updateContext()
 	defer cancel()
 	if err := r.operations.MarkRunning(updateCtx, operationName); err != nil {
 		r.logf("marking operation %q as running: %v", operationName, err)
@@ -191,29 +192,26 @@ func (r *Runner) executePluginRun(operationName, pluginName string) {
 		return
 	}
 
-	runCtx, cancel := context.WithTimeout(r.appCtx, r.pluginTimeout)
-	defer cancel()
+	collectCtx, cancelCollect := context.WithTimeout(r.appCtx, r.pluginTimeout)
+	defer cancelCollect()
 
-	response, err := plugin.Collect(runCtx)
+	response, err := plugin.Collect(collectCtx)
 	if err != nil {
 		r.failOperation(operationName, pluginName, fmt.Errorf("collecting response from plugin %q: %w", pluginName, err))
 		return
 	}
 
+	commitCtx, cancelCommit := context.WithTimeout(r.appCtx, snapshotCommitTimeout)
+	defer cancelCommit()
+
 	snapshotID := uuid.New()
-	upsertedNodes, upsertedRelations, err := r.store.ApplyPluginSnapshot(runCtx, pluginName, snapshotID, response.Nodes, response.Relations)
+	result, err := r.commitSnapshot(commitCtx, operationName, pluginName, snapshotID, response.Nodes, response.Relations)
 	if err != nil {
 		r.failOperation(operationName, pluginName, fmt.Errorf("upserting graph from plugin %q: %w", pluginName, err))
 		return
 	}
 
-	r.logf("plugin %q upserted %d nodes and %d relations", pluginName, upsertedNodes, upsertedRelations)
-
-	updateCtx, cancel = context.WithTimeout(r.appCtx, operationUpdateTimeout)
-	defer cancel()
-	if err := r.operations.MarkSucceeded(updateCtx, operationName, upsertedNodes, upsertedRelations); err != nil {
-		r.logf("marking operation %q as succeeded: %v", operationName, err)
-	}
+	r.logf("plugin %q upserted %d nodes and %d relations", pluginName, result.NodesUpserted, result.RelationsUpserted)
 }
 
 func (r *Runner) failOperation(operationName, pluginName string, err error) {
@@ -221,26 +219,16 @@ func (r *Runner) failOperation(operationName, pluginName string, err error) {
 
 	r.logf("plugin %q run failed: %v", pluginName, err)
 
-	updateCtx, updateCancel := context.WithTimeout(r.appCtx, operationUpdateTimeout)
+	updateCtx, updateCancel := r.updateContext()
 	defer updateCancel()
 	if updateErr := r.operations.MarkFailed(updateCtx, operationName, statusErr); updateErr != nil {
 		r.logf("marking operation %q as failed: %v", operationName, updateErr)
 	}
 }
 
-func (r *Runner) hasActiveOperation(ctx context.Context, pluginName string) bool {
-	ops, err := r.operations.List(ctx, operations.Filter{Plugin: pluginName})
-	if err != nil {
-		r.logf("listing operations for plugin %q: %v", pluginName, err)
-		return false
-	}
-
-	for _, op := range ops {
-		if op.State == operations.StatePending || op.State == operations.StateRunning {
-			return true
-		}
-	}
-	return false
+// updateContext returns a context for operation state updates.
+func (r *Runner) updateContext() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.appCtx, operationUpdateTimeout)
 }
 
 func normalizePluginName(pluginName string) string {

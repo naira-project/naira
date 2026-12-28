@@ -72,6 +72,11 @@ func TestLoadPluginConfig(t *testing.T) {
 	}
 }
 
+func TestLoadConfigRequiresPostgresURL(t *testing.T) {
+	_, err := loadConfig()
+	require.ErrorContains(t, err, "POSTGRES_URL is required but not set")
+}
+
 func TestPluginConfigsByName_Validate(t *testing.T) {
 	tests := []struct {
 		name    string

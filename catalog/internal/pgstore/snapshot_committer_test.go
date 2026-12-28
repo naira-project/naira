@@ -12,7 +12,6 @@ import (
 
 	"github.com/naira-project/naira/catalog/internal/catalog"
 	"github.com/naira-project/naira/catalog/internal/operations"
-	"github.com/naira-project/naira/catalog/internal/pgstore"
 )
 
 // The scenarios below are stories: plugins send snapshots one after another
@@ -38,7 +37,7 @@ func TestSnapshotCommitter_NodeSurvivesWhileAnyPluginClaimsIt(t *testing.T) {
 		},
 	)
 	require.NoError(t, err)
-	assert.Equal(t, pgstore.SnapshotResult{
+	assert.Equal(t, catalog.SnapshotResult{
 		NodesUpserted:     2,
 		RelationsUpserted: 1,
 	}, result)
@@ -202,7 +201,7 @@ func TestSnapshotCommitter_CompleteMarksOperationSucceeded(t *testing.T) {
 		[]catalog.RelationClaim{relationClaim("calls", a, b, nil)},
 	)
 	require.NoError(t, err)
-	assert.Equal(t, pgstore.SnapshotResult{
+	assert.Equal(t, catalog.SnapshotResult{
 		NodesUpserted:     2,
 		RelationsUpserted: 1,
 	}, result)

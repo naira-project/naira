@@ -81,7 +81,7 @@ func TestRunPluginEndpoint(t *testing.T) {
 		},
 		{
 			name:       "plugin already running is a conflict",
-			runnerErr:  pluginrun.ErrPluginAlreadyRunning,
+			runnerErr:  operations.ErrActiveOperationExists,
 			wantStatus: http.StatusConflict,
 		},
 		{
