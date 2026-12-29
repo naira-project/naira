@@ -273,7 +273,7 @@ catalog:
         # Optionally, UUIDs of other clusters, together with names/URLs for
         # matching the values in 'Application.spec.destination.name' or
         # 'Application.spec.destination.server'.
-        #ARGOCD_EXTRA_CLUSTERS: "uuid1=prod,uuid1=https://prod.example.com:6443,uuid2=staging"
+        # ARGOCD_EXTRA_CLUSTERS: "uuid1=prod,uuid1=https://prod.example.com:6443,uuid2=staging"
 
 ui:
   enabled: true
