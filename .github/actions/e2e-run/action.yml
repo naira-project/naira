@@ -1,0 +1,98 @@
+# SPDX-FileCopyrightText: 2026 Naira Project Contributors
+# SPDX-License-Identifier: Apache-2.0
+name: Run E2E scenario
+description: >-
+  Deploys one E2E scenario and runs its assertions. With `context` empty, it
+  creates a kind cluster on the runner and loads images into it. With
+  `context` set, it deploys into that kube context and pushes images to
+  E2E_IMAGE. Expects the repo checked out.
+
+inputs:
+  scenario:
+    description: Directory under e2e/ holding the scenario.
+    required: true
+  env-id:
+    description: Namespace for the environment. Must be DNS-1123.
+    required: true
+  tag:
+    description: Image tag for every component image.
+    required: true
+  context:
+    description: Kube context to deploy into. Empty means a new kind cluster.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version: "1.26"
+
+    # CLI versions come from mise.toml, the same source of truth as local dev.
+    - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+      with:
+        install_args: ${{ inputs.context == '' && 'kind kubectl helm' || 'kubectl helm' }}
+
+    - name: Create kind cluster
+      if: ${{ inputs.context == '' }}
+      shell: bash
+      run: kind create cluster --config e2e/base/kind-config.yaml --wait 2m
+
+    - name: Create E2E environment
+      shell: bash
+      env:
+        SCENARIO: ${{ inputs.scenario }}
+        ENV_ID: ${{ inputs.env-id }}
+        TAG: ${{ inputs.tag }}
+        CONTEXT: ${{ inputs.context }}
+      run: |
+        set -euo pipefail
+        args=(--scenario "${SCENARIO}" --env-id "${ENV_ID}" --tag "${TAG}")
+        if [ -n "${CONTEXT}" ]; then
+          args+=(--context "${CONTEXT}" --registry)
+        fi
+        ./e2e/scripts/create-environment.sh "${args[@]}"
+
+    - name: Port-forward catalog
+      shell: bash
+      env:
+        ENV_ID: ${{ inputs.env-id }}
+      run: ./e2e/scripts/port-forward.sh "${ENV_ID}" catalog 8090 http://localhost:8090/healthz
+
+    # The catalog API requires a Bearer token. The tests fetch their own via
+    # KEYCLOAK_URL.
+    - name: Port-forward keycloak
+      shell: bash
+      env:
+        ENV_ID: ${{ inputs.env-id }}
+      # The Service exposes only the http port, not the management port with
+      # /health/ready, so this checks a realm endpoint instead.
+      run: >-
+        ./e2e/scripts/port-forward.sh "${ENV_ID}" keycloak 8080
+        http://localhost:8080/realms/naira/.well-known/openid-configuration
+
+    # -timeout bounds a single hung HTTP call (e.g. a stuck port-forward);
+    # go test's own default is 10m.
+    - name: Run E2E tests
+      shell: bash
+      env:
+        SCENARIO: ${{ inputs.scenario }}
+        CATALOG_URL: http://localhost:8090
+        KEYCLOAK_URL: http://localhost:8080
+      run: go test -tags e2e -v -timeout=5m "./e2e/${SCENARIO}/assert/..."
+
+    - name: Collect diagnostics
+      if: ${{ always() }}
+      shell: bash
+      env:
+        ENV_ID: ${{ inputs.env-id }}
+      run: |
+        if ! kubectl get namespace "${ENV_ID}" >/dev/null 2>&1; then
+          echo "Namespace ${ENV_ID} not reachable, nothing to collect."
+          exit 0
+        fi
+        kubectl get pods,services -n "${ENV_ID}" -o wide || true
+        kubectl logs -n "${ENV_ID}" -l app --all-containers --tail=200 --prefix=true --max-log-requests=20 || true
+        kubectl get events -n "${ENV_ID}" --sort-by=.lastTimestamp || true
+        kubectl describe pods -n "${ENV_ID}" || true
