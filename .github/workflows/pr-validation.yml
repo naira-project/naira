@@ -182,7 +182,6 @@ jobs:
   # that repo's open PR branch.
   helm-chart-install:
     name: Check · Helm Chart Install
-    needs: helm-chart
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -198,6 +197,9 @@ jobs:
           ref: 1d967a172bfdb3c083ef74caae1a8fc141bbfa72
           path: test-dependencies
           persist-credentials: false
+      - name: Start image builds
+        # In the background, so they overlap with creating the kind cluster.
+        run: deploy/charts/naira/tests/build-images.sh start
       - name: Set up Helm
         uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
         with:
@@ -208,25 +210,7 @@ jobs:
           cluster_name: naira-ci
           node_image: kindest/node:v1.36.1 # the version kubeconform validates against
       - name: Build images
-        # Same names and tag the chart's values-dev.yaml expects (the chart's
-        # appVersion); loaded into the node, never pushed. One image per
-        # plugins/cmd/<name>/, so a new plugin needs no edit here.
-        run: |
-          TAG=$(yq '.appVersion' deploy/charts/naira/Chart.yaml)
-          images=("naira-catalog:${TAG}" "naira-ui:${TAG}" "naira-portal:${TAG}")
-          docker build -q -t "naira-catalog:${TAG}" -f catalog/Dockerfile .
-          docker build -q -t "naira-ui:${TAG}" ui
-          docker build -q -t "naira-portal:${TAG}" naira-openmfp-portal
-          for dir in plugins/cmd/*/; do
-            name=$(basename "$dir")
-            image="naira-plugin-${name//_/-}:${TAG}"
-            docker build -q -t "$image" -f "${dir}Dockerfile" .
-            images+=("$image")
-          done
-          # mcp-mock's ghcr package is private; build it from the pinned checkout.
-          docker build -q -t mcp-mock:ci test-dependencies/images/mcp-mock
-          images+=("mcp-mock:ci")
-          kind load docker-image --name naira-ci "${images[@]}"
+        run: deploy/charts/naira/tests/build-images.sh load
       - name: Install naira
         # First: LiteLLM's database is on this chart's PostgreSQL. Waited for below.
         run: |
