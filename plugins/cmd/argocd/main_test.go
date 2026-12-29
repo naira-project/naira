@@ -622,10 +622,12 @@ func TestCollect_MergesRelationsAcrossApplications(t *testing.T) {
 		app("app3", "path/z"),
 	}
 
-	got := New(config{DefaultCluster: defaultCluster{
-		UUID: "cluster",
-		Name: "in-cluster",
-	}}).collect(apps)
+	got := New(config{
+		DefaultCluster: defaultCluster{
+			UUID: "cluster",
+			Name: "in-cluster",
+		},
+	}).collect(apps)
 
 	// We're only interested in the "deployed_from" relations.
 	var testedRelations []pluginapi.RelationClaim

@@ -28,8 +28,8 @@
 // with errors, e.g. an invalid spec or a failing Source Hydrator, so ArgoCD
 // only reports error conditions for them, and never syncs them. Each WANT_FAIL
 // line names one Application, and (after "=") a mandatory substring of an
-// error message which ArgoCD is expected to report for it in one of its
-// conditions.
+// error message which is expected to be found in one of the Application's
+// 'conditions' fields in k8s.
 //
 // The header may also have any number of directives replacing container images
 // used by the manifests, e.g. because an image has no build for the CPU
@@ -271,7 +271,11 @@ lines:
 			if !ok || name == "" || msg == "" {
 				return input{}, fmt.Errorf(`parsing #WANT_FAIL: expected "app=error message", got: %q`, spec)
 			}
-			result.wantApps = append(result.wantApps, wantApp{name: name, expect: expectInvalid, errSubstr: msg})
+			result.wantApps = append(result.wantApps, wantApp{
+				name:      name,
+				expect:    expectInvalid,
+				errSubstr: msg,
+			})
 			continue
 		}
 		if spec, ok := strings.CutPrefix(line, "#REPLACE:"); ok {
@@ -279,7 +283,10 @@ lines:
 			if !ok || image == "" || with == "" {
 				return input{}, fmt.Errorf(`parsing #REPLACE: expected "image=replacement", got: %q`, spec)
 			}
-			result.imageReplacements = append(result.imageReplacements, imageReplacement{image: image, with: with})
+			result.imageReplacements = append(result.imageReplacements, imageReplacement{
+				image: image,
+				with:  with,
+			})
 			continue
 		}
 		for _, h := range headers {
@@ -439,11 +446,12 @@ type apiClient struct {
 	token   string
 }
 
-// configureInstallation adds a read-only account with an API key capability
-// to the ConfigMaps of the ArgoCD installation objs, shortens the period of
-// refreshing Applications, and returns objs. They are modified in place,
-// because applying separate ConfigMaps of the same names would drop the labels
-// ArgoCD needs to find them.
+// configureInstallation returns ArgoCD installation objs with tweaked
+// ConfigMaps:
+//   - adds a read-only account with an API key capability,
+//   - shortens the period of refreshing Applications.
+//
+// The objs are modified in place.
 func configureInstallation(objs []*unstructured.Unstructured, account string) []*unstructured.Unstructured {
 	for _, obj := range objs {
 		if obj.GetKind() != "ConfigMap" {
@@ -637,23 +645,25 @@ func waitForApplications(ctx context.Context, api *apiClient, wantApps []wantApp
 }
 
 // isReady returns true if ArgoCD reached the state of app described by want.
-// An invalid Application is considered ready once one of its conditions has the
-// wanted error message.
-// A running one, once its sync operation is in the Running phase.
-// Any other one, once it is Synced and Healthy.
+// A running Application is considered ready once its sync operation is in the
+// Running phase.
+// An invalid Application is considered ready once one of its
+// 'status.conditions' contains an error message matching want.errSubstr.
+// Otherwise, an Application is considered ready once it is Synced and Healthy.
 func isReady(app unstructured.Unstructured, want wantApp) bool {
 	switch want.expect {
+	case expectRunning:
+		return nestedStrOrEmpty(app.Object, "status", "operationState", "phase") == "Running"
 	case expectInvalid:
 		conditions, _, _ := unstructured.NestedSlice(app.Object, "status", "conditions")
 		return slices.ContainsFunc(conditions, func(c any) bool {
 			condition, _ := c.(map[string]any)
 			return strings.Contains(nestedStrOrEmpty(condition, "message"), want.errSubstr)
 		})
-	case expectRunning:
-		return nestedStrOrEmpty(app.Object, "status", "operationState", "phase") == "Running"
+	default:
+		return nestedStrOrEmpty(app.Object, "status", "sync", "status") == "Synced" &&
+			nestedStrOrEmpty(app.Object, "status", "health", "status") == "Healthy"
 	}
-	return nestedStrOrEmpty(app.Object, "status", "sync", "status") == "Synced" &&
-		nestedStrOrEmpty(app.Object, "status", "health", "status") == "Healthy"
 }
 
 // writeJSONFiles writes apps as "*.json" files, replacing any such files
