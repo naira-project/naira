@@ -1,55 +1,69 @@
 // Plugin argocd collects ArgoCD Application objects and all the Kubernetes
-// resources they manage, as reported in each Application's status.
+// resources they manage, as reported in each Application's 'status'. The
+// information is retrieved from the REST API of argocd-server
+// ("/api/v1/applications").
 //
-// The data is read from the REST API of argocd-server ("/api/v1/applications"),
-// not from the Kubernetes API.
+// "Application.argocd" Nodes are emitted with a path:
+// "<cluster-UUID>/<namespace>/<name>". Based on a match against the ArgoCD
+// Application's 'spec.destination' subfields, the "<cluster-UUID>" is set to
+// either $ARGOCD_DEFAULT_CLUSTER, or to an appropriate UUID from
+// $ARGOCD_EXTRA_CLUSTERS (see: "Environment Variables" section below).
 //
-// Managed Deployments and Services are emitted as deployment and service Nodes.
-// Child Applications (app-of-apps) are emitted as Application Nodes. Any other
-// managed resource is emitted as a k8s_resource Node, with a path of
-// "<cluster>/<group>/<Kind>/<namespace>/<name>" ("core" is used as the group of
-// the core API, and the namespace segment is omitted for cluster-scoped resources).
+// Deployments and Services managed by an ArgoCD Application are emitted as
+// "deployment" and "service" Nodes. Child Applications (app-of-apps ArgoCD
+// pattern) are emitted as "Application.argocd" Nodes. Any other managed
+// resources are emitted as "k8s_resource" Nodes, with a path:
+// "<cluster>/<group>/<Kind>/<namespace>/<name>" (for core API resources, the
+// "<group>" is emitted as "core"; for cluster-scoped resources, the
+// "<namespace>" segment is skipped).
 //
 // For Applications using the Source Hydrator ("spec.sourceHydrator"), both the
-// dry source and the sync source are treated as sources of the Application. Their
-// paths are listed together, as for multiple sources.
-//
-// Application Nodes have a path of "<PATH_PREFIX>/<namespace>/<name>".
-// All other Nodes use CLUSTER_ID as the "<cluster>" path segment.
+// "drySource" and the "syncSource" are treated as sources of the Application.
 //
 // # Environment Variables
 //
-//   - ARGOCD_BASE_URL - MANDATORY - base URL of argocd-server. It must either serve a proper
-//     HTTPS certificate (see https://argo-cd.readthedocs.io/en/stable/operator-manual/tls/), or be
-//     reachable over plain HTTP without a redirect to HTTPS (see
-//     https://argo-cd.readthedocs.io/en/stable/operator-manual/ingress/#option-2-ssl-termination-at-ingress-controller
-//     for the "server.insecure" setting).
+// Cluster UUIDs in ARGOCD_DEFAULT_CLUSTER and ARGOCD_EXTRA_CLUSTERS env
+// variables should be set to the UUIDs of the "kube-system" namespaces of the
+// clusters. To retrieve such a UUID, run the following command in a cluster:
 //
-//   - ARGOCD_TOKEN (optional) - API token, sent as a Bearer token. Needs only
-//     read access ("applications, get"), e.g. a token of a local account
-//     with such a role, see "argocd account generate-token".
+//	kubectl get ns kube-system -o jsonpath='{.metadata.uid}'
 //
-//   - ARGOCD_HTTP_TIMEOUT (optional, default 10s) - timeout of the HTTP requests.
+// Variables:
 //
-//   - PATH_PREFIX (optional, default "argocd") - prefix of the paths of the
-//     Application Nodes. Set it to a different value for each ArgoCD instance.
+//   - ARGOCD_BASE_URL - MANDATORY - base URL of ArgoCD API server.
 //
-//   - CLUSTER_ID - MANDATORY - ID of the Kubernetes cluster that the Applications deploy to,
-//     which is the UID of its "kube-system" namespace, as used by other plugins.
-//     ArgoCD API doesn't expose it, so it must be provided by the user.
+//   - ARGOCD_DEFAULT_CLUSTER - MANDATORY - UUID of the cluster ArgoCD is
+//     running in, formatted as: "UUID=name", or just: "UUID" (then the name
+//     defaults to: "in-cluster"). ArgoCD 'Application' resources with
+//     'spec.destination.name' equal to the "name", or with
+//     'spec.destination.server' equal to: "https://kubernetes.default.svc",
+//     will be emitted as Nodes with this UUID in their Path.
+//
+//   - ARGOCD_EXTRA_CLUSTERS (optional) - a list of cluster UUIDs and names (or
+//     URLs) to be matched against 'Application.spec.destination.name' or
+//     'Application.spec.destination.server'. To retrieve the names, see:
+//     `argocd cluster list`; to retrieve the UUIDs, see: `kubectl get ns
+//     kube-system -o jsonpath='{.metadata.uid}'`. Example:
+//     "uuid1=prod,uuid1=https://prod.example.com:6443,uuid2=staging".
+//
+//   - ARGOCD_TOKEN (optional) - ArgoCD API token with read access. A token of a
+//     a local ArgoCD account with an "applications, get" RBAC permission is
+//     usually good enough. See: `argocd account generate-token`.
+//
+//   - ARGOCD_HTTP_TIMEOUT (optional, default 10s) - timeout for ArgoCD API
+//     requests.
 //
 // # Known Limitations
 //
-// Only Applications deploying to the cluster ArgoCD runs in are supported;
-// Applications targeting other clusters are skipped.
+// Applications deploying to clusters not listed in ARGOCD_DEFAULT_CLUSTER and
+// ARGOCD_EXTRA_CLUSTERS are skipped.
 //
-// Currently, we only recognize Application sources ("repoURL") that match
-// GitHub repository URLs. Unfortunately, ArgoCD uses ad-hoc heuristics to
-// detect the source type based on the URL, and they're not trivial to reproduce.
+// Currently, "git_repository" Nodes representing Application sources are only
+// emitted for URLs recognized as GitHub repository URLs.
 //
 // TODO:
 //   - add support for ApplicationSets and AppProjects.
-//   - git repository Nodes could support other Git hosts than GitHub.
+//   - "git_repository" Nodes could support Git hosts other than GitHub.
 //   - allow configuring custom regexps to recognize Git sources ("repoURL")
 //     other than GitHub, and Helm chart sources, to emit Nodes for them.
 //   - recognize oci:// "repoURL" sources and emit Nodes for them.
@@ -61,6 +75,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -74,6 +89,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/naira-project/naira/plugins/internal/repositoryidentity"
+	"github.com/naira-project/naira/plugins/internal/util"
 	"github.com/naira-project/naira/plugins/pkg/httpjson"
 	"github.com/naira-project/naira/plugins/pkg/pluginapi"
 	"github.com/naira-project/naira/plugins/pkg/pluginmain"
@@ -83,8 +99,90 @@ type config struct {
 	BaseURL     string        `env:"ARGOCD_BASE_URL,required"`
 	Token       string        `env:"ARGOCD_TOKEN"`
 	HTTPTimeout time.Duration `env:"ARGOCD_HTTP_TIMEOUT" default:"10s"`
-	PathPrefix  string        `env:"PATH_PREFIX" default:"argocd"`
-	ClusterID   string        `env:"CLUSTER_ID,required"`
+
+	DefaultCluster defaultCluster `env:"ARGOCD_DEFAULT_CLUSTER,required"`
+	ExtraClusters  clusterToUUID  `env:"ARGOCD_EXTRA_CLUSTERS"`
+}
+
+// defaultCluster describes the cluster ArgoCD runs in.
+type defaultCluster struct {
+	UUID string
+	Name string
+}
+
+// UnmarshalText parses "uuid=name", with "=name" being optional and
+// defaulting to "in-cluster" if absent.
+func (c *defaultCluster) UnmarshalText(text []byte) error {
+	raw := strings.TrimSpace(string(text))
+	if raw == "" {
+		return errors.New("no cluster UUID found")
+	}
+	if !strings.Contains(raw, "=") {
+		raw += "=" + v1alpha1.KubernetesInClusterName
+	}
+	entries, err := util.ParseNamedValues(raw, util.NamedValuesOptions{})
+	if err != nil {
+		return fmt.Errorf("parsing cluster description: %w", err)
+	}
+	if len(entries) != 1 {
+		return fmt.Errorf(`parsing cluster description: expected a single 'uuid=name' entry, got: %q`, raw)
+	}
+	*c = defaultCluster{
+		UUID: entries[0].Name,
+		Name: entries[0].Value,
+	}
+	return nil
+}
+
+// clusterToUUID maps cluster names and URLs to cluster UUIDs.
+type clusterToUUID map[string]string
+
+// UnmarshalText parses comma-separated "uuid=name_or_url" entries.
+func (c *clusterToUUID) UnmarshalText(text []byte) error {
+	entries, err := util.ParseNamedValues(string(text), util.NamedValuesOptions{
+		// The same cluster can have many names and URLs.
+		AllowDuplicates: true,
+	})
+	if err != nil {
+		return fmt.Errorf("parsing cluster entries: %w", err)
+	}
+
+	uuids := clusterToUUID{}
+	for _, entry := range entries {
+		var (
+			uuid      = entry.Name
+			nameOrURL = entry.Value
+		)
+		if prevUUID, found := uuids[nameOrURL]; found && prevUUID != uuid {
+			return fmt.Errorf("conflicting UUIDs (%q vs. %q) found for cluster %q", prevUUID, uuid, nameOrURL)
+		}
+		uuids[nameOrURL] = uuid
+	}
+	*c = uuids
+	return nil
+}
+
+// destinationClusterUUID searches [config.DefaultCluster] and
+// [config.ExtraClusters] for an UUID of a cluster matching a server URL or
+// name specified in dest.
+func (c config) destinationClusterUUID(dest v1alpha1.ApplicationDestination) (string, error) {
+	if dest.Server != "" {
+		if dest.Server == v1alpha1.KubernetesInternalAPIServerAddr {
+			return c.DefaultCluster.UUID, nil
+		}
+		if uuid, found := c.ExtraClusters[dest.Server]; found {
+			return uuid, nil
+		}
+	}
+	if dest.Name != "" {
+		if dest.Name == c.DefaultCluster.Name {
+			return c.DefaultCluster.UUID, nil
+		}
+		if uuid, found := c.ExtraClusters[dest.Name]; found {
+			return uuid, nil
+		}
+	}
+	return "", fmt.Errorf("cluster UUID not found in configuration (server %q, name %q)", dest.Server, dest.Name)
 }
 
 type Plugin struct {
@@ -146,16 +244,24 @@ func (p *Plugin) collect(apps []v1alpha1.Application) pluginapi.CollectResponse 
 		relPaths[key] = append(relPaths[key], paths...)
 	}
 	appNodeID := func(app v1alpha1.Application) pluginapi.NodeID {
-		return applicationID(p.config.PathPrefix, app.Namespace, app.Name)
+		return applicationID(p.config.DefaultCluster.UUID, app.Namespace, app.Name)
 	}
 
-	var inClusterApps []v1alpha1.Application
+	type appWithDestCluster struct {
+		app           v1alpha1.Application
+		destClusterID string
+	}
+	var knownApps []appWithDestCluster
 	for _, app := range apps {
-		if !isInCluster(app) {
-			log.Printf("argocd: skipping Application %s/%s: destination is not the local cluster", app.Namespace, app.Name)
+		destClusterID, err := p.config.destinationClusterUUID(app.Spec.Destination)
+		if err != nil {
+			log.Printf("argocd: skipping Application %s/%s: %v", app.Namespace, app.Name, err)
 			continue
 		}
-		inClusterApps = append(inClusterApps, app)
+		knownApps = append(knownApps, appWithDestCluster{
+			app:           app,
+			destClusterID: destClusterID,
+		})
 
 		props := pluginapi.PropertyMap{
 			"project":               app.Spec.Project,
@@ -182,7 +288,8 @@ func (p *Plugin) collect(apps []v1alpha1.Application) pluginapi.CollectResponse 
 	// the earlier loop, so that in case of "App of Apps" pattern, the first
 	// loop (with more details) takes priority creating NodeClaim for the child
 	// App.
-	for _, app := range inClusterApps {
+	for _, known := range knownApps {
+		app := known.app
 		appID := appNodeID(app)
 
 		// Multiple sources from a single Application can point to the same
@@ -226,7 +333,7 @@ func (p *Plugin) collect(apps []v1alpha1.Application) pluginapi.CollectResponse 
 				continue
 			}
 
-			resID := resourceNodeID(res, p.config.PathPrefix, p.config.ClusterID)
+			resID := resourceNodeID(res, p.config.DefaultCluster.UUID, known.destClusterID)
 			if resID == appID {
 				continue
 			}
@@ -269,16 +376,18 @@ type relationKey struct {
 	from, to pluginapi.NodeID
 }
 
-func applicationID(pathPrefix, ns, name string) pluginapi.NodeID {
+// applicationID returns a NodeID for an Application resource found in cluster
+// clusterID.
+func applicationID(clusterID, ns, name string) pluginapi.NodeID {
 	return pluginapi.NodeID{
-		Kind: pluginapi.NodeKindArgoApplication,
-		Path: pathPrefix + "/" + ns + "/" + name,
+		Kind: pluginapi.NodeKindArgocdApplication,
+		Path: clusterID + "/" + ns + "/" + name,
 	}
 }
 
-// resourceNodeID returns a NodeID for res. For cluster-scoped resources,
-// res.Namespace can be empty.
-func resourceNodeID(res v1alpha1.ResourceStatus, pathPrefix, clusterID string) pluginapi.NodeID {
+// resourceNodeID returns a NodeID for res, a resource in the cluster clusterID.
+// For cluster-scoped resources, res.Namespace can be empty.
+func resourceNodeID(res v1alpha1.ResourceStatus, argoClusterID, clusterID string) pluginapi.NodeID {
 	// TODO(akavel-reply): should we just use a single naming scheme for all
 	// k8s resources, without special-casing Deployments and Services? Should we
 	// use custom NodeID.Kind for every resource kind, e.g.
@@ -297,7 +406,7 @@ func resourceNodeID(res v1alpha1.ResourceStatus, pathPrefix, clusterID string) p
 			Path: clusterID + "/" + res.Namespace + "/" + res.Name,
 		}
 	case gk{"argoproj.io", "Application"}:
-		return applicationID(pathPrefix, res.Namespace, res.Name)
+		return applicationID(argoClusterID, res.Namespace, res.Name)
 	default:
 		return pluginapi.NodeID{
 			Kind: pluginapi.NodeKindK8sResource,
@@ -317,17 +426,6 @@ func slashedOr(segment, alternate string) string {
 		return alternate
 	}
 	return "/" + segment
-}
-
-// isInCluster returns true if the Application deploys to the cluster ArgoCD runs in.
-func isInCluster(app v1alpha1.Application) bool {
-	// ArgoCD's names for the cluster it runs in.
-	const (
-		inClusterServer = v1alpha1.KubernetesInternalAPIServerAddr // "https://kubernetes.default.svc"
-		inClusterName   = v1alpha1.KubernetesInClusterName         // "in-cluster"
-	)
-	dest := app.Spec.Destination
-	return dest.Server == inClusterServer || dest.Name == inClusterName
 }
 
 // sources returns the sources of the Application, with non-empty repoURL.

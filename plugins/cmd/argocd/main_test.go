@@ -9,11 +9,13 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/argoproj/argo-cd/v3/pkg/apis/application/v1alpha1"
 	"github.com/naira-project/naira/plugins/pkg/pluginapi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go-simpler.org/env"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -32,7 +34,7 @@ func TestCollect(t *testing.T) {
 			testdata: []string{"helm-guestbook"},
 			want: pluginapi.CollectResponse{
 				Nodes: []pluginapi.NodeClaim{
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/helm-guestbook"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/helm-guestbook"), Properties: props{
 						"project":                     "default",
 						"sync.status":                 "Synced",
 						"health.status":               "Healthy",
@@ -60,13 +62,13 @@ func TestCollect(t *testing.T) {
 						Properties: props{
 							"paths": `["helm-guestbook"]`}},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/helm-guestbook"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/helm-guestbook"),
 						To:   nodeID("deployment", "mock-cluster/helm-guestbook/helm-guestbook")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/helm-guestbook"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/helm-guestbook"),
 						To:   nodeID("service", "mock-cluster/helm-guestbook/helm-guestbook")},
 					{Kind: "sourced_from",
-						From: nodeID("Application.argocd", "test-prefix/argocd/helm-guestbook"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/helm-guestbook"),
 						To:   nodeID("git_repository", "github.com/argoproj/argocd-example-apps"),
 						Properties: props{
 							"paths": `["helm-guestbook"]`}},
@@ -78,7 +80,7 @@ func TestCollect(t *testing.T) {
 			testdata: []string{"kustomize-guestbook"},
 			want: pluginapi.CollectResponse{
 				Nodes: []pluginapi.NodeClaim{
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/kustomize-guestbook"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/kustomize-guestbook"), Properties: props{
 						"project":                     "default",
 						"sync.status":                 "Synced",
 						"health.status":               "Healthy",
@@ -106,13 +108,13 @@ func TestCollect(t *testing.T) {
 						Properties: props{
 							"paths": `["kustomize-guestbook"]`}},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/kustomize-guestbook"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/kustomize-guestbook"),
 						To:   nodeID("deployment", "mock-cluster/kustomize-guestbook/kustomize-guestbook-ui")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/kustomize-guestbook"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/kustomize-guestbook"),
 						To:   nodeID("service", "mock-cluster/kustomize-guestbook/kustomize-guestbook-ui")},
 					{Kind: "sourced_from",
-						From: nodeID("Application.argocd", "test-prefix/argocd/kustomize-guestbook"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/kustomize-guestbook"),
 						To:   nodeID("git_repository", "github.com/argoproj/argocd-example-apps"),
 						Properties: props{
 							"paths": `["kustomize-guestbook"]`}},
@@ -124,7 +126,7 @@ func TestCollect(t *testing.T) {
 			testdata: []string{"multi-source"},
 			want: pluginapi.CollectResponse{
 				Nodes: []pluginapi.NodeClaim{
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/multi-source"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/multi-source"), Properties: props{
 						"project":                     "default",
 						"sync.status":                 "Synced",
 						"health.status":               "Healthy",
@@ -152,13 +154,13 @@ func TestCollect(t *testing.T) {
 						Properties: props{
 							"paths": `["helm-guestbook"]`}},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/multi-source"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/multi-source"),
 						To:   nodeID("deployment", "mock-cluster/multi-source/multi-source-helm-guestbook")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/multi-source"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/multi-source"),
 						To:   nodeID("service", "mock-cluster/multi-source/multi-source-helm-guestbook")},
 					{Kind: "sourced_from",
-						From: nodeID("Application.argocd", "test-prefix/argocd/multi-source"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/multi-source"),
 						To:   nodeID("git_repository", "github.com/argoproj/argocd-example-apps"),
 						Properties: props{
 							"paths": `["helm-guestbook"]`}},
@@ -172,7 +174,7 @@ func TestCollect(t *testing.T) {
 				"app-of-apps/example.guestbook"},
 			want: pluginapi.CollectResponse{
 				Nodes: []pluginapi.NodeClaim{
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/apps-parent"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/apps-parent"), Properties: props{
 						"project":                     "default",
 						"sync.status":                 "Synced",
 						"health.status":               "Healthy",
@@ -183,7 +185,7 @@ func TestCollect(t *testing.T) {
 						"operation_state.finished_at": "2000-01-01T00:00:00Z",
 						"operation_state.phase":       "Succeeded",
 						"operation_state.started_at":  "2000-01-01T00:00:00Z"}},
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/example.guestbook"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/example.guestbook"), Properties: props{
 						"project":                     "default",
 						"sync.status":                 "Synced",
 						"health.status":               "Healthy",
@@ -201,7 +203,7 @@ func TestCollect(t *testing.T) {
 				},
 				Relations: []pluginapi.RelationClaim{
 					{Kind: "deployed_from",
-						From: nodeID("Application.argocd", "test-prefix/argocd/example.guestbook"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/example.guestbook"),
 						To:   nodeID("git_repository", "github.com/argoproj/argocd-example-apps"),
 						Properties: props{
 							"paths": `["apps"]`}},
@@ -216,21 +218,21 @@ func TestCollect(t *testing.T) {
 						Properties: props{
 							"paths": `["guestbook"]`}},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/apps-parent"),
-						To:   nodeID("Application.argocd", "test-prefix/argocd/example.guestbook")},
+						From: nodeID("Application.argocd", "mock-cluster/argocd/apps-parent"),
+						To:   nodeID("Application.argocd", "mock-cluster/argocd/example.guestbook")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/example.guestbook"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/example.guestbook"),
 						To:   nodeID("deployment", "mock-cluster/guestbook/guestbook-ui")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/example.guestbook"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/example.guestbook"),
 						To:   nodeID("service", "mock-cluster/guestbook/guestbook-ui")},
 					{Kind: "sourced_from",
-						From: nodeID("Application.argocd", "test-prefix/argocd/apps-parent"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/apps-parent"),
 						To:   nodeID("git_repository", "github.com/argoproj/argocd-example-apps"),
 						Properties: props{
 							"paths": `["apps"]`}},
 					{Kind: "sourced_from",
-						From: nodeID("Application.argocd", "test-prefix/argocd/example.guestbook"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/example.guestbook"),
 						To:   nodeID("git_repository", "github.com/argoproj/argocd-example-apps"),
 						Properties: props{
 							"paths": `["guestbook"]`}},
@@ -242,7 +244,7 @@ func TestCollect(t *testing.T) {
 			testdata: []string{"multi-path"},
 			want: pluginapi.CollectResponse{
 				Nodes: []pluginapi.NodeClaim{
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/multi-path"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/multi-path"), Properties: props{
 						"project":                     "default",
 						"sync.status":                 "Synced",
 						"health.status":               "Healthy",
@@ -282,19 +284,19 @@ func TestCollect(t *testing.T) {
 						Properties: props{
 							"paths": `["guestbook","kustomize-guestbook"]`}},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/multi-path"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/multi-path"),
 						To:   nodeID("deployment", "mock-cluster/multi-path/guestbook-ui")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/multi-path"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/multi-path"),
 						To:   nodeID("deployment", "mock-cluster/multi-path/kustomize-guestbook-ui")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/multi-path"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/multi-path"),
 						To:   nodeID("service", "mock-cluster/multi-path/guestbook-ui")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/multi-path"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/multi-path"),
 						To:   nodeID("service", "mock-cluster/multi-path/kustomize-guestbook-ui")},
 					{Kind: "sourced_from",
-						From: nodeID("Application.argocd", "test-prefix/argocd/multi-path"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/multi-path"),
 						To:   nodeID("git_repository", "github.com/argoproj/argocd-example-apps"),
 						Properties: props{
 							"paths": `["guestbook","kustomize-guestbook"]`}},
@@ -306,7 +308,7 @@ func TestCollect(t *testing.T) {
 			testdata: []string{"k8s-resource"},
 			want: pluginapi.CollectResponse{
 				Nodes: []pluginapi.NodeClaim{
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/k8s-resource"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/k8s-resource"), Properties: props{
 						"project":                     "default",
 						"sync.status":                 "Synced",
 						"health.status":               "Healthy",
@@ -328,10 +330,10 @@ func TestCollect(t *testing.T) {
 						Properties: props{
 							"paths": `["lightweight/app-a"]`}},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/k8s-resource"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/k8s-resource"),
 						To:   nodeID("k8s_resource", "mock-cluster/core/ConfigMap/k8s-resource-test/appset-demo")},
 					{Kind: "sourced_from",
-						From: nodeID("Application.argocd", "test-prefix/argocd/k8s-resource"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/k8s-resource"),
 						To:   nodeID("git_repository", "github.com/argoproj/argocd-example-apps"),
 						Properties: props{
 							"paths": `["lightweight/app-a"]`}},
@@ -343,7 +345,7 @@ func TestCollect(t *testing.T) {
 			testdata: []string{"cluster-scoped/cluster-rbac"},
 			want: pluginapi.CollectResponse{
 				Nodes: []pluginapi.NodeClaim{
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/cluster-rbac"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/cluster-rbac"), Properties: props{
 						"project":                     "default",
 						"sync.status":                 "Synced",
 						"health.status":               "Healthy",
@@ -362,19 +364,19 @@ func TestCollect(t *testing.T) {
 				},
 				Relations: []pluginapi.RelationClaim{
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/cluster-rbac"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/cluster-rbac"),
 						To:   nodeID("deployment", "mock-cluster/cluster-rbac/cluster-rbac-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/cluster-rbac"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/cluster-rbac"),
 						To:   nodeID("k8s_resource", "mock-cluster/core/ServiceAccount/cluster-rbac/cluster-rbac-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/cluster-rbac"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/cluster-rbac"),
 						To:   nodeID("k8s_resource", "mock-cluster/rbac.authorization.k8s.io/ClusterRole/cluster-rbac-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/cluster-rbac"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/cluster-rbac"),
 						To:   nodeID("k8s_resource", "mock-cluster/rbac.authorization.k8s.io/ClusterRoleBinding/cluster-rbac-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/cluster-rbac"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/cluster-rbac"),
 						To:   nodeID("service", "mock-cluster/cluster-rbac/cluster-rbac-kube-state-metrics")},
 				},
 			},
@@ -384,7 +386,7 @@ func TestCollect(t *testing.T) {
 			testdata: []string{"namespaced-rbac"},
 			want: pluginapi.CollectResponse{
 				Nodes: []pluginapi.NodeClaim{
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/namespaced-rbac"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/namespaced-rbac"), Properties: props{
 						"project":                     "default",
 						"sync.status":                 "Synced",
 						"health.status":               "Healthy",
@@ -403,19 +405,19 @@ func TestCollect(t *testing.T) {
 				},
 				Relations: []pluginapi.RelationClaim{
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/namespaced-rbac"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/namespaced-rbac"),
 						To:   nodeID("deployment", "mock-cluster/namespaced-rbac/namespaced-rbac-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/namespaced-rbac"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/namespaced-rbac"),
 						To:   nodeID("k8s_resource", "mock-cluster/core/ServiceAccount/namespaced-rbac/namespaced-rbac-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/namespaced-rbac"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/namespaced-rbac"),
 						To:   nodeID("k8s_resource", "mock-cluster/rbac.authorization.k8s.io/Role/namespaced-rbac/namespaced-rbac-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/namespaced-rbac"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/namespaced-rbac"),
 						To:   nodeID("k8s_resource", "mock-cluster/rbac.authorization.k8s.io/RoleBinding/namespaced-rbac/namespaced-rbac-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/namespaced-rbac"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/namespaced-rbac"),
 						To:   nodeID("service", "mock-cluster/namespaced-rbac/namespaced-rbac-kube-state-metrics")},
 				},
 			},
@@ -425,7 +427,7 @@ func TestCollect(t *testing.T) {
 			testdata: []string{"oci/oci-chart"},
 			want: pluginapi.CollectResponse{
 				Nodes: []pluginapi.NodeClaim{
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/oci-chart"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/oci-chart"), Properties: props{
 						"project":                     "default",
 						"sync.status":                 "Synced",
 						"health.status":               "Healthy",
@@ -444,19 +446,19 @@ func TestCollect(t *testing.T) {
 				},
 				Relations: []pluginapi.RelationClaim{
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/oci-chart"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/oci-chart"),
 						To:   nodeID("deployment", "mock-cluster/oci-chart/oci-chart-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/oci-chart"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/oci-chart"),
 						To:   nodeID("k8s_resource", "mock-cluster/core/ServiceAccount/oci-chart/oci-chart-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/oci-chart"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/oci-chart"),
 						To:   nodeID("k8s_resource", "mock-cluster/rbac.authorization.k8s.io/ClusterRole/oci-chart-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/oci-chart"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/oci-chart"),
 						To:   nodeID("k8s_resource", "mock-cluster/rbac.authorization.k8s.io/ClusterRoleBinding/oci-chart-kube-state-metrics")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/oci-chart"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/oci-chart"),
 						To:   nodeID("service", "mock-cluster/oci-chart/oci-chart-kube-state-metrics")},
 				},
 			},
@@ -466,7 +468,7 @@ func TestCollect(t *testing.T) {
 			testdata: []string{"mid-sync"},
 			want: pluginapi.CollectResponse{
 				Nodes: []pluginapi.NodeClaim{
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/mid-sync"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/mid-sync"), Properties: props{
 						"project":                     "default",
 						"sync.status":                 "OutOfSync",
 						"health.status":               "Missing",
@@ -493,13 +495,13 @@ func TestCollect(t *testing.T) {
 						Properties: props{
 							"paths": `["pre-post-sync"]`}},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/mid-sync"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/mid-sync"),
 						To:   nodeID("deployment", "mock-cluster/mid-sync/pre-post-sync-kustomize-guestbook-ui")},
 					{Kind: "describes",
-						From: nodeID("Application.argocd", "test-prefix/argocd/mid-sync"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/mid-sync"),
 						To:   nodeID("service", "mock-cluster/mid-sync/pre-post-sync-kustomize-guestbook-ui")},
 					{Kind: "sourced_from",
-						From: nodeID("Application.argocd", "test-prefix/argocd/mid-sync"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/mid-sync"),
 						To:   nodeID("git_repository", "github.com/argoproj/argocd-example-apps"),
 						Properties: props{
 							"paths": `["pre-post-sync"]`}},
@@ -511,7 +513,7 @@ func TestCollect(t *testing.T) {
 			testdata: []string{"hydrator/source-hydrator"},
 			want: pluginapi.CollectResponse{
 				Nodes: []pluginapi.NodeClaim{
-					{ID: nodeID("Application.argocd", "test-prefix/argocd/source-hydrator"), Properties: props{
+					{ID: nodeID("Application.argocd", "mock-cluster/argocd/source-hydrator"), Properties: props{
 						"project":               "default",
 						"sync.status":           "Unknown",
 						"health.status":         "Healthy",
@@ -523,7 +525,7 @@ func TestCollect(t *testing.T) {
 				},
 				Relations: []pluginapi.RelationClaim{
 					{Kind: "sourced_from",
-						From: nodeID("Application.argocd", "test-prefix/argocd/source-hydrator"),
+						From: nodeID("Application.argocd", "mock-cluster/argocd/source-hydrator"),
 						To:   nodeID("git_repository", "github.com/argoproj/argocd-example-apps"),
 						Properties: props{
 							"paths": `["helm-guestbook","hydrated/helm-guestbook"]`}},
@@ -553,10 +555,12 @@ func TestCollect(t *testing.T) {
 			defer srv.Close()
 
 			got, err := New(config{
-				BaseURL:    srv.URL + "/",
-				Token:      "test-token",
-				PathPrefix: "test-prefix",
-				ClusterID:  mockClusterID,
+				BaseURL: srv.URL + "/",
+				Token:   "test-token",
+				DefaultCluster: defaultCluster{
+					UUID: mockClusterID,
+					Name: "in-cluster",
+				},
 			}).Collect(t.Context())
 			require.NoError(t, err)
 			sort.Slice(got.Nodes, func(i, j int) bool {
@@ -618,7 +622,10 @@ func TestCollect_MergesRelationsAcrossApplications(t *testing.T) {
 		app("app3", "path/z"),
 	}
 
-	got := New(config{PathPrefix: "prefix", ClusterID: "cluster"}).collect(apps)
+	got := New(config{DefaultCluster: defaultCluster{
+		UUID: "cluster",
+		Name: "in-cluster",
+	}}).collect(apps)
 
 	// We're only interested in the "deployed_from" relations.
 	var testedRelations []pluginapi.RelationClaim
@@ -639,7 +646,7 @@ func TestCollect_MergesRelationsAcrossApplications(t *testing.T) {
 func TestCollect_Sources(t *testing.T) {
 	appID := pluginapi.NodeID{
 		Kind: "Application.argocd",
-		Path: "path-prefix/app-ns/app-name",
+		Path: "cluster-id/app-ns/app-name",
 	}
 
 	tests := []struct {
@@ -815,14 +822,285 @@ func TestCollect_Sources(t *testing.T) {
 			spec.Destination = v1alpha1.ApplicationDestination{Name: "in-cluster"}
 
 			got := New(config{
-				PathPrefix: "path-prefix",
-				ClusterID:  "cluster-id",
+				DefaultCluster: defaultCluster{
+					UUID: "cluster-id",
+					Name: "in-cluster",
+				},
 			}).collect([]v1alpha1.Application{{
 				ObjectMeta: metav1.ObjectMeta{
 					Namespace: "app-ns",
 					Name:      "app-name",
 				},
 				Spec: spec,
+			}})
+
+			assert.Equal(t, tt.want, got.Relations)
+		})
+	}
+}
+
+func TestConfig_FromEnv(t *testing.T) {
+	envsToClear := []string{
+		"ARGOCD_BASE_URL",
+		"ARGOCD_TOKEN",
+		"ARGOCD_HTTP_TIMEOUT",
+		"ARGOCD_DEFAULT_CLUSTER",
+		"ARGOCD_EXTRA_CLUSTERS",
+	}
+
+	tests := []struct {
+		name    string
+		env     map[string]string
+		want    config
+		wantErr string
+	}{
+		{
+			name: "default cluster without a name is called in-cluster",
+			env: map[string]string{
+				"ARGOCD_BASE_URL":        "http://argocd",
+				"ARGOCD_DEFAULT_CLUSTER": "uuid-default",
+			},
+			want: config{
+				BaseURL:     "http://argocd",
+				HTTPTimeout: 10 * time.Second,
+				DefaultCluster: defaultCluster{
+					UUID: "uuid-default",
+					Name: "in-cluster",
+				},
+			},
+		},
+		{
+			name: "named default cluster and extra clusters",
+			env: map[string]string{
+				"ARGOCD_BASE_URL":        "http://argocd",
+				"ARGOCD_DEFAULT_CLUSTER": "uuid-default=mgmt",
+				"ARGOCD_EXTRA_CLUSTERS":  "uuid-prod=prod, uuid-prod=https://a.example.com:6443,uuid-b=https://b.example.com/?x=y",
+			},
+			want: config{
+				BaseURL:     "http://argocd",
+				HTTPTimeout: 10 * time.Second,
+				DefaultCluster: defaultCluster{
+					UUID: "uuid-default",
+					Name: "mgmt",
+				},
+				ExtraClusters: clusterToUUID{
+					"prod":                       "uuid-prod",
+					"https://a.example.com:6443": "uuid-prod",
+					"https://b.example.com/?x=y": "uuid-b",
+				},
+			},
+		},
+		{
+			name: "extra clusters can add names of the default cluster",
+			env: map[string]string{
+				"ARGOCD_BASE_URL":        "http://argocd",
+				"ARGOCD_DEFAULT_CLUSTER": "uuid-default",
+				"ARGOCD_EXTRA_CLUSTERS":  "uuid-default=https://a.example.com:6443",
+			},
+			want: config{
+				BaseURL:     "http://argocd",
+				HTTPTimeout: 10 * time.Second,
+				DefaultCluster: defaultCluster{
+					UUID: "uuid-default",
+					Name: "in-cluster",
+				},
+				ExtraClusters: clusterToUUID{
+					"https://a.example.com:6443": "uuid-default",
+				},
+			},
+		},
+		{
+			name: "default cluster is mandatory",
+			env: map[string]string{
+				"ARGOCD_BASE_URL": "http://argocd",
+			},
+			wantErr: "ARGOCD_DEFAULT_CLUSTER",
+		},
+		{
+			name: "default cluster with an empty name",
+			env: map[string]string{
+				"ARGOCD_BASE_URL":        "http://argocd",
+				"ARGOCD_DEFAULT_CLUSTER": "uuid-default=",
+			},
+			wantErr: `invalid entry "uuid-default=": name and value must not be empty`,
+		},
+		{
+			name: "default cluster with an empty uuid",
+			env: map[string]string{
+				"ARGOCD_BASE_URL":        "http://argocd",
+				"ARGOCD_DEFAULT_CLUSTER": "=mgmt",
+			},
+			wantErr: `invalid entry "=mgmt": name and value must not be empty`,
+		},
+		{
+			name: "only one default cluster",
+			env: map[string]string{
+				"ARGOCD_BASE_URL":        "http://argocd",
+				"ARGOCD_DEFAULT_CLUSTER": "uuid-1=mgmt,uuid-2=other",
+			},
+			wantErr: "expected a single 'uuid=name' entry",
+		},
+		{
+			name: "extra cluster entry without a name",
+			env: map[string]string{
+				"ARGOCD_BASE_URL":        "http://argocd",
+				"ARGOCD_DEFAULT_CLUSTER": "uuid-default",
+				"ARGOCD_EXTRA_CLUSTERS":  "uuid-prod",
+			},
+			wantErr: `invalid entry "uuid-prod": must be in name=value format`,
+		},
+		{
+			name: "one name for two different clusters",
+			env: map[string]string{
+				"ARGOCD_BASE_URL":        "http://argocd",
+				"ARGOCD_DEFAULT_CLUSTER": "uuid-default",
+				"ARGOCD_EXTRA_CLUSTERS":  "uuid-1=prod,uuid-2=prod",
+			},
+			wantErr: `conflicting UUIDs ("uuid-1" vs. "uuid-2") found for cluster "prod"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Start from an environment without any of the variables, even if
+			// the machine running the test has some of them set.
+			for _, e := range envsToClear {
+				t.Setenv(e, "")
+				require.NoError(t, os.Unsetenv(e))
+			}
+			for name, value := range tt.env {
+				t.Setenv(name, value)
+			}
+
+			var got config
+			err := env.Load(&got, nil)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestCollect_DestinationClusters(t *testing.T) {
+	appID := nodeID("Application.argocd", "default-uuid/argocd/test-app")
+
+	tests := []struct {
+		name string
+		dest v1alpha1.ApplicationDestination
+		want []pluginapi.RelationClaim
+	}{
+		{
+			name: "in-cluster API server's URL resolves to the default cluster",
+			dest: v1alpha1.ApplicationDestination{
+				Server: "https://kubernetes.default.svc",
+			},
+			want: []pluginapi.RelationClaim{
+				{Kind: "describes",
+					From: appID,
+					To:   nodeID("deployment", "default-uuid/test-ns/test-depl")},
+			},
+		},
+		{
+			name: "Application uses the name of the default cluster",
+			dest: v1alpha1.ApplicationDestination{
+				Name: "test-cluster",
+			},
+			want: []pluginapi.RelationClaim{
+				{Kind: "describes",
+					From: appID,
+					To:   nodeID("deployment", "default-uuid/test-ns/test-depl")},
+			},
+		},
+		{
+			name: "Application uses an extra URL of the default cluster",
+			dest: v1alpha1.ApplicationDestination{
+				Server: "https://mgmt.example.com:6443",
+			},
+			want: []pluginapi.RelationClaim{
+				{Kind: "describes",
+					From: appID,
+					To:   nodeID("deployment", "default-uuid/test-ns/test-depl")},
+			},
+		},
+		{
+			name: "Application uses the name of an extra cluster",
+			dest: v1alpha1.ApplicationDestination{
+				Name: "prod",
+			},
+			want: []pluginapi.RelationClaim{
+				{Kind: "describes",
+					From: appID,
+					To:   nodeID("deployment", "prod-uuid/test-ns/test-depl")},
+			},
+		},
+		{
+			name: "Application uses the URL of an extra cluster",
+			dest: v1alpha1.ApplicationDestination{
+				Server: "https://prod.example.com:6443",
+			},
+			want: []pluginapi.RelationClaim{
+				{Kind: "describes",
+					From: appID,
+					To:   nodeID("deployment", "prod-uuid/test-ns/test-depl")},
+			},
+		},
+		{
+			name: "in-cluster name is skipped if the default cluster has another name",
+			dest: v1alpha1.ApplicationDestination{
+				Name: "in-cluster",
+			},
+			want: nil,
+		},
+		{
+			name: "unknown cluster name is skipped",
+			dest: v1alpha1.ApplicationDestination{
+				Name: "unknown",
+			},
+			want: nil,
+		},
+		{
+			name: "unknown cluster URL is skipped",
+			dest: v1alpha1.ApplicationDestination{
+				Server: "https://unknown.example.com",
+			},
+			want: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := New(config{
+				DefaultCluster: defaultCluster{
+					UUID: "default-uuid",
+					Name: "test-cluster",
+				},
+				ExtraClusters: clusterToUUID{
+					"https://mgmt.example.com:6443": "default-uuid",
+					"prod":                          "prod-uuid",
+					"https://prod.example.com:6443": "prod-uuid",
+				},
+			}).collect([]v1alpha1.Application{{
+				ObjectMeta: metav1.ObjectMeta{
+					Namespace: "argocd",
+					Name:      "test-app",
+				},
+				Spec: v1alpha1.ApplicationSpec{
+					Destination: tt.dest,
+				},
+				Status: v1alpha1.ApplicationStatus{
+					Resources: []v1alpha1.ResourceStatus{
+						{
+							Group:     "apps",
+							Kind:      "Deployment",
+							Namespace: "test-ns",
+							Name:      "test-depl",
+						},
+					},
+				},
 			}})
 
 			assert.Equal(t, tt.want, got.Relations)

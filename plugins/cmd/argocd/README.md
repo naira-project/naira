@@ -1,37 +1,41 @@
 # argocd plugin
 
-Plugin argocd collects ArgoCD Application objects and all the Kubernetes resources they manage, as reported in each Application's status.
+Plugin argocd collects ArgoCD Application objects and all the Kubernetes resources they manage, as reported in each Application's 'status'. The information is retrieved from the REST API of argocd-server ("/api/v1/applications").
 
-The data is read from the REST API of argocd-server ("/api/v1/applications"), not from the Kubernetes API.
+"Application.argocd" Nodes are emitted with a path: "\<cluster-UUID>/\<namespace>/\<name>". Based on a match against the ArgoCD Application's 'spec.destination' subfields, the "\<cluster-UUID>" is set to either $ARGOCD\_DEFAULT\_CLUSTER, or to an appropriate UUID from $ARGOCD\_EXTRA\_CLUSTERS (see: "Environment Variables" section below).
 
-Managed Deployments and Services are emitted as deployment and service Nodes. Child Applications (app-of-apps) are emitted as Application Nodes. Any other managed resource is emitted as a k8s\_resource Node, with a path of "\<cluster>/\<group>/\<Kind>/\<namespace>/\<name>" ("core" is used as the group of the core API, and the namespace segment is omitted for cluster-scoped resources).
+Deployments and Services managed by an ArgoCD Application are emitted as "deployment" and "service" Nodes. Child Applications (app-of-apps ArgoCD pattern) are emitted as "Application.argocd" Nodes. Any other managed resources are emitted as "k8s\_resource" Nodes, with a path: "\<cluster>/\<group>/\<Kind>/\<namespace>/\<name>" (for core API resources, the "\<group>" is emitted as "core"; for cluster-scoped resources, the "\<namespace>" segment is skipped).
 
-For Applications using the Source Hydrator ("spec.sourceHydrator"), both the dry source and the sync source are treated as sources of the Application. Their paths are listed together, as for multiple sources.
-
-Application Nodes have a path of "\<PATH\_PREFIX>/\<namespace>/\<name>". All other Nodes use CLUSTER\_ID as the "\<cluster>" path segment.
+For Applications using the Source Hydrator ("spec.sourceHydrator"), both the "drySource" and the "syncSource" are treated as sources of the Application.
 
 ## Environment Variables
 
-  - ARGOCD\_BASE\_URL - MANDATORY - base URL of argocd-server. It must either serve a proper HTTPS certificate (see [https://argo-cd.readthedocs.io/en/stable/operator-manual/tls/](https://argo-cd.readthedocs.io/en/stable/operator-manual/tls/)), or be reachable over plain HTTP without a redirect to HTTPS (see [https://argo-cd.readthedocs.io/en/stable/operator-manual/ingress/#option-2-ssl-termination-at-ingress-controller](https://argo-cd.readthedocs.io/en/stable/operator-manual/ingress/#option-2-ssl-termination-at-ingress-controller) for the "server.insecure" setting).
+Cluster UUIDs in ARGOCD\_DEFAULT\_CLUSTER and ARGOCD\_EXTRA\_CLUSTERS env variables should be set to the UUIDs of the "kube-system" namespaces of the clusters. To retrieve such a UUID, run the following command in a cluster:
 
-  - ARGOCD\_TOKEN (optional) - API token, sent as a Bearer token. Needs only read access ("applications, get"), e.g. a token of a local account with such a role, see "argocd account generate-token".
+	kubectl get ns kube-system -o jsonpath='{.metadata.uid}'
 
-  - ARGOCD\_HTTP\_TIMEOUT (optional, default 10s) - timeout of the HTTP requests.
+Variables:
 
-  - PATH\_PREFIX (optional, default "argocd") - prefix of the paths of the Application Nodes. Set it to a different value for each ArgoCD instance.
+  - ARGOCD\_BASE\_URL - MANDATORY - base URL of ArgoCD API server.
 
-  - CLUSTER\_ID - MANDATORY - ID of the Kubernetes cluster that the Applications deploy to, which is the UID of its "kube-system" namespace, as used by other plugins. ArgoCD API doesn't expose it, so it must be provided by the user.
+  - ARGOCD\_DEFAULT\_CLUSTER - MANDATORY - UUID of the cluster ArgoCD is running in, formatted as: "UUID=name", or just: "UUID" (then the name defaults to: "in-cluster"). ArgoCD 'Application' resources with 'spec.destination.name' equal to the "name", or with 'spec.destination.server' equal to: "[https://kubernetes.default.svc](https://kubernetes.default.svc)", will be emitted as Nodes with this UUID in their Path.
+
+  - ARGOCD\_EXTRA\_CLUSTERS (optional) - a list of cluster UUIDs and names (or URLs) to be matched against 'Application.spec.destination.name' or 'Application.spec.destination.server'. To retrieve the names, see: \`argocd cluster list\`; to retrieve the UUIDs, see: \`kubectl get ns kube-system -o jsonpath='{.metadata.uid}'\`. Example: "uuid1=prod,uuid1=[https://prod.example.com:6443,uuid2=staging](https://prod.example.com:6443,uuid2=staging)".
+
+  - ARGOCD\_TOKEN (optional) - ArgoCD API token with read access. A token of a a local ArgoCD account with an "applications, get" RBAC permission is usually good enough. See: \`argocd account generate-token\`.
+
+  - ARGOCD\_HTTP\_TIMEOUT (optional, default 10s) - timeout for ArgoCD API requests.
 
 ## Known Limitations
 
-Only Applications deploying to the cluster ArgoCD runs in are supported; Applications targeting other clusters are skipped.
+Applications deploying to clusters not listed in ARGOCD\_DEFAULT\_CLUSTER and ARGOCD\_EXTRA\_CLUSTERS are skipped.
 
-Currently, we only recognize Application sources ("repoURL") that match GitHub repository URLs. Unfortunately, ArgoCD uses ad-hoc heuristics to detect the source type based on the URL, and they're not trivial to reproduce.
+Currently, "git\_repository" Nodes representing Application sources are only emitted for URLs recognized as GitHub repository URLs.
 
 TODO:
 
   - add support for ApplicationSets and AppProjects.
-  - git repository Nodes could support other Git hosts than GitHub.
+  - "git\_repository" Nodes could support Git hosts other than GitHub.
   - allow configuring custom regexps to recognize Git sources ("repoURL") other than GitHub, and Helm chart sources, to emit Nodes for them.
   - recognize oci:// "repoURL" sources and emit Nodes for them.
 

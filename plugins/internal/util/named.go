@@ -12,9 +12,17 @@ type NamedValue struct {
 	Value string
 }
 
+// NamedValuesOptions allows customizing the behavior of [ParseNamedValues].
+type NamedValuesOptions struct {
+	// AllowDuplicates allows the same name in more than one entry. Otherwise,
+	// a duplicate name is an error.
+	AllowDuplicates bool
+}
+
 // ParseNamedValues parses a comma-separated "name=value,name=value" setting,
 // the shape several plugins use for their endpoint configuration.
-func ParseNamedValues(raw string) ([]NamedValue, error) {
+// The entries are returned in their original order.
+func ParseNamedValues(raw string, opts NamedValuesOptions) ([]NamedValue, error) {
 	var values []NamedValue
 	seen := make(map[string]struct{})
 
@@ -36,7 +44,7 @@ func ParseNamedValues(raw string) ([]NamedValue, error) {
 		if strings.Contains(name, "/") {
 			return nil, fmt.Errorf("invalid name %q: must not contain '/'", name)
 		}
-		if _, duplicate := seen[name]; duplicate {
+		if _, duplicate := seen[name]; duplicate && !opts.AllowDuplicates {
 			return nil, fmt.Errorf("duplicate name %q", name)
 		}
 		seen[name] = struct{}{}

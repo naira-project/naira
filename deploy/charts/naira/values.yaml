@@ -235,20 +235,26 @@ catalog:
         METRICS_LOOKBACK: "24h"
 
     argocd:
-      # Off by default: CLUSTER_ID is required, and argocd-server must be
-      # reachable (see the plugin README). Add the API token to the catalog
-      # Secret (key ARGOCD_TOKEN) before enabling.
+      # Off by default: ARGOCD_DEFAULT_CLUSTER is required, and argocd-server
+      # must be reachable (see the plugin README). Add the API token to the
+      # catalog Secret (key ARGOCD_TOKEN) before enabling.
       enabled: false
       image: {repository: naira-plugin-argocd, tag: ""}
       port: 50061
       schedule: "*/1 * * * *"
-      pathPrefix: argocd
       env:
-        ARGOCD_BASE_URL: http://argocd-server.argocd.svc.cluster.local
-        # UID of the kube-system namespace of the cluster ArgoCD deploys to:
-        # kubectl get ns kube-system -o jsonpath='{.metadata.uid}'
-        CLUSTER_ID: ""
         ARGOCD_TOKEN: {secretKeyRef: {key: ARGOCD_TOKEN}}
+        ARGOCD_BASE_URL: http://argocd-server.argocd.svc.cluster.local
+        # UUID of the cluster ArgoCD is running in, as reported by the
+        # following command:
+        #  $ kubectl get ns kube-system -o jsonpath='{.metadata.uid}'
+        # If the cluster name is different than the default "in-cluster",
+        # add it after the UUID, e.g.: "uuid=prod-cluster".
+        ARGOCD_DEFAULT_CLUSTER: ""
+        # Optionally, UUIDs of other clusters, together with names/URLs for
+        # matching the values in 'Application.spec.destination.name' or
+        # 'Application.spec.destination.server'.
+        #ARGOCD_EXTRA_CLUSTERS: "uuid1=prod,uuid1=https://prod.example.com:6443,uuid2=staging"
 
 ui:
   enabled: true
