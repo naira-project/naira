@@ -50,3 +50,8 @@ CREATE TABLE operations (
     relations_upserted INT NOT NULL DEFAULT 0,
     created_at         TIMESTAMPTZ NOT NULL
 );
+
+-- A plugin can have at most one unfinished operation.
+CREATE UNIQUE INDEX operations_one_active_per_plugin
+    ON operations (plugin)
+    WHERE state IN ('PENDING', 'RUNNING');

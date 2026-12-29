@@ -7,8 +7,9 @@
 #
 # e2e/components/ holds every piece any scenario might use (catalog is
 # always deployed with a configurable set of plugin sidecars; keycloak is
-# always deployed for auth; everything else — litellm, mlflow, llamacpp,
-# openmetadata, postgres, ui, portal, chatbot1 — is opt-in). Each scenario
+# always deployed for auth; postgres is always deployed as catalog's
+# database; everything else — litellm, mlflow, llamacpp, openmetadata, ui,
+# portal, chatbot1 — is opt-in). Each scenario
 # under e2e/<scenario>/ picks its subset via components.env (COMPONENTS,
 # PLUGINS) — see e2e/README.md for the full model.
 #
@@ -67,9 +68,9 @@ Flags:
                       naira-idp-e2e.
   --context NAME      kubectl context to deploy into. Defaults to
                       kind-<cluster-name>.
-  --registry          docker push linux/amd64 images to the registry in
-                      $E2E_IMAGE (required) instead of kind load. Registry
-                      login is the caller's job.
+  --registry          docker push images to the registry in $E2E_IMAGE
+                      (required) instead of kind load. Registry login is the
+                      caller's job.
 
 Environment:
   E2E_IMAGE           Image repository; images are <E2E_IMAGE>:<component>-<TAG>.
@@ -135,7 +136,7 @@ component_build_dir() {
     ui) echo "${REPO_ROOT}/ui-poc" ;;
     portal) echo "${REPO_ROOT}/naira-openmfp-portal" ;;
     chatbot1) echo "${E2E_DIR}/components/chatbot1" ;;
-    litellm|mlflow|llamacpp|openmetadata|postgres) echo "" ;;
+    litellm|mlflow|llamacpp|openmetadata) echo "" ;;
     *) echo "error: unknown component '$1'" >&2; exit 1 ;;
   esac
 }
@@ -166,11 +167,10 @@ build_and_load() {
   local component="$1" dockerfile_dir="$2" build_root="${3:-$2}"
   local ref="${E2E_IMAGE}:${component}-${TAG}"
   echo "==> Building ${ref}"
+  docker build -t "${ref}" -f "${dockerfile_dir}/Dockerfile" "${build_root}"
   if [ "${REGISTRY}" -eq 1 ]; then
-    docker build --platform linux/amd64 -t "${ref}" -f "${dockerfile_dir}/Dockerfile" "${build_root}"
     docker push "${ref}"
   else
-    docker build -t "${ref}" -f "${dockerfile_dir}/Dockerfile" "${build_root}"
     kind load docker-image "${ref}" --name "${CLUSTER_NAME}"
   fi
 }
@@ -239,6 +239,7 @@ render_catalog() {
 
 kubectl create namespace "${NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
 apply "${E2E_DIR}/base/quota.yaml"
+apply "${E2E_DIR}/components/postgres.yaml"
 apply "${E2E_DIR}/components/keycloak.yaml"
 render_catalog
 
@@ -262,7 +263,7 @@ done
 # readinessProbe passes — no fixed sleeps anywhere in this script.
 # ---------------------------------------------------------------------------
 echo "==> Waiting for dependency rollouts"
-for component in keycloak ${COMPONENTS} catalog; do
+for component in postgres keycloak ${COMPONENTS} catalog; do
   kubectl -n "${NAMESPACE}" rollout status "deploy/${component}" \
     --timeout="$(component_wait_timeout "${component}")"
 done

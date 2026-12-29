@@ -67,7 +67,7 @@ func writeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, catalog.ErrNodeNotFound), errors.Is(err, operations.ErrNotFound), errors.Is(err, errPluginResourceNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, pluginrun.ErrPluginAlreadyRunning):
+	case errors.Is(err, operations.ErrActiveOperationExists):
 		// AIP-151 parallel operations: reject a run while one is in flight.
 		status = http.StatusConflict
 	case errors.Is(err, pluginrun.ErrInvalidPluginName), errors.Is(err, pluginrun.ErrPluginNotFound):

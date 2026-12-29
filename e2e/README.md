@@ -1,9 +1,10 @@
 # E2E environments
 
 `e2e/components/` holds every piece any E2E scenario might deploy: `catalog`
-(always deployed, with a configurable set of plugin sidecars), `keycloak`
+(always deployed, with a configurable set of plugin sidecars), `postgres`
+(always deployed, catalog's database, also hosts LiteLLM's), `keycloak`
 (always deployed, for auth), and opt-in standalone components — `litellm`,
-`mlflow`, `llamacpp`, `openmetadata`, `postgres`, `ui`, `portal`, `chatbot1`.
+`mlflow`, `llamacpp`, `openmetadata`, `ui`, `portal`, `chatbot1`.
 
 Each scenario is a directory directly under `e2e/` (e.g.
 [`litellm_chatbot_to_catalog_api/`](litellm_chatbot_to_catalog_api/README.md))
@@ -25,13 +26,14 @@ it isn't resized per scenario.
 `components.env` and only builds/deploys/waits-on what it lists — see that
 script's header comment for the full mechanics. `destroy-environment.sh`
 tears down any scenario's environment the same way (it's driven by env-id,
-not by scenario).
+not by scenario). It is for local kind use only; CI deletes the whole
+vCluster instead.
 
 Images are published as `${E2E_IMAGE}:<component>-<tag>` — one repository,
 component in the tag. `E2E_IMAGE` defaults to `naira-e2e` (fine for
 `kind load`). By default the script loads images into kind; `--registry`
-pushes them instead (`linux/amd64`, `E2E_IMAGE` required, registry login is
-the caller's job). `--context <name>` deploys into any kube context instead of
+pushes them instead for the build host's architecture (`E2E_IMAGE` required,
+registry login is the caller's job). `--context <name>` deploys into any kube context instead of
 `kind-<cluster-name>`, e.g. a vCluster.
 
 Adding a new scenario means adding a new directory with those four things —

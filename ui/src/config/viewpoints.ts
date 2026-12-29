@@ -1,3 +1,10 @@
+import endpointsIcon from '../assets/widget-endpoints-icon.svg';
+import mcpIcon from '../assets/widget-mcp-icon.svg';
+import modelsIcon from '../assets/widget-models-icon.svg';
+import softwareIcon from '../assets/widget-software-icon.svg';
+import trendUp from '../assets/widget-trend-up.svg';
+import trendUpWide from '../assets/widget-trend-up-wide.svg';
+
 /**
  * Catalog viewpoints — each maps a URL path segment (matching the portal's
  * nav config in naira-openmfp-portal/backend/src/service-provider.ts) to the
@@ -14,6 +21,15 @@ export interface CatalogViewpoint {
   relatedKinds?: string[];
   columns?: string[];
   plugins: string[];
+  widget?: ViewpointWidget;
+}
+
+/** Optional summary card shown for a viewpoint on the overview page. */
+export interface ViewpointWidget {
+  title: string;
+  order: number;
+  icon: string;
+  badgeClassName: string;
 }
 
 export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
@@ -30,6 +46,12 @@ export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
     subheading: 'Deployments and services running in the cluster.',
     kinds: ['deployment', 'service'],
     plugins: ['depl-calls-svc', 'depl-uses-litellm', 'fluxcd'],
+    widget: {
+      title: 'Software Assets',
+      order: 4,
+      icon: softwareIcon,
+      badgeClassName: 'bg-cyan-20',
+    },
   },
   {
     path: 'model',
@@ -37,6 +59,12 @@ export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
     subheading: 'Models registered in the catalog.',
     kinds: ['model'],
     plugins: ['litellm', 'mlflow', 'bedrock'],
+    widget: {
+      title: 'Models',
+      order: 1,
+      icon: modelsIcon,
+      badgeClassName: 'bg-lightsky-blue-50',
+    },
   },
   {
     path: 'mcp',
@@ -46,6 +74,12 @@ export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
     relatedKinds: ['mcp_tool'],
     columns: ['endpoint', 'description', 'instructions'],
     plugins: ['mcp-servers', 'litellm'],
+    widget: {
+      title: 'MCP Servers',
+      order: 2,
+      icon: mcpIcon,
+      badgeClassName: 'bg-success-green',
+    },
   },
   {
     path: 'inference_endpoints',
@@ -53,6 +87,12 @@ export const CATALOG_VIEWPOINTS: CatalogViewpoint[] = [
     subheading: 'Inference endpoints served via different plugins.',
     kinds: ['inference_endpoint'],
     plugins: ['litellm', 'bedrock'],
+    widget: {
+      title: 'Inference endpoints',
+      order: 3,
+      icon: endpointsIcon,
+      badgeClassName: 'bg-type-badge-purple',
+    },
   },
 ];
 

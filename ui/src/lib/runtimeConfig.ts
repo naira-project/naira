@@ -17,6 +17,11 @@ export interface LogsConfig {
 export interface RuntimeConfig {
   /** Absent when no log explorer is configured; the UI then offers no logs link. */
   logs?: LogsConfig;
+  /** Optional catalog graph display settings. */
+  catalogGraph?: {
+    /** Minimum number of related nodes to collapse into a graph group. */
+    minimumGroupSize?: number;
+  };
 }
 
 /** Loads the deployment's `/config.json`; an unreadable or unauthorized file yields an empty config. */

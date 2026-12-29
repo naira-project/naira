@@ -1,8 +1,5 @@
-# Smallest values that render: names the Secrets an operator supplies.
-# The chart refuses to render without a Secret source (templates/validate.yaml).
-catalog:
-  secret:
-    existingSecret: catalog-secrets
+# Smallest values that render: names the portal and database Secrets
+# an operator supplies.
 portal:
   oidc:
     secret:
