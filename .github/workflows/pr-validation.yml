@@ -183,6 +183,8 @@ jobs:
   helm-chart-install:
     name: Check · Helm Chart Install
     needs: helm-chart
+    # Already ran on the PR and not in all-checks; skip the post-merge rerun.
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
