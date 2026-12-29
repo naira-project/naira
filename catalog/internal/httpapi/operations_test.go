@@ -28,6 +28,28 @@ func TestOperationFromCatalogOperationFailedWithoutError(t *testing.T) {
 	assert.Equal(t, "operation failed without an error", resource.Error.Message)
 }
 
+func TestOperationFromCatalogOperationInterruptedIsDoneWithError(t *testing.T) {
+	resource := operationFromCatalogOperation(operations.Operation{
+		Name:      "plugin-run-1",
+		Plugin:    "mlflow",
+		State:     operations.StateInterrupted,
+		Error:     &operations.StatusError{Message: "catalog restarted"},
+		CreatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+	})
+
+	body, err := json.Marshal(resource)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"name": "plugin-run-1",
+		"done": true,
+		"metadata": {
+			"plugin": "mlflow",
+			"createdAt": "2026-01-02T03:04:05Z"
+		},
+		"error": {"message": "catalog restarted"}
+	}`, string(body))
+}
+
 func TestOperationFromCatalogOperationPendingOmitsStartTime(t *testing.T) {
 	resource := operationFromCatalogOperation(operations.Operation{
 		Name:      "plugin-run-1",

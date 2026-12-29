@@ -47,6 +47,15 @@ func main() {
 	graphReader := pgstore.NewGraphReader(pgPool)
 	operationStore := pgstore.NewOperations(pgPool)
 	snapshotCommitter := pgstore.NewSnapshotCommitter(pgPool)
+
+	interrupted, err := operationStore.MarkInterrupted(ctx)
+	if err != nil {
+		logger.Fatalf("failed to mark interrupted operations: %v", err)
+	}
+	if interrupted > 0 {
+		logger.Printf("marked %d unfinished operation(s) as interrupted", interrupted)
+	}
+
 	runner := pluginrun.NewRunner(ctx, snapshotCommitter.CompleteSnapshotOperation, operationStore, registeredPlugins, config.PluginTimeout, logger)
 	scheduler, err := scheduling.NewConfiguredScheduler(config.Plugins, runner.RunPluginAsync, logger)
 	if err != nil {

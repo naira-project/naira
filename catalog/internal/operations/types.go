@@ -18,10 +18,11 @@ var (
 type State string
 
 const (
-	StatePending   State = "PENDING"
-	StateRunning   State = "RUNNING"
-	StateSucceeded State = "SUCCEEDED"
-	StateFailed    State = "FAILED"
+	StatePending     State = "PENDING"
+	StateRunning     State = "RUNNING"
+	StateSucceeded   State = "SUCCEEDED"
+	StateFailed      State = "FAILED"
+	StateInterrupted State = "INTERRUPTED"
 )
 
 // StatusError carries an error message for a failed operation.
@@ -62,4 +63,7 @@ type Store interface {
 	MarkRunning(ctx context.Context, name string) error
 	// MarkFailed moves a PENDING or RUNNING operation to FAILED.
 	MarkFailed(ctx context.Context, name string, statusErr *StatusError) error
+	// MarkInterrupted moves all PENDING and RUNNING operations to INTERRUPTED
+	// and returns how many it moved.
+	MarkInterrupted(ctx context.Context) (int, error)
 }

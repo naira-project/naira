@@ -5,9 +5,8 @@ package mocks
 
 import (
 	"context"
-	"sync"
-
 	"github.com/naira-project/naira/catalog/internal/operations"
+	"sync"
 )
 
 // OperationsStoreMock is a mock implementation of operations.Store.
@@ -27,6 +26,9 @@ import (
 //			},
 //			MarkFailedFunc: func(ctx context.Context, name string, statusErr *operations.StatusError) error {
 //				panic("mock out the MarkFailed method")
+//			},
+//			MarkInterruptedFunc: func(ctx context.Context) (int, error) {
+//				panic("mock out the MarkInterrupted method")
 //			},
 //			MarkRunningFunc: func(ctx context.Context, name string) error {
 //				panic("mock out the MarkRunning method")
@@ -49,6 +51,9 @@ type OperationsStoreMock struct {
 
 	// MarkFailedFunc mocks the MarkFailed method.
 	MarkFailedFunc func(ctx context.Context, name string, statusErr *operations.StatusError) error
+
+	// MarkInterruptedFunc mocks the MarkInterrupted method.
+	MarkInterruptedFunc func(ctx context.Context) (int, error)
 
 	// MarkRunningFunc mocks the MarkRunning method.
 	MarkRunningFunc func(ctx context.Context, name string) error
@@ -87,6 +92,11 @@ type OperationsStoreMock struct {
 			// StatusErr is the statusErr argument value.
 			StatusErr *operations.StatusError
 		}
+		// MarkInterrupted holds details about calls to the MarkInterrupted method.
+		MarkInterrupted []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+		}
 		// MarkRunning holds details about calls to the MarkRunning method.
 		MarkRunning []struct {
 			// Ctx is the ctx argument value.
@@ -95,11 +105,12 @@ type OperationsStoreMock struct {
 			Name string
 		}
 	}
-	lockCreate      sync.RWMutex
-	lockGet         sync.RWMutex
-	lockList        sync.RWMutex
-	lockMarkFailed  sync.RWMutex
-	lockMarkRunning sync.RWMutex
+	lockCreate          sync.RWMutex
+	lockGet             sync.RWMutex
+	lockList            sync.RWMutex
+	lockMarkFailed      sync.RWMutex
+	lockMarkInterrupted sync.RWMutex
+	lockMarkRunning     sync.RWMutex
 }
 
 // Create calls CreateFunc.
@@ -251,6 +262,38 @@ func (mock *OperationsStoreMock) MarkFailedCalls() []struct {
 	mock.lockMarkFailed.RLock()
 	calls = mock.calls.MarkFailed
 	mock.lockMarkFailed.RUnlock()
+	return calls
+}
+
+// MarkInterrupted calls MarkInterruptedFunc.
+func (mock *OperationsStoreMock) MarkInterrupted(ctx context.Context) (int, error) {
+	if mock.MarkInterruptedFunc == nil {
+		panic("OperationsStoreMock.MarkInterruptedFunc: method is nil but Store.MarkInterrupted was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockMarkInterrupted.Lock()
+	mock.calls.MarkInterrupted = append(mock.calls.MarkInterrupted, callInfo)
+	mock.lockMarkInterrupted.Unlock()
+	return mock.MarkInterruptedFunc(ctx)
+}
+
+// MarkInterruptedCalls gets all the calls that were made to MarkInterrupted.
+// Check the length with:
+//
+//	len(mockedStore.MarkInterruptedCalls())
+func (mock *OperationsStoreMock) MarkInterruptedCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockMarkInterrupted.RLock()
+	calls = mock.calls.MarkInterrupted
+	mock.lockMarkInterrupted.RUnlock()
 	return calls
 }
 
