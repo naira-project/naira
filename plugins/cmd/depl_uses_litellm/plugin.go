@@ -87,7 +87,7 @@ func New(config config) (*Plugin, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid DEPL_USES_LITELLM_APIKEY_REGEXP: %w", err)
 	}
-	namedHosts, err := util.ParseNamedValues(config.NamedHosts)
+	namedHosts, err := util.ParseNamedValues(config.NamedHosts, util.NamedValuesOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("reading DEPL_USES_LITELLM_NAMED_HOSTS: %w", err)
 	}

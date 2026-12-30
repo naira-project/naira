@@ -100,6 +100,7 @@ in a value fails the render.
 | github | 50059 | no | Secret key `GITHUB_TOKEN`; RBAC: namespaces, deployments |
 | bedrock | 50060 | no | Secret keys `BEDROCK_AWS_ACCESS_KEY_ID`, `BEDROCK_AWS_SECRET_ACCESS_KEY`; no RBAC |
 | openai-api-models | 50061 | no | Secret key `LITELLM_API_KEY`; default endpoint is LiteLLM |
+| argocd | 50062 | no | Secret key `ARGOCD_TOKEN`; Env `ARGOCD_DEFAULT_CLUSTER` |
 
 ## Scheduling and security
 
