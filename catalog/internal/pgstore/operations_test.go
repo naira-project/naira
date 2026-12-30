@@ -367,11 +367,15 @@ func TestOperations_MarkInterrupted(t *testing.T) {
 	_, err := e.operations.Create(t.Context(), "pending", "a")
 	require.NoError(t, err)
 	e.createRunning(t, "running", "b")
+
 	_, err = e.operations.Create(t.Context(), "failed", "c")
 	require.NoError(t, err)
 	require.NoError(t, e.operations.MarkFailed(t.Context(), "failed", nil))
 	failedBefore, err := e.operations.Get(t.Context(), "failed")
 	require.NoError(t, err)
+
+	_, err = e.operations.Create(t.Context(), "blocked", "a")
+	require.ErrorIs(t, err, operations.ErrActiveOperationExists)
 
 	count, err := e.operations.MarkInterrupted(t.Context())
 	require.NoError(t, err)

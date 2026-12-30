@@ -175,7 +175,7 @@ func (o *Operations) MarkFailed(ctx context.Context, name string, statusErr *ope
 // MarkInterrupted moves all PENDING and RUNNING operations to INTERRUPTED,
 // records their end time and returns how many it moved.
 //
-// It also moves operations that another live process is still executing. Call
+// It also moves operations that another live process might still be executing. Call
 // it only when there is no such process.
 func (o *Operations) MarkInterrupted(ctx context.Context) (int, error) {
 	tag, err := o.pool.Exec(ctx, `

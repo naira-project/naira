@@ -82,6 +82,9 @@ func operationFromCatalogOperation(op operations.Operation) OperationResource {
 		}
 	case operations.StateFailed, operations.StateInterrupted:
 		message := "operation failed without an error"
+		if op.State == operations.StateInterrupted {
+			message = "operation was interrupted"
+		}
 		if op.Error != nil {
 			message = op.Error.Message
 		}

@@ -9,6 +9,7 @@ metadata:
     {{- include "naira.selector" (dict "root" . "name" "catalog") | nindent 4 }}
 spec:
   replicas: {{ .Values.catalog.replicas }}
+  # FIXME(#414): support multiple replicas and upgrades without downtime.
   # Stop the old pod before starting the new one. At startup the catalog marks
   # all unfinished runs as interrupted, including runs of another live pod.
   # https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment

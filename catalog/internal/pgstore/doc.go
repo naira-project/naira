@@ -13,9 +13,9 @@
 //
 //	PENDING -> RUNNING -> SUCCEEDED
 //	   |          |
-//	   +----------+----> FAILED
-//	   |          |
-//	   +----------+----> INTERRUPTED
+//	   +----------+--+-> FAILED
+//	                 |
+//	                 +-> INTERRUPTED
 //
 // SUCCEEDED, FAILED and INTERRUPTED are final.
 //
