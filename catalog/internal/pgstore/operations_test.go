@@ -359,3 +359,43 @@ func TestOperations_TransitionsNotFound(t *testing.T) {
 	assert.ErrorIs(t, e.operations.MarkRunning(t.Context(), "missing"), operations.ErrNotFound)
 	assert.ErrorIs(t, e.operations.MarkFailed(t.Context(), "missing", nil), operations.ErrNotFound)
 }
+
+func TestOperations_MarkInterrupted(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+
+	_, err := e.operations.Create(t.Context(), "pending", "a")
+	require.NoError(t, err)
+	e.createRunning(t, "running", "b")
+
+	_, err = e.operations.Create(t.Context(), "failed", "c")
+	require.NoError(t, err)
+	require.NoError(t, e.operations.MarkFailed(t.Context(), "failed", nil))
+	failedBefore, err := e.operations.Get(t.Context(), "failed")
+	require.NoError(t, err)
+
+	_, err = e.operations.Create(t.Context(), "blocked", "a")
+	require.ErrorIs(t, err, operations.ErrActiveOperationExists)
+
+	count, err := e.operations.MarkInterrupted(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 2, count)
+
+	for _, name := range []string{"pending", "running"} {
+		got, err := e.operations.Get(t.Context(), name)
+		require.NoError(t, err)
+		assert.Equal(t, operations.StateInterrupted, got.State, name)
+		assert.Equal(t, &operations.StatusError{Message: "catalog restarted before the run finished"}, got.Error, name)
+		assert.NotNil(t, got.EndTime, name)
+	}
+
+	failedAfter, err := e.operations.Get(t.Context(), "failed")
+	require.NoError(t, err)
+	assert.Equal(t, failedBefore, failedAfter, "finished operations are not touched")
+
+	_, err = e.operations.Create(t.Context(), "next", "a")
+	assert.NoError(t, err, "the plugin is no longer blocked")
+
+	err = e.operations.MarkFailed(t.Context(), "running", nil)
+	assert.ErrorIs(t, err, operations.ErrInvalidTransition, "INTERRUPTED is final")
+}

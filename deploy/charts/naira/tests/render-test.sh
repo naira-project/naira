@@ -141,6 +141,11 @@ check "catalog Service fixed name and port" \
   "$(render \
     | yq 'select(.kind == "Service" and .metadata.name == "catalog")
           | .metadata.name + " " + (.spec.ports[0].port | tostring)')"
+
+check "catalog Deployment uses the Recreate strategy" \
+  "Recreate" \
+  "$(render | yq 'select(.kind == "Deployment" and .metadata.name == "catalog") | .spec.strategy.type')"
+
 check "catalog uses the catalog ServiceAccount" \
   "catalog" \
   "$(render | yq "$CATALOG | .serviceAccountName")"

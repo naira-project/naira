@@ -13,9 +13,11 @@
 //
 //	PENDING -> RUNNING -> SUCCEEDED
 //	   |          |
-//	   +----------+----> FAILED
+//	   +----------+--+-> FAILED
+//	                 |
+//	                 +-> INTERRUPTED
 //
-// SUCCEEDED and FAILED are final.
+// SUCCEEDED, FAILED and INTERRUPTED are final.
 //
 // # Types
 //
@@ -24,7 +26,8 @@
 // [Connect], between them.
 //
 //   - [GraphReader] reads nodes, relations and their claims.
-//   - [Operations] creates operations and marks them RUNNING or FAILED.
+//   - [Operations] creates operations and marks them RUNNING, FAILED or
+//     INTERRUPTED.
 //   - [SnapshotCommitter] writes a snapshot into the graph and moves the
 //     operation from RUNNING to SUCCEEDED, in one transaction. It is the only
 //     type that modifies the graph. It is a separate group because it

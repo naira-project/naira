@@ -59,7 +59,9 @@ var operationListOptionsSpec = listOptionsSpec{
 }
 
 func operationFromCatalogOperation(op operations.Operation) OperationResource {
-	done := op.State == operations.StateSucceeded || op.State == operations.StateFailed
+	done := op.State == operations.StateSucceeded ||
+		op.State == operations.StateFailed ||
+		op.State == operations.StateInterrupted
 
 	resource := OperationResource{
 		Name: op.Name,
@@ -78,8 +80,11 @@ func operationFromCatalogOperation(op operations.Operation) OperationResource {
 			NodesUpserted:     op.NodesUpserted,
 			RelationsUpserted: op.RelationsUpserted,
 		}
-	case operations.StateFailed:
+	case operations.StateFailed, operations.StateInterrupted:
 		message := "operation failed without an error"
+		if op.State == operations.StateInterrupted {
+			message = "operation was interrupted"
+		}
 		if op.Error != nil {
 			message = op.Error.Message
 		}

@@ -172,6 +172,25 @@ func (o *Operations) MarkFailed(ctx context.Context, name string, statusErr *ope
 	`, name, errorMessage)
 }
 
+// MarkInterrupted moves all PENDING and RUNNING operations to INTERRUPTED,
+// records their end time and returns how many it moved.
+//
+// It also moves operations that another live process might still be executing. Call
+// it only when there is no such process.
+func (o *Operations) MarkInterrupted(ctx context.Context) (int, error) {
+	tag, err := o.pool.Exec(ctx, `
+		UPDATE operations
+		SET state = 'INTERRUPTED',
+		    end_time = now(),
+		    error_message = 'catalog restarted before the run finished'
+		WHERE state IN ('PENDING', 'RUNNING')
+	`)
+	if err != nil {
+		return 0, fmt.Errorf("updating unfinished operations: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
 // markSucceeded moves a RUNNING operation to SUCCEEDED and records its end
 // time and the upserted counts.
 func markSucceeded(ctx context.Context, q querier, name string, nodesUpserted, relationsUpserted int) error {
