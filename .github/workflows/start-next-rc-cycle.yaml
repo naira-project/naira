@@ -64,8 +64,15 @@ jobs:
             -f sha="$FILE_SHA" \
             -f content="$(base64 -w0 release-please-config.json)"
 
-          # Create PR, ignoring failure if one is already open
-          gh pr create \
+          OPEN_PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH_NAME" \
+            --state open --json url,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not)) | .[0].url // empty')
+          if [[ -n "$OPEN_PR" ]]; then
+            echo "Release PR already open: $OPEN_PR"
+            exit 0
+          fi
+
+          gh pr create --repo "$GITHUB_REPOSITORY" \
             --title "chore: start next release candidate cycle after ${TAG_NAME}" \
             --body "Merging this PR will re-enable prerelease configuration and silence the changelog so Release Please starts generating silent RC builds for the next version." \
-            --base main --head "$BRANCH_NAME" || true
+            --base main --head "$BRANCH_NAME"
